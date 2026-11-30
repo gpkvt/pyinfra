@@ -1338,3 +1338,29 @@ def test_caddy_versions_must_be_explicitly_configured(pyinfra_task_harness):
             "caddy_versions.dehydrated",
         )
     assert module.required_version({"version": "2.12.0"}, "version", "caddy_versions.version") == "2.12.0"
+
+
+@pytest.mark.parametrize("config, expected", [
+    ({}, "docker.io/benkl/firefly-iii-fints-importer:latest"),
+    ({"fints_image": "example.com/fints:patched"}, "example.com/fints:patched"),
+])
+def test_firefly_fints_image(pyinfra_task_harness, monkeypatch, config, expected):
+    """Preserve the default importer image and pass explicit overrides to Compose."""
+    calls = []
+    docker_module = types.ModuleType("tasks.docker")
+    docker_module.ensure_numeric_directory = lambda *args: None
+    docker_module.deploy_docker_service = lambda **kwargs: calls.append(kwargs)
+    monkeypatch.setitem(sys.modules, "tasks.docker", docker_module)
+    monkeypatch.setattr(builtins, "secrets", {"docker": {"firefly-iii": {
+        "database_password": "test-db",
+        "mysql_root_password": "test-root",
+        "app_key": "test-key",
+        "cron_token": "a" * 32,
+    }}})
+    pyinfra_task_harness.load("docker/firefly-iii.py", {"docker": {"firefly-iii": config}})
+    assert calls[0]["fints_image"] == expected
+    template = (ROOT / "templates/docker/firefly-iii/docker-compose.yml.j2").read_text(
+        encoding="utf-8"
+    )
+    assert "image: {{ fints_image }}" in template
+    assert "{{ homedir }}/.docker/firefly-iii/fints:/data/configurations" in template
