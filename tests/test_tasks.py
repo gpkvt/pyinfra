@@ -1364,3 +1364,34 @@ def test_firefly_fints_image(pyinfra_task_harness, monkeypatch, config, expected
     )
     assert "image: {{ fints_image }}" in template
     assert "{{ homedir }}/.docker/firefly-iii/fints:/data/configurations" in template
+
+
+@pytest.mark.parametrize("config, scheduled", [({}, True), ({"fints_patch_tan": False}, False)])
+def test_firefly_tan_patch_guard(pyinfra_task_harness, monkeypatch, config, scheduled):
+    """Patch only known vulnerable source and allow disabling the workaround."""
+    docker_module = types.ModuleType("tasks.docker")
+    docker_module.ensure_numeric_directory = lambda *args: None
+    docker_module.deploy_docker_service = lambda **kwargs: None
+    monkeypatch.setitem(sys.modules, "tasks.docker", docker_module)
+    monkeypatch.setattr(builtins, "secrets", {"docker": {"firefly-iii": {
+        "database_password": "test-db", "mysql_root_password": "test-root",
+        "app_key": "test-key", "cron_token": "a" * 32,
+    }}})
+    pyinfra_task_harness.load("docker/firefly-iii.py", {"docker": {"firefly-iii": config}})
+    operations = [kwargs for _, _, kwargs in pyinfra_task_harness.calls
+                  if kwargs.get("name") == "Apply upstream FinTS TAN polling fix"]
+    assert bool(operations) is scheduled
+    if scheduled:
+        for status in ("unchanged", "", "needed"):
+            pyinfra_task_harness.host.get_fact = lambda *args, **kwargs: status  # pylint: disable=cell-var-from-loop
+            assert operations[0]["_if"]() is (status == "needed")
+
+
+def test_fints_patch_exact_match_and_idempotency():
+    """Do not edit unknown, duplicated, or already fixed source blocks."""
+    helper = runpy.run_path(str(ROOT / "files/docker/firefly-iii/patch-fints-tan.py"))
+    old, new, replace = (helper[key] for key in ("OLD", "NEW", "replacement"))
+    assert replace(old) == new
+    assert replace(new) == new
+    assert replace(old + old) == old + old
+    assert replace("unknown upstream source") == "unknown upstream source"
