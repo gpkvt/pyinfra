@@ -5,8 +5,13 @@ All persistent state is stored in host directories below ~/.docker/firefly-iii/.
 Secrets are read from secrets.docker.firefly-iii in the encrypted secrets file.
 """
 
+import shlex
+
 from pyinfra import host
-from pyinfra.operations import files
+from pyinfra.facts.server import Command
+from pyinfra.operations import files, server
+
+from common import command_output_text
 
 from tasks.docker import deploy_docker_service, ensure_numeric_directory
 
@@ -66,3 +71,30 @@ deploy_docker_service(
         "STATIC_CRON_TOKEN": firefly_secrets["cron_token"],
     },
 )
+
+# Docker cp also works with stopped containers, so no Sablier wake-up is needed.
+if firefly.get("fints_patch_tan", True):
+    patch_path = f"{homedir}/.docker/firefly-iii/patch-fints-tan.py"  # pylint: disable=undefined-variable
+    files.put(
+        name="Install FinTS TAN patch helper",
+        src="files/scripts/patch-fints-tan.py",
+        dest=patch_path,
+        user=username,
+        group=usergroup,
+        mode="700",
+        _sudo=False,
+    )
+    compose_path = shlex.quote(f"{homedir}/.docker/firefly-iii/docker-compose.yml")  # pylint: disable=undefined-variable
+    patch_command = (
+        f'container=$(docker compose -f {compose_path} ps -a -q fints) && '
+        'test -n "$container" && '
+        f'python3 {shlex.quote(patch_path)} "$container"'
+    )
+    server.shell(
+        name="Apply upstream FinTS TAN polling fix",
+        commands=[patch_command + " --apply"],
+        _sudo=False,
+        _if=lambda: command_output_text(
+            host.get_fact(Command, patch_command, _sudo=False)
+        ).strip() == "needed",
+    )
