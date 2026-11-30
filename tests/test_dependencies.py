@@ -9,7 +9,7 @@ from packaging.version import Version
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFESTS = ("pyproject.toml", "requirements.txt", "requirements-dev.txt")
-# pyinfra 3.11.1 dependency constraints; review when upgrading pyinfra.
+# pyinfra 3.11.2 dependency constraints; review when upgrading pyinfra.
 PYINFRA_REQUIREMENTS = {
     "cyclopts": SpecifierSet(">=4,<5"),
     "python-dateutil": SpecifierSet(">2,<3"),
@@ -17,7 +17,7 @@ PYINFRA_REQUIREMENTS = {
 
 
 def test_python_dependency_versions_are_consistent_and_pyinfra_compatible():
-    """All pinned versions agree and satisfy pyinfra 3.11.1 requirements."""
+    """All pinned versions agree and satisfy pyinfra 3.11.2 requirements."""
     versions_by_manifest = {}
     for filename in MANIFESTS:
         content = (ROOT / filename).read_text(encoding="utf-8")
@@ -32,7 +32,7 @@ def test_python_dependency_versions_are_consistent_and_pyinfra_compatible():
         versions_by_manifest[filename] = pins
 
     reference = versions_by_manifest["pyproject.toml"]
-    assert reference["pyinfra"] == Version("3.11.1")
+    assert reference["pyinfra"] == Version("3.11.2")
     for filename, pins in versions_by_manifest.items():
         assert pins == reference, f"{filename}: dependency pins differ"
         for package, supported in PYINFRA_REQUIREMENTS.items():
