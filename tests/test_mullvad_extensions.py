@@ -12,6 +12,7 @@ def test_mullvad_extension_downloads_when_source_marker_is_missing(
     url = "https://addons.example.invalid/example.xpi"
     pyinfra_task_harness.load("mullvad_extensions.py", {
         "mullvad_browser_dir": "/opt/mullvad",
+        "username": "tester",
         "mullvad_extensions": {
             "Example": {"id": "example@example.invalid", "url": url},
         },
@@ -47,7 +48,7 @@ def test_mullvad_extension_downloads_when_source_marker_is_missing(
 def test_mullvad_extension_skips_download_when_source_is_unchanged(
     pyinfra_task_harness,
 ):
-    """One privileged fact identifies an already-current XPI."""
+    """A batched distribution check identifies an already-current XPI."""
     url = "https://addons.example.invalid/example.xpi"
     source_hash = hashlib.sha256(url.encode("utf-8")).hexdigest()
     queries = []
@@ -55,18 +56,20 @@ def test_mullvad_extension_skips_download_when_source_is_unchanged(
     def get_fact(fact, command="", **kwargs):
         queries.append((fact.__name__, command, kwargs))
         if fact.__name__ == "Command":
-            return "example@example.invalid"
+            return "CURRENT:example@example.invalid" if "CURRENT:" in command else ""
         return None
 
     pyinfra_task_harness.host.get_fact = get_fact
     pyinfra_task_harness.load("mullvad_extensions.py", {
         "mullvad_browser_dir": "/opt/mullvad",
+        "username": "tester",
         "mullvad_extensions": {
             "Example": {"id": "example@example.invalid", "url": url},
         },
     })
 
-    assert len(queries) == 1
+    assert len(queries) == 2
+    assert queries[1][2] == {"_sudo": True, "_sudo_user": "tester"}
     assert queries[0][0] == "Command"
     assert queries[0][2] == {"_sudo": True}
     assert "test -s /opt/mullvad/extensions/example@example.invalid.xpi" in queries[0][1]
@@ -78,7 +81,7 @@ def test_mullvad_extension_skips_download_when_source_is_unchanged(
     )
 
 
-def test_mullvad_checks_multiple_extensions_with_one_remote_fact(
+def test_mullvad_checks_multiple_extensions_with_batched_remote_facts(
     pyinfra_task_harness,
 ):
     """Unchanged XPIs skip downloads while missing ones are still installed."""
@@ -91,18 +94,20 @@ def test_mullvad_checks_multiple_extensions_with_one_remote_fact(
 
     def get_fact(fact, command="", **kwargs):
         queries.append((fact.__name__, command, kwargs))
-        return "first@example.invalid\nthird@example.invalid"
+        return "CURRENT:first@example.invalid\nCURRENT:third@example.invalid" if "CURRENT:" in command else ""
 
     pyinfra_task_harness.host.get_fact = get_fact
     pyinfra_task_harness.load("mullvad_extensions.py", {
         "mullvad_browser_dir": "/opt/mullvad",
+        "username": "tester",
         "mullvad_extensions": {
             name: {"id": f"{name.lower()}@example.invalid", "url": url}
             for name, url in urls.items()
         },
     })
 
-    assert len(queries) == 1
+    assert len(queries) == 2
+    assert queries[1][2] == {"_sudo": True, "_sudo_user": "tester"}
     assert queries[0][2] == {"_sudo": True}
     for url in urls.values():
         assert hashlib.sha256(url.encode("utf-8")).hexdigest() in queries[0][1]
@@ -139,7 +144,9 @@ def test_mullvad_batch_query_executes_against_real_local_files(
 
     def get_fact(fact, command="", **kwargs):
         assert fact.__name__ == "Command"
-        assert kwargs == {"_sudo": True}
+        assert kwargs == ({"_sudo": True} if "CURRENT:" in command else {
+            "_sudo": True, "_sudo_user": "tester",
+        })
         calls.append(command)
         return subprocess.run(
             ["sh", "-c", command], check=True, capture_output=True, text=True,
@@ -148,12 +155,14 @@ def test_mullvad_batch_query_executes_against_real_local_files(
     pyinfra_task_harness.host.get_fact = get_fact
     pyinfra_task_harness.load("mullvad_extensions.py", {
         "mullvad_browser_dir": str(profile),
+        "mullvad_profile_root": str(tmp_path / "empty-profiles"),
+        "username": "tester",
         "mullvad_extensions": {
             "Current": {"id": "current@example.invalid", "url": current_url},
             "Stale": {"id": "stale@example.invalid", "url": stale_url},
         },
     })
-    assert len(calls) == 1
+    assert len(calls) == 2
     downloads = [
         kwargs["name"] for namespace, name, kwargs in pyinfra_task_harness.calls
         if namespace == "server" and name == "shell"
