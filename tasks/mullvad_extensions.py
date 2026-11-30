@@ -119,21 +119,23 @@ for name, extension in extensions.items():
         (name, extension_id, url, extension_path, source_marker, source_hash)
     )
 
-# Each successful check prints its extension ID. Missing files, empty XPIs,
-# unreadable or outdated source markers print nothing. This works correctly in
-# root-owned distribution directories and takes one remote round trip.
+# Use a single-line command and unambiguous output tokens. Avoid printf
+# escaping through connector shell wrappers.
 check_commands = [
     f"if test -s {shlex.quote(path)} "
     f"&& test \"$(cat {shlex.quote(marker)} 2>/dev/null)\" "
     f"= {shlex.quote(source_hash)}; then "
-    f"printf '%s\\n' {shlex.quote(extension_id)}; fi"
+    f"echo {shlex.quote('CURRENT:' + extension_id)}; fi"
     for _, extension_id, _, path, marker, source_hash in extension_specs
 ]
 current_extensions = set()
 if check_commands:
-    current_extensions = set(
-        command_output(host, "\n".join(check_commands), _sudo=True).splitlines()
-    )
+    output = command_output(host, "; ".join(check_commands), _sudo=True)
+    current_extensions = {
+        line.strip()[len("CURRENT:"):]
+        for line in output.splitlines()
+        if line.strip().startswith("CURRENT:")
+    }
 
 # The browser may move distribution XPIs into the user's profile.
 # Check the actual profile before staging another copy.
@@ -223,7 +225,7 @@ for name, extension_id, url, extension_path, source_marker, source_hash in exten
         f"{shlex.quote(temporary_path)} "
         f"&& chmod 0600 {shlex.quote(temporary_path)} "
         f"&& mv {shlex.quote(temporary_path)} {shlex.quote(extension_path)} "
-        f"&& printf '%s\\n' {shlex.quote(source_hash)} "
+        f"&& echo {shlex.quote(source_hash)} "
         f"> {shlex.quote(temporary_marker)} "
         f"&& chown {shlex.quote(f'{user}:{group}')} "
         f"{shlex.quote(temporary_marker)} "
