@@ -10,6 +10,9 @@ mullvad_browser_dir:
     Mullvad Browser distribution directory.
     Defaults to /usr/lib/mullvad-browser/distribution.
 
+mullvad_profile_root:
+    User profile registry directory; defaults to ~/.mullvad/mullvadbrowser.
+
 mullvad_extensions:
     Dictionary of extensions to download and deploy. Each entry
     must contain:
@@ -29,7 +32,8 @@ Operations:
 1. Initialize common host configuration if necessary.
 2. Create the Mullvad Browser extensions directory.
 3. Declaratively download configured extensions, naming each XPI file
-   after its extension ID and refreshing it when the configured URL changes.
+   after its extension ID, skipping extensions already installed in the default
+   Mullvad profile.
 4. Deploy the managed user.js file to the Mullvad Browser
    distribution directory.
 
@@ -132,6 +136,74 @@ if check_commands:
         for line in output.splitlines()
         if line.strip().startswith("CURRENT:")
     }
+
+# The browser may move distribution XPIs into the user's profile.
+# Check the actual profile before staging another copy.
+profile_root = host.data.get(
+    "mullvad_profile_root",
+    f"{host.data.get('homedir', '/root').rstrip('/')}/.mullvad/mullvadbrowser",
+)
+profile_check = """
+import configparser
+import json
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+config = configparser.ConfigParser(interpolation=None)
+try:
+    config.read(root / "profiles.ini", encoding="utf-8")
+except (OSError, configparser.Error, UnicodeError):
+    pass
+profiles = []
+for section in config.sections():
+    if section.startswith("Install") and config.has_option(section, "Default"):
+        profiles.append(root / config.get(section, "Default"))
+if not profiles:
+    for section in config.sections():
+        if section.startswith("Profile") and config.get(section, "Default", fallback="0") == "1":
+            path = Path(config.get(section, "Path", fallback=""))
+            profiles.append(root / path if config.get(section, "IsRelative", fallback="1") == "1" else path)
+if not profiles:
+    profiles = list(root.glob("*.default-release"))
+installed_sets = []
+for profile in profiles:
+    installed = set()
+    try:
+        addons = json.loads((profile / "extensions.json").read_text(encoding="utf-8")).get("addons", [])
+        installed.update(
+            addon["id"] for addon in addons
+            if isinstance(addon, dict)
+            and isinstance(addon.get("id"), str)
+            and addon.get("type") == "extension"
+            and not addon.get("pendingUninstall", False)
+            and addon.get("location") in ("app-profile", "app-builtin", "app-system-defaults", "app-system-addons")
+        )
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass
+    for extension_id in sys.argv[2:]:
+        xpi = profile / "extensions" / (extension_id + ".xpi")
+        if xpi.is_file() and xpi.stat().st_size > 0:
+            installed.add(extension_id)
+    installed_sets.append(installed)
+if installed_sets:
+    for extension_id in sorted(set.intersection(*installed_sets)):
+        print(extension_id)
+"""
+if extension_specs:
+    profile_command = " ".join(
+        shlex.quote(arg) for arg in [
+            "python3", "-c", profile_check, profile_root,
+            *(spec[1] for spec in extension_specs),
+        ]
+    )
+    current_extensions.update(
+        line.strip()
+        for line in command_output(
+            host, profile_command, _sudo=True, _sudo_user=user
+        ).splitlines()
+        if line.strip()
+    )
 
 # Only stale or missing extensions need a download. Failed downloads preserve
 # the old XPI and source marker, and remain retryable on the next deployment.
