@@ -151,7 +151,7 @@ for name, extension_id, url, extension_path, source_marker, source_hash in exten
         f"{shlex.quote(temporary_path)} "
         f"&& chmod 0600 {shlex.quote(temporary_path)} "
         f"&& mv {shlex.quote(temporary_path)} {shlex.quote(extension_path)} "
-        f"&& printf '%s\\\\n' {shlex.quote(source_hash)} "
+        f"&& printf '%s\\n' {shlex.quote(source_hash)} "
         f"> {shlex.quote(temporary_marker)} "
         f"&& chown {shlex.quote(f'{user}:{group}')} "
         f"{shlex.quote(temporary_marker)} "
