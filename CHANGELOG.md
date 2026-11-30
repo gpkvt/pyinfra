@@ -12,7 +12,7 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ### Changed
 
-- Make the Firefly III FinTS importer image configurable without changing the default deployment; document recovery from an uninitialized FinTS dialog.
+- Make the Firefly III FinTS importer image configurable without changing the default deployment; document recovery from an uninitialized FinTS dialog. Apply the exact-match upstream TAN polling fix #235 locally during deployment, without a custom image.
 
 - Speed up Mullvad Browser extension reconciliation by checking all configured XPI files and URL markers in one privileged, read-only remote query instead of two queries per extension. Download only missing or outdated files; reject duplicate extension IDs and preserve retry/error behavior.
 
