@@ -77,7 +77,7 @@ if firefly.get("fints_patch_tan", True):
     patch_path = f"{homedir}/.docker/firefly-iii/patch-fints-tan.py"  # pylint: disable=undefined-variable
     files.put(
         name="Install FinTS TAN patch helper",
-        src="files/scripts/patch-fints-tan.py",
+        src="files/docker/firefly-iii/patch-fints-tan.py",
         dest=patch_path,
         user=username,
         group=usergroup,
