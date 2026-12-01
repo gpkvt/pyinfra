@@ -178,7 +178,7 @@ proton = {  # Proton application configuration; defining this mapping enables th
     # "pass": False,  # Install Proton Pass; defaults to True.
     # "flatpak": True,  # Install Mail/Bridge/Pass through Flathub; defaults to True.
     # "drive_cli": True,  # Install Proton Drive CLI; defaults to True.
-    "drive_cli_version": "0.9.0",  # Required release pin when drive_cli is enabled.
+    "drive_cli_version": "latest",  # Automatically resolve stable release; optionally pin a version.
 }
 mullvad_extensions = {}  # Browser extensions keyed by name; each entry requires an add-on id and HTTPS XPI URL.
 # Example: {
@@ -335,14 +335,15 @@ docker = {
     # },
 }
 
-caddy_versions = {  # Pinned versions used to build the custom Caddy image.
-    "version": "2.11.2",  # Caddy version used by both builder and runtime images.
-    "sablier_plugin": "v1.0.2",  # Sablier Caddy plugin release.
-    "dehydrated": "0.7.2",  # Dehydrated release downloaded into the image.
-}
+# Optional Caddy release overrides; omitted values resolve latest stable releases.
+# caddy_versions = {
+#     "version": "2.11.2",  # Override Caddy builder and runtime version.
+#     "sablier_plugin": "v1.0.2",  # Override Sablier Caddy plugin release.
+#     "dehydrated": "0.7.2",  # Override Dehydrated release.
+# }
 docker_sablier = {  # Enables on-demand Docker container startup via Sablier.
     "enabled": False,  # Enable the Sablier server and on-demand service startup.
-    "version": "1.20.0",  # Sablier server image version.  # Sablier and the Docker battery monitor are mutually exclusive.
+    # "version": "1.20.0",  # Optional Sablier server image pin; defaults to latest.
     "default_duration": "15m",  # Default container session duration (e.g. 15m or 1h).
     "provider_strategy": "pause",  # Idle Docker behaviour: "pause" retains RAM; "stop" frees it.
     # "strategy": "dynamic",  # Default Caddy integration strategy: "dynamic" or "blocking".

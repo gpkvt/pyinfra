@@ -16,11 +16,38 @@ from common import command_output_text, compose_configuration_matches, initializ
 from tasks.homepage_config import homepage_api_exclusions
 
 def required_version(config, key, setting):
-    """Return an explicitly configured software version or fail clearly."""
-    value = config.get(key)
+    """Resolve a stable release unless an explicit version is configured."""
+    value = config.get(key, "latest")
     if not isinstance(value, str) or not value.strip():
-        raise ValueError(f"{setting} must be explicitly configured as a non-empty string")
-    return value.strip()
+        raise ValueError(f"{setting} must be a non-empty string")
+    value = value.strip()
+    if value != "latest":
+        return value
+    repository = {"version": "caddyserver/caddy", "sablier_plugin": "sablierapp/sablier-caddy-plugin",
+                  "dehydrated": "dehydrated-io/dehydrated"}[key]
+    url = f"https://api.github.com/repos/{repository}/releases/latest"
+    query = "python3 -c " + shlex.quote(
+        "import json, urllib.request; "
+        f"request = urllib.request.Request({url!r}, headers={{'User-Agent': 'pyinfra'}}); "
+        "print(json.load(urllib.request.urlopen(request, timeout=10))['tag_name'])"
+    )
+    tag = command_output_text(host.get_fact(Command, query + " 2>/dev/null || true", _sudo=False)).strip()
+    if not re.fullmatch(r"v?\d+\.\d+\.\d+", tag):
+        homedir = host.data.get("homedir", f"/home/{host.data.get('username', 'root')}")
+        dockerfile = shlex.quote(f"{homedir}/.docker/caddy/build/Dockerfile")
+        existing = command_output_text(host.get_fact(
+            Command, f"cat {dockerfile} 2>/dev/null || true", _sudo=False,
+        ))
+        patterns = {
+            "version": r"(?m)^FROM caddy:(\d+\.\d+\.\d+)-builder",
+            "sablier_plugin": r"sablier-caddy-plugin@(v?\d+\.\d+\.\d+)(?:\s|$)",
+            "dehydrated": r"dehydrated/v(\d+\.\d+\.\d+)/dehydrated",
+        }
+        match = re.search(patterns[key], existing)
+        if not match:
+            raise ValueError(f"Unable to resolve stable release for {setting}: {tag!r}")
+        tag = match.group(1)
+    return tag if key == "sablier_plugin" else tag.removeprefix("v")
 
 
 

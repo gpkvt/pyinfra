@@ -1322,22 +1322,17 @@ def test_cron_task_rejects_invalid_configuration(
 
 
 def test_caddy_versions_must_be_explicitly_configured(pyinfra_task_harness):
+    """Explicit pins remain valid; missing versions resolve stable releases."""
     module = pyinfra_task_harness.load("caddy.py")
-    with pytest.raises(ValueError, match="caddy_versions.version"):
+    pyinfra_task_harness.host.get_fact = lambda *_args, **_kwargs: "v2.12.0"
+    assert module.required_version({}, "version", "caddy_versions.version") == "2.12.0"
+    assert module.required_version({}, "sablier_plugin", "caddy_versions.sablier_plugin") == "v2.12.0"
+    assert module.required_version({"version": "2.11.2"}, "version", "caddy_versions.version") == "2.11.2"
+    pyinfra_task_harness.host.get_fact = lambda *_args, **_kwargs: "v2.12.0-rc.1"
+    with pytest.raises(ValueError, match="Unable to resolve stable release"):
         module.required_version({}, "version", "caddy_versions.version")
-    with pytest.raises(ValueError, match="caddy_versions.sablier_plugin"):
-        module.required_version(
-            {"version": "2.12.0"},
-            "sablier_plugin",
-            "caddy_versions.sablier_plugin",
-        )
-    with pytest.raises(ValueError, match="caddy_versions.dehydrated"):
-        module.required_version(
-            {"version": "2.12.0"},
-            "dehydrated",
-            "caddy_versions.dehydrated",
-        )
-    assert module.required_version({"version": "2.12.0"}, "version", "caddy_versions.version") == "2.12.0"
+    with pytest.raises(ValueError, match="caddy_versions.version"):
+        module.required_version({"version": ""}, "version", "caddy_versions.version")
 
 
 @pytest.mark.parametrize("config, expected", [
@@ -1395,3 +1390,36 @@ def test_fints_patch_exact_match_and_idempotency():
     assert replace(new) == new
     assert replace(old + old) == old + old
     assert replace("unknown upstream source") == "unknown upstream source"
+
+
+def test_docker_registry_digest_check_is_read_only(pyinfra_task_harness):
+    """Only a positive missing/stale image result schedules an image pull."""
+    module = pyinfra_task_harness.load("docker.py", {"docker": {}})
+    commands = []
+    def get_fact(_fact, command="", **_kwargs):
+        commands.append(command)
+        return "needed"
+    pyinfra_task_harness.host.get_fact = get_fact
+    assert module.docker_images_need_pull(pyinfra_task_harness.host, "docker compose") is True
+    assert "imagetools inspect" in commands[-1]
+    assert "RepoDigests" in commands[-1]
+    assert "docker pull" not in commands[-1]
+    pyinfra_task_harness.host.get_fact = lambda *_args, **_kwargs: "current"
+    assert module.docker_images_need_pull(pyinfra_task_harness.host, "docker compose") is False
+    pyinfra_task_harness.host.get_fact = lambda *_args, **_kwargs: ""
+    assert module.docker_images_need_pull(pyinfra_task_harness.host, "docker compose") is False
+
+
+def test_docker_container_image_drift_checks_stopped_containers(pyinfra_task_harness):
+    """Image reconciliation must not mistake a deliberately paused container for drift."""
+    module = pyinfra_task_harness.load("docker.py", {"docker": {}})
+    commands = []
+    def get_fact(_fact, command="", **_kwargs):
+        commands.append(command)
+        return "drift"
+    pyinfra_task_harness.host.get_fact = get_fact
+    assert module.compose_container_images_match(pyinfra_task_harness.host, "docker compose") is False
+    assert "ps -a -q" in commands[-1]
+    assert ".State.Running" not in commands[-1]
+    pyinfra_task_harness.host.get_fact = lambda *_args, **_kwargs: "match"
+    assert module.compose_container_images_match(pyinfra_task_harness.host, "docker compose") is True

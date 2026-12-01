@@ -4,6 +4,13 @@ All notable changes to this project are documented in this file.
 
 Changes are tracked in date-based entries in this changelog and published as GitHub Releases from semantic-version tags. See [Releasing](releasing.md).
 
+## [01.12.2026]
+
+### Changed
+
+- Resolve latest stable Caddy, Sablier Caddy plugin and Dehydrated releases by default; retain optional version overrides.
+- Check Docker registry digests before pulling images; default Sablier and Proton Drive CLI to latest stable. Preserve compatible database tags and reuse known releases during metadata outages.
+
 ## [19.11.2026]
 
 ### Added

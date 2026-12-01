@@ -1069,20 +1069,21 @@ def test_sablier_image_version_is_configurable(pyinfra_task_harness):
 
 
 def test_proton_drive_cli_requires_an_explicit_version(pyinfra_task_harness):
-    with pytest.raises(
-        ValueError,
-        match="proton.drive_cli_version must be explicitly configured",
-    ):
-        pyinfra_task_harness.load("proton.py", {
-            "proton": {
-                "mail": False,
-                "bridge": False,
-                "vpn": False,
-                "pass": False,
-                "flatpak": False,
-                "drive_cli": True,
-            },
-        })
+    """Missing pin uses the official release index."""
+    pyinfra_task_harness.host.get_fact = lambda _fact, **kwargs: (
+        "0.9.2" if "proton.me/download/drive/cli/index.html" in kwargs.get("command", "") else ""
+    )
+    pyinfra_task_harness.load("proton.py", {
+        "proton": {"mail": False, "bridge": False, "vpn": False,
+                   "pass": False, "flatpak": False, "drive_cli": True},
+    })
+    install = next(
+        kwargs for namespace, name, kwargs in pyinfra_task_harness.calls
+        if namespace == "server" and name == "shell"
+        and kwargs.get("name") == "Install or update Proton Drive CLI"
+    )
+    assert "0.9.2/linux-x64/proton-drive" in install["commands"][0]
+
 
 
 def test_proton_drive_cli_can_be_disabled_without_a_version(pyinfra_task_harness):
@@ -1105,13 +1106,15 @@ def test_proton_drive_cli_can_be_disabled_without_a_version(pyinfra_task_harness
 
 
 def test_sablier_requires_an_explicit_version_when_enabled(pyinfra_task_harness):
-    with pytest.raises(
-        ValueError,
-        match="docker_sablier.version must be explicitly configured",
-    ):
-        pyinfra_task_harness.load("docker_sablier.py", {
-            "docker_sablier": {"enabled": True},
-        })
+    """The Sablier server follows the stable latest image by default."""
+    pyinfra_task_harness.load("docker_sablier.py", {"docker_sablier": {"enabled": True}})
+    compose = next(
+        kwargs for namespace, name, kwargs in pyinfra_task_harness.calls
+        if namespace == "files" and name == "template"
+        and kwargs.get("name") == "Configure Sablier Docker provider"
+    )
+    assert compose["sablier_version"] == "latest"
+
 
 
 def test_miniflux_requires_an_explicit_postgres_version(pyinfra_task_harness):
