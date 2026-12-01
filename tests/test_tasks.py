@@ -1390,3 +1390,36 @@ def test_fints_patch_exact_match_and_idempotency():
     assert replace(new) == new
     assert replace(old + old) == old + old
     assert replace("unknown upstream source") == "unknown upstream source"
+
+
+def test_docker_registry_digest_check_is_read_only(pyinfra_task_harness):
+    """Only a positive missing/stale image result schedules an image pull."""
+    module = pyinfra_task_harness.load("docker.py", {"docker": {}})
+    commands = []
+    def get_fact(_fact, command="", **_kwargs):
+        commands.append(command)
+        return "needed"
+    pyinfra_task_harness.host.get_fact = get_fact
+    assert module.docker_images_need_pull(pyinfra_task_harness.host, "docker compose") is True
+    assert "imagetools inspect" in commands[-1]
+    assert "RepoDigests" in commands[-1]
+    assert "docker pull" not in commands[-1]
+    pyinfra_task_harness.host.get_fact = lambda *_args, **_kwargs: "current"
+    assert module.docker_images_need_pull(pyinfra_task_harness.host, "docker compose") is False
+    pyinfra_task_harness.host.get_fact = lambda *_args, **_kwargs: ""
+    assert module.docker_images_need_pull(pyinfra_task_harness.host, "docker compose") is False
+
+
+def test_docker_container_image_drift_checks_stopped_containers(pyinfra_task_harness):
+    """Image reconciliation must not mistake a deliberately paused container for drift."""
+    module = pyinfra_task_harness.load("docker.py", {"docker": {}})
+    commands = []
+    def get_fact(_fact, command="", **_kwargs):
+        commands.append(command)
+        return "drift"
+    pyinfra_task_harness.host.get_fact = get_fact
+    assert module.compose_container_images_match(pyinfra_task_harness.host, "docker compose") is False
+    assert "ps -a -q" in commands[-1]
+    assert ".State.Running" not in commands[-1]
+    pyinfra_task_harness.host.get_fact = lambda *_args, **_kwargs: "match"
+    assert module.compose_container_images_match(pyinfra_task_harness.host, "docker compose") is True
