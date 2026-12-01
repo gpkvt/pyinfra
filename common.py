@@ -173,3 +173,40 @@ def compose_configuration_matches(host, compose_command):
         output,
         re.IGNORECASE,
     ))
+
+
+def docker_images_need_pull(host, compose_command):
+    """Check registry descriptors without downloading unchanged images.
+
+    A missing local image requires a pull even when registry discovery fails.
+    For existing images, an unavailable registry must not trigger changes.
+    """
+    command = (
+        "images=$(" + compose_command + " config --images 2>/dev/null) || exit 0; "
+        "for image in $(printf '%s\\n' \"$images\" | sort -u); do "
+        "if ! docker image inspect \"$image\" >/dev/null 2>&1; then "
+        "printf 'needed\\n'; exit 0; fi; "
+        "remote=$(timeout 20 docker buildx imagetools inspect \"$image\" 2>/dev/null "
+        "| awk '/^Digest:/ {print $2; exit}'); "
+        "case \"$remote\" in sha256:*) ;; *) continue ;; esac; "
+        "local=$(docker image inspect --format "
+        "'{{range .RepoDigests}}{{println .}}{{end}}' \"$image\" 2>/dev/null) || continue; "
+        "if ! printf '%s\\n' \"$local\" | grep -Fq \"@$remote\"; then "
+        "printf 'needed\\n'; exit 0; fi; "
+        "done; printf 'current\\n'"
+    )
+    return command_output(host, command, _sudo=False).strip() == "needed"
+
+
+def compose_container_images_match(host, compose_command):
+    """Check image IDs without starting paused or stopped containers."""
+    command = (
+        "containers=$(" + compose_command + " ps -a -q 2>/dev/null) || exit 0; "
+        "for container in $containers; do "
+        "reference=$(docker inspect -f '{{.Config.Image}}' \"$container\") || exit 0; "
+        "actual=$(docker inspect -f '{{.Image}}' \"$container\") || exit 0; "
+        "expected=$(docker image inspect -f '{{.Id}}' \"$reference\") || exit 0; "
+        "if [ \"$actual\" != \"$expected\" ]; then printf drift; exit 0; fi; "
+        "done; printf match"
+    )
+    return command_output(host, command, _sudo=False).strip() != "drift"
