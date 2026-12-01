@@ -335,11 +335,12 @@ docker = {
     # },
 }
 
-caddy_versions = {  # Pinned versions used to build the custom Caddy image.
-    "version": "2.11.2",  # Caddy version used by both builder and runtime images.
-    "sablier_plugin": "v1.0.2",  # Sablier Caddy plugin release.
-    "dehydrated": "0.7.2",  # Dehydrated release downloaded into the image.
-}
+# Optional Caddy release overrides; omitted values resolve latest stable releases.
+# caddy_versions = {
+#     "version": "2.11.2",  # Override Caddy builder and runtime version.
+#     "sablier_plugin": "v1.0.2",  # Override Sablier Caddy plugin release.
+#     "dehydrated": "0.7.2",  # Override Dehydrated release.
+# }
 docker_sablier = {  # Enables on-demand Docker container startup via Sablier.
     "enabled": False,  # Enable the Sablier server and on-demand service startup.
     "version": "1.20.0",  # Sablier server image version.  # Sablier and the Docker battery monitor are mutually exclusive.
