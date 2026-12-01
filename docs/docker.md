@@ -42,14 +42,14 @@ All paths in the table are relative to `~/.docker/`. Services use host-directory
 <div class="docker-flow">
 <div><b>01 · Configure</b><p>Add the service key below <code>docker</code> in host data. Secrets belong in the encrypted secrets file.</p></div>
 <div><b>02 · Render</b><p>Compose is written to <code>~/.docker/&lt;service&gt;/docker-compose.yml</code>; its user systemd unit is written under <code>~/.config/systemd/user/</code>.</p></div>
-<div><b>03 · Reconcile</b><p>Changed Compose configuration triggers an image pull and service reconciliation. Unchanged files do not cause an image pull.</p></div>
+<div><b>03 · Reconcile</b><p>Registry digests determine whether an image pull is necessary; updated images trigger service reconciliation.</p></div>
 <div><b>04 · Operate</b><p>systemd manages start, restart and stop. Registered assets can trigger a restart only when they actually change.</p></div>
 </div>
 
 - Enable Docker services by setting `docker` to a truthy mapping. `tasks/docker.py` installs Docker and defines the shared deployment helper; `tasks/docker_container.py` dispatches configured service modules.
 - Compose projects run as the configured user. Without Sablier, deployment uses `docker compose up -d`; with Sablier, it prepares containers using `docker compose up --no-start`.
 - `stop_dependencies` controls whether stopping a systemd unit stops the complete Compose project or only its configured `app_services`.
-- Image updates are change-triggered. To update an image without changing configuration, run an intentional manual pull for that service.
+- Image updates are digest-triggered, independently of configuration changes. Existing images are retained when a registry lookup is unavailable.
 - Service modules can register extra restart triggers for generated assets. Homepage, for example, is restarted when synchronized public icons change.
 - The Compose dry-run comparison only treats planned **container** lifecycle changes as drift. Cosmetic network/image progress output does not restart an already-converged systemd service; real create/start/recreate actions still do.
 - Sablier-managed containers may be deliberately paused, stopped or only created. They are not tested with a normal `docker compose up -d` planner (which would falsely start them); configuration changes, missing containers and Sablier label drift still trigger reconciliation.
