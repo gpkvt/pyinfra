@@ -4,6 +4,12 @@ All notable changes to this project are documented in this file.
 
 Changes are tracked in date-based entries in this changelog and published as GitHub Releases from semantic-version tags. See [Releasing](releasing.md).
 
+## [01.12.2026]
+
+### Changed
+
+- Default Caddy dependencies, Sablier and Proton Drive CLI to latest stable; check Docker registry digests before pulling images.
+
 ## [19.11.2026]
 
 ### Added
