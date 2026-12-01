@@ -190,7 +190,8 @@ mullvad_extensions = {}  # Browser extensions keyed by name; each entry requires
 mullvad_browser_prefs = {}  # Optional user.js preferences (string, bool, or number values), synced by sync-mullvad-browser.py.
 mullvad_browser_dir = None  # Optional Mullvad Browser profile directory; None uses task defaults.
 
-# Docker services. Keep this empty to deploy no application containers.
+# Docker services. Removing a key retires its managed containers, not their data.
+# An empty mapping retires all previously managed application containers.
 # Each service is enabled by adding its own dictionary. All persistent service
 # data is stored in host directories below homedir/.docker/ (never named volumes).
 docker_install = True  # Install Docker itself when docker services are configured; False if managed elsewhere.
