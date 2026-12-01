@@ -58,6 +58,8 @@ All paths in the table are relative to `~/.docker/`. Services use host-directory
 
 Deleting a service key from `docker` stops and disables its previously deployed user systemd unit, removes its Compose containers and networks, and removes the obsolete unit. Cleanup also runs when `docker = {}`. Only units matching the generated pyinfra Compose unit format are considered; projects with conflicting container working-directory labels are rejected. Sablier-paused containers are unpaused before teardown. Services whose keys remain configured are not removed merely because prerequisites are missing.
 
+The deployment output lists the actual removed container names (including dependencies) after successful teardown, and reports the retained project directory. Repeated deployments without retired services do not produce removal messages.
+
 **Application data is retained.** Cleanup never removes `~/.docker/<service>/`, bind-mounted data, Compose files or `.env` files; it never uses volume removal, volume pruning, image pruning or recursive directory deletion. Re-adding a service key deploys it again using the retained directory. Review removed keys in a deployment preview and retain backups of application data.
 
 ## Storage and security
