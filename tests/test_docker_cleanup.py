@@ -3,6 +3,7 @@
 import os
 import shlex
 import subprocess
+from types import SimpleNamespace
 
 import pytest
 
@@ -62,8 +63,10 @@ def test_cleanup_runtime_is_safe_idempotent_and_skips_unmanaged_units(
     docker.write_text(
         '#!/bin/sh\nprintf "docker %s\\n" "$*" >> "$TEST_LOG"\n'
         'case "$1" in\n'
-        'ps) printf "test-container\\n";;\n'
+        'ps) if ! grep -q "down --remove-orphans" "$TEST_LOG"; then '
+        'printf "test-container\\nsecond-container\\n"; fi;;\n'
         'inspect) case "$3" in *Paused*) printf "true\\n";; '
+        '*Name*) printf "/%s\\n" "$4";; '
         '*) printf "%s\\n" "$TEST_PROJECT";; esac;;\n'
         'compose) case "$*" in *"config --format json") '
         'printf \'{"name":"grav"}\\n\';; esac;;\n'
@@ -97,14 +100,40 @@ def test_cleanup_runtime_is_safe_idempotent_and_skips_unmanaged_units(
         assert (units / "grav.service").exists()
         assert "down --remove-orphans" not in recorded
         assert "systemctl" not in recorded
+        assert "Removed Docker container:" not in result.stdout
         return
     assert result.returncode == 0, result.stderr
     assert not (units / "grav.service").exists()
     assert "docker unpause test-container" in recorded
     assert "down --remove-orphans" in recorded
     assert "--volumes" not in recorded
+    assert "Removed Docker container: test-container" in result.stdout
+    assert "Removed Docker container: second-container" in result.stdout
+    assert f"Persistent data retained: {base}/grav/" in result.stdout
     log.unlink()
     argv[-1] = "check"
     second = subprocess.run(argv, env=env, capture_output=True, text=True, check=True)
     assert "stale" not in second.stdout
+    assert "Removed Docker container:" not in second.stdout
     assert not log.exists()
+
+
+def test_cleanup_reports_only_confirmed_removals(pyinfra_task_harness, monkeypatch):
+    """Normal deployments log container names without verbose shell output."""
+    module = pyinfra_task_harness.load("docker_cleanup.py")
+    messages = []
+    monkeypatch.setattr(module.logger, "info", lambda fmt, *args: messages.append(fmt % args))
+    report = next(kwargs for namespace, name, kwargs in pyinfra_task_harness.calls
+                  if namespace == "python" and name == "call")
+    assert report["_if"]() is False
+    report["function"](SimpleNamespace(stdout_lines=[
+        "Removed Docker container: grav-web-1",
+        "Removed Docker container: grav-db-1",
+        "Persistent data retained: /home/tester/.docker/grav/",
+        "unrelated output",
+    ]))
+    assert messages == [
+        "[test-host] Removed Docker container: grav-web-1",
+        "[test-host] Removed Docker container: grav-db-1",
+        "[test-host] Persistent data retained: /home/tester/.docker/grav/",
+    ]

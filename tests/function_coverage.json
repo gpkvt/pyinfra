@@ -273,6 +273,9 @@
   "tasks/docker_cleanup.py:_cleanup_command": [
     "test_cleanup_runtime_is_safe_idempotent_and_skips_unmanaged_units"
   ],
+  "tasks/docker_cleanup.py:report_cleanup": [
+    "test_cleanup_reports_only_confirmed_removals"
+  ],
   "tasks/docker_cleanup.py:schedule_cleanup": [
     "test_cleanup_is_guarded_and_preserves_volumes",
     "test_cleanup_runtime_is_safe_idempotent_and_skips_unmanaged_units"
