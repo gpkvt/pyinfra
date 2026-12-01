@@ -4,6 +4,12 @@ All notable changes to this project are documented in this file.
 
 Changes are tracked in date-based entries in this changelog and published as GitHub Releases from semantic-version tags. See [Releasing](docs/releasing.md).
 
+## [01.12.2026]
+
+### Changed
+
+- Resolve latest stable Caddy, Sablier Caddy plugin and Dehydrated releases by default; retain optional version overrides.
+
 ## [19.11.2026]
 
 ### Added
