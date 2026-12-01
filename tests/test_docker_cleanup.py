@@ -29,7 +29,7 @@ def test_cleanup_is_guarded_and_preserves_volumes(pyinfra_task_harness):
 @pytest.mark.parametrize("foreign", [False, True])
 def test_cleanup_runtime_is_safe_idempotent_and_skips_unmanaged_units(
     pyinfra_task_harness, tmp_path, foreign,
-):
+):  # pylint: disable=R0914,R0915
     """Exercise the actual shell against fake Docker/systemctl executables."""
     task = _cleanup(pyinfra_task_harness, {"forgejo": {}})
     argv = shlex.split(task["commands"][0])
