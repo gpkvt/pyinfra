@@ -19,7 +19,7 @@ def required_version(config, key, setting):
     """Resolve a stable release unless an explicit version is configured."""
     value = config.get(key, "latest")
     if not isinstance(value, str) or not value.strip():
-        raise ValueError(f"{setting} must be explicitly configured as a non-empty string")
+        raise ValueError(f"{setting} must be a non-empty string")
     value = value.strip()
     if value != "latest":
         return value
@@ -31,9 +31,22 @@ def required_version(config, key, setting):
         f"request = urllib.request.Request({url!r}, headers={{'User-Agent': 'pyinfra'}}); "
         "print(json.load(urllib.request.urlopen(request, timeout=10))['tag_name'])"
     )
-    tag = command_output_text(host.get_fact(Command, query, _sudo=False)).strip()
+    tag = command_output_text(host.get_fact(Command, query + " 2>/dev/null || true", _sudo=False)).strip()
     if not re.fullmatch(r"v?\d+\.\d+\.\d+", tag):
-        raise ValueError(f"Unable to resolve stable release for {setting}: {tag!r}")
+        homedir = host.data.get("homedir", f"/home/{host.data.get('username', 'root')}")
+        dockerfile = shlex.quote(f"{homedir}/.docker/caddy/build/Dockerfile")
+        existing = command_output_text(host.get_fact(
+            Command, f"cat {dockerfile} 2>/dev/null || true", _sudo=False,
+        ))
+        patterns = {
+            "version": r"(?m)^FROM caddy:(\d+\.\d+\.\d+)-builder",
+            "sablier_plugin": r"sablier-caddy-plugin@(v?\d+\.\d+\.\d+)(?:\s|$)",
+            "dehydrated": r"dehydrated/v(\d+\.\d+\.\d+)/dehydrated",
+        }
+        match = re.search(patterns[key], existing)
+        if not match:
+            raise ValueError(f"Unable to resolve stable release for {setting}: {tag!r}")
+        tag = match.group(1)
     return tag if key == "sablier_plugin" else tag.removeprefix("v")
 
 
