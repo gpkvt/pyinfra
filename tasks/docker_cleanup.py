@@ -3,9 +3,9 @@
 import re
 import shlex
 
-from pyinfra import host
+from pyinfra import host, logger
 from pyinfra.facts.server import Command
-from pyinfra.operations import server
+from pyinfra.operations import python, server
 
 from common import command_output_text
 
@@ -61,7 +61,10 @@ for unit in "$unit_dir"/*.service; do
             exit 1
         fi
     done
+    names=()
     for container in $ids; do
+        name=$(docker inspect --format '{{.Name}}' "$container")
+        names+=("${name#/}")
         if [ "$(docker inspect --format '{{.State.Paused}}' "$container")" = true ]; then
             docker unpause "$container"
         fi
@@ -70,6 +73,15 @@ for unit in "$unit_dir"/*.service; do
     systemctl --user disable "$service.service"
     # ExecStop may stop only application containers; remove dependencies too.
     docker compose "$@" down --remove-orphans
+    remaining=$(docker ps -aq --filter "label=com.docker.compose.project=$project_name")
+    if [ -n "$remaining" ]; then
+        printf 'Compose project %s still has containers\n' "$project_name" >&2
+        exit 1
+    fi
+    for name in "${names[@]}"; do
+        printf 'Removed Docker container: %s\n' "$name"
+    done
+    printf 'Persistent data retained: %s/\n' "$project"
     rm -- "$unit"
     systemctl --user daemon-reload
 done
@@ -117,7 +129,7 @@ def schedule_cleanup():
 
     checker = _cleanup_command(homedir, username, user_uid, current_uid, active, mode="check")
     apply = _cleanup_command(homedir, username, user_uid, current_uid, active, mode="apply")
-    server.shell(
+    cleanup = server.shell(
         name="Remove no-longer-configured pyinfra Docker services (preserve data)",
         commands=[apply],
         _sudo=False,
@@ -125,6 +137,20 @@ def schedule_cleanup():
             host.get_fact(Command, checker, _sudo=False)
         ).splitlines(),
     )
+
+    python.call(
+        name="Report removed Docker containers",
+        function=report_cleanup,
+        cleanup=cleanup,
+        _if=cleanup.did_change,
+    )
+
+
+def report_cleanup(cleanup):
+    """Display confirmed removals in normal pyinfra output."""
+    for line in cleanup.stdout_lines:
+        if line.startswith(("Removed Docker container: ", "Persistent data retained: ")):
+            logger.info("[%s] %s", host.name, line)
 
 
 schedule_cleanup()
