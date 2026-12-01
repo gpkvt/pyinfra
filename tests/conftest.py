@@ -142,6 +142,12 @@ def pyinfra_task_harness(monkeypatch):  # pylint: disable=R0914,R0915
                 return "1000"
             if "api.github.com/repos/SimoHypers/limusic/releases/latest" in command:
                 return "v1.3.0"
+            if "api.github.com/repos/caddyserver/caddy/releases/latest" in command:
+                return "v2.11.2"
+            if "api.github.com/repos/sablierapp/sablier-caddy-plugin/releases/latest" in command:
+                return "v1.0.2"
+            if "api.github.com/repos/dehydrated-io/dehydrated/releases/latest" in command:
+                return "v0.7.2"
             if "remote-list" in command:
                 return ""
             return ""
