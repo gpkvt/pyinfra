@@ -76,7 +76,7 @@ done
 '''
 
 
-def _cleanup_command(homedir, username, user_uid, current_uid, active, mode):
+def _cleanup_command(homedir, username, user_uid, current_uid, active, *, mode):  # pylint: disable=R0913
     """Run the cleanup under the configured user's identity."""
     argv = [
         "env", f"XDG_RUNTIME_DIR=/run/user/{user_uid}",
@@ -115,8 +115,8 @@ def schedule_cleanup():
     if current_uid not in (user_uid, "0"):
         raise RuntimeError(f"Cannot manage systemd user {username!r} from UID {current_uid}")
 
-    checker = _cleanup_command(homedir, username, user_uid, current_uid, active, "check")
-    apply = _cleanup_command(homedir, username, user_uid, current_uid, active, "apply")
+    checker = _cleanup_command(homedir, username, user_uid, current_uid, active, mode="check")
+    apply = _cleanup_command(homedir, username, user_uid, current_uid, active, mode="apply")
     server.shell(
         name="Remove no-longer-configured pyinfra Docker services (preserve data)",
         commands=[apply],
