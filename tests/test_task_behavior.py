@@ -1105,13 +1105,15 @@ def test_proton_drive_cli_can_be_disabled_without_a_version(pyinfra_task_harness
 
 
 def test_sablier_requires_an_explicit_version_when_enabled(pyinfra_task_harness):
-    with pytest.raises(
-        ValueError,
-        match="docker_sablier.version must be explicitly configured",
-    ):
-        pyinfra_task_harness.load("docker_sablier.py", {
-            "docker_sablier": {"enabled": True},
-        })
+    """The Sablier server follows the stable latest image by default."""
+    pyinfra_task_harness.load("docker_sablier.py", {"docker_sablier": {"enabled": True}})
+    compose = next(
+        kwargs for namespace, name, kwargs in pyinfra_task_harness.calls
+        if namespace == "files" and name == "template"
+        and kwargs.get("name") == "Configure Sablier Docker provider"
+    )
+    assert compose["sablier_version"] == "latest"
+
 
 
 def test_miniflux_requires_an_explicit_postgres_version(pyinfra_task_harness):
