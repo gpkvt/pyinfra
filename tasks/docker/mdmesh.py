@@ -39,8 +39,15 @@ def deploy_mdmesh():  # pylint: disable=R0912,R0914,R0915
                 "print(json.load(urllib.request.urlopen(request, timeout=15))['tag_name'])"
             )
         )
-        release_tag = command_output_text(host.get_fact(Command, release_query, _sudo=False)).strip()
+        release_tag = command_output_text(host.get_fact(Command, release_query + " 2>/dev/null || true", _sudo=False)).strip()
         match = re.fullmatch(r"v?(\d+\.\d+\.\d+)", release_tag)
+        if not match:
+            env_path = shlex.quote(f"{homedir}/.docker/mdmesh/.env")
+            previous = command_output_text(host.get_fact(
+                Command, f"grep '^CURRENT_VERSION=' {env_path} 2>/dev/null || true",
+                _sudo=False,
+            )).strip()
+            match = re.fullmatch(r"CURRENT_VERSION='?(\d+\.\d+\.\d+)'?", previous)
         if not match:
             raise ValueError(
                 f"Unable to resolve a stable MDMesh release from {release_url}: {release_tag!r}"
