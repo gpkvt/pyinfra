@@ -270,6 +270,13 @@
   "tasks/docker/mdmesh.py:deploy_mdmesh.mdmesh_needs_initialization": [
     "test_mdmesh_deploys_pinned_android_mdm_with_private_secrets"
   ],
+  "tasks/docker_cleanup.py:_cleanup_command": [
+    "test_cleanup_runtime_is_safe_idempotent_and_skips_unmanaged_units"
+  ],
+  "tasks/docker_cleanup.py:schedule_cleanup": [
+    "test_cleanup_is_guarded_and_preserves_volumes",
+    "test_cleanup_runtime_is_safe_idempotent_and_skips_unmanaged_units"
+  ],
   "tasks/flatpak.py:FlatpakRemoteApplications.process": [
     "test_flatpak_remote_applications_groups_refs_in_one_query"
   ],

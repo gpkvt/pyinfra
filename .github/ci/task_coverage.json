@@ -40,6 +40,7 @@
   "tasks/docker/vaultwarden.py": "deployment",
   "tasks/docker/wallabag.py": "deployment",
   "tasks/docker/wg-easy.py": "deployment",
+  "tasks/docker_cleanup.py": "deployment",
   "tasks/docker_container.py": "dispatcher",
   "tasks/docker_power.py": "deployment",
   "tasks/docker_sablier.py": "deployment",

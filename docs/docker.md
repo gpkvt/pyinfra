@@ -54,6 +54,12 @@ All paths in the table are relative to `~/.docker/`. Services use host-directory
 - The Compose dry-run comparison only treats planned **container** lifecycle changes as drift. Cosmetic network/image progress output does not restart an already-converged systemd service; real create/start/recreate actions still do.
 - Sablier-managed containers may be deliberately paused, stopped or only created. They are not tested with a normal `docker compose up -d` planner (which would falsely start them); configuration changes, missing containers and Sablier label drift still trigger reconciliation.
 
+### Removing configured services
+
+Deleting a service key from `docker` stops and disables its previously deployed user systemd unit, removes its Compose containers and networks, and removes the obsolete unit. Cleanup also runs when `docker = {}`. Only units matching the generated pyinfra Compose unit format are considered; projects with conflicting container working-directory labels are rejected. Sablier-paused containers are unpaused before teardown. Services whose keys remain configured are not removed merely because prerequisites are missing.
+
+**Application data is retained.** Cleanup never removes `~/.docker/<service>/`, bind-mounted data, Compose files or `.env` files; it never uses volume removal, volume pruning, image pruning or recursive directory deletion. Re-adding a service key deploys it again using the retained directory. Review removed keys in a deployment preview and retain backups of application data.
+
 ## Storage and security
 
 <div class="docker-info-grid">

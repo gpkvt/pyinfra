@@ -89,6 +89,9 @@ if host.data.get("docker"):
         local.include("tasks/caddy.py")
         local.include("tasks/dehydrated.py")
 
+# Reconcile retired Docker services even if the last configured key was removed.
+local.include("tasks/docker_cleanup.py")
+
 if host.data.get("apparmor_profiles") and host.data.get("apparmor_enabled", True):
     local.include("tasks/apparmor.py")
 
