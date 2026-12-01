@@ -352,15 +352,12 @@ Only keys present in `docker.homepage` are rendered. Omitted sections are not ge
 
 ### Caddy and Sablier
 
-Software release pins are configurable in the local host data. Set
-`caddy_versions.version`, `caddy_versions.sablier_plugin`, and
-`caddy_versions.dehydrated` to select the Caddy image, Sablier Caddy plugin,
-and Dehydrated release used to build the custom Caddy image. The Sablier
-server image is selected with `docker_sablier.version`. All four values are
-required when their corresponding feature is enabled; no software-version
-fallbacks are used. Keep these pins in `group_data/@local.py` (or the
-appropriate host/group inventory data) rather than editing task or Dockerfile
-sources.
+Caddy, its Sablier plugin and Dehydrated resolve the latest stable GitHub
+release by default. Optional `caddy_versions.version`,
+`caddy_versions.sablier_plugin`, and `caddy_versions.dehydrated` values pin
+individual releases. The custom image rebuilds when resolved versions change.
+If release discovery fails, deployment stops before modifying Caddy.
+The Sablier server image still requires `docker_sablier.version`.
 
 `caddy_config` maps site addresses to Caddy directives consumed by `tasks/caddy.py`. Caddy is deployed inside the Docker feature gate when both `docker` and `caddy_config` are truthy. Dehydrated uses Hetzner DNS-01 credentials when at least one certificate is configured.
 
