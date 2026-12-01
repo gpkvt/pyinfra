@@ -8,7 +8,8 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ### Changed
 
-- Default Caddy dependencies, Sablier and Proton Drive CLI to latest stable; check Docker registry digests before pulling images.
+- Resolve latest stable Caddy, Sablier Caddy plugin and Dehydrated releases by default; retain optional version overrides.
+- Check Docker registry digests before pulling images; default Sablier and Proton Drive CLI to latest stable. Preserve compatible database tags and reuse known releases during metadata outages.
 
 ## [19.11.2026]
 
