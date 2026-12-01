@@ -1322,22 +1322,17 @@ def test_cron_task_rejects_invalid_configuration(
 
 
 def test_caddy_versions_must_be_explicitly_configured(pyinfra_task_harness):
+    """Explicit pins remain valid; missing versions resolve stable releases."""
     module = pyinfra_task_harness.load("caddy.py")
-    with pytest.raises(ValueError, match="caddy_versions.version"):
+    pyinfra_task_harness.host.get_fact = lambda *_args, **_kwargs: "v2.12.0"
+    assert module.required_version({}, "version", "caddy_versions.version") == "2.12.0"
+    assert module.required_version({}, "sablier_plugin", "caddy_versions.sablier_plugin") == "v2.12.0"
+    assert module.required_version({"version": "2.11.2"}, "version", "caddy_versions.version") == "2.11.2"
+    pyinfra_task_harness.host.get_fact = lambda *_args, **_kwargs: "v2.12.0-rc.1"
+    with pytest.raises(ValueError, match="Unable to resolve stable release"):
         module.required_version({}, "version", "caddy_versions.version")
-    with pytest.raises(ValueError, match="caddy_versions.sablier_plugin"):
-        module.required_version(
-            {"version": "2.12.0"},
-            "sablier_plugin",
-            "caddy_versions.sablier_plugin",
-        )
-    with pytest.raises(ValueError, match="caddy_versions.dehydrated"):
-        module.required_version(
-            {"version": "2.12.0"},
-            "dehydrated",
-            "caddy_versions.dehydrated",
-        )
-    assert module.required_version({"version": "2.12.0"}, "version", "caddy_versions.version") == "2.12.0"
+    with pytest.raises(ValueError, match="caddy_versions.version"):
+        module.required_version({"version": ""}, "version", "caddy_versions.version")
 
 
 @pytest.mark.parametrize("config, expected", [
