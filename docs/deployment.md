@@ -76,6 +76,7 @@ The optional modules are included only when the relevant configuration and runti
 | Samba | Truthy `samba`; nested `enabled` defaults false | `tasks/samba.py` |
 | UFW | Truthy `ufw`; nested `enabled` defaults true | `tasks/ufw.py` |
 | Docker | Truthy `docker` | `tasks/docker.py`, `tasks/docker_container.py` |
+| Docker cleanup | Full deployment, even when `docker` is empty | `tasks/docker_cleanup.py` |
 | Docker battery monitor | Docker enabled; `docker_power_monitor` defaults true | `tasks/docker_power.py` |
 | Sablier | Docker enabled and `docker_sablier.enabled` true | `tasks/docker_sablier.py` |
 | Caddy/certificates | Docker enabled, truthy `caddy_config`, and `caddy_enabled` defaults true | `tasks/caddy.py`, `tasks/dehydrated.py` |
