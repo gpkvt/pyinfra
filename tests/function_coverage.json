@@ -40,7 +40,14 @@
     "test_browser_extensions_and_metadata"
   ],
   "files/scripts/sync-mullvad-browser.py:browser_preferences": [
-    "test_browser_preferences_skip_sensitive_and_unknown_values"
+    "test_browser_preferences_skip_sensitive_and_unknown_values",
+    "test_default_profile_sync_warns_and_exports_about_config"
+  ],
+  "files/scripts/sync-mullvad-browser.py:browser_running": [
+    "test_browser_running_detects_mullvad_not_firefox_or_sync_script"
+  ],
+  "files/scripts/sync-mullvad-browser.py:discover_profile": [
+    "test_discover_profile_respects_defaults_and_refuses_ambiguity"
   ],
   "files/scripts/sync-mullvad-browser.py:find_repository_root": [
     "test_main_is_preview_only_until_write"
@@ -50,7 +57,8 @@
   ],
   "files/scripts/sync-mullvad-browser.py:main": [
     "test_main_is_preview_only_until_write",
-    "test_profile_sync_keeps_other_explicit_preferences"
+    "test_profile_sync_keeps_other_explicit_preferences",
+    "test_default_profile_sync_warns_and_exports_about_config"
   ],
   "files/scripts/sync-mullvad-browser.py:replace_assignments": [
     "test_replace_assignments_preserves_other_top_level_configuration"
