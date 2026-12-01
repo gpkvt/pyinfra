@@ -215,7 +215,7 @@ Add-ons found locally but without an existing configured HTTPS download URL or a
 
 `mullvad_browser_prefs` is optional and supports string, boolean, integer, or finite floating-point values. The deployment task generates the distribution `user.js` from this mapping (keeping `extensions.installDistroAddons=true`) and remains idempotent. Without the mapping, the existing tracked `files/mullvad-user.js` is deployed unchanged. Set `mullvad_browser_enabled = True` to apply managed settings. Browser settings in `user.js` take effect after a browser restart and may be superseded by Mullvad Browser's own policies.
 
-When Proton Drive CLI installation is enabled, set `proton.drive_cli_version` explicitly to the release to install. There is no fallback version.
+Proton Drive CLI follows the official stable release index by default. Set `proton.drive_cli_version` only to pin a release.
 
 Example:
 
@@ -275,7 +275,7 @@ All current services persist application data through host bind mounts below the
 | AppFlowy | `~/.docker/appflowy/postgres/`, `minio/`, `search/` | `8026` |
 | WG-Easy | `~/.docker/wg-easy/` | UI `51821`; WireGuard UDP `51820` |
 
-The interfaces bind to `127.0.0.1` by default, except explicitly published protocol ports such as WG-Easy WireGuard UDP. All persistent service data uses direct host bind mounts below `~/.docker/`, not Docker-managed named volumes. The shared Docker helper renders Compose files under `~/.docker/<service>/` and user-level systemd units under `~/.config/systemd/user/`. A changed Compose file triggers an image pull and container preparation; unchanged Compose files do not trigger a pull. User-level systemd units manage the Compose projects, while Sablier can start labelled services on demand when enabled.
+The interfaces bind to `127.0.0.1` by default, except explicitly published protocol ports such as WG-Easy WireGuard UDP. All persistent service data uses direct host bind mounts below `~/.docker/`, not Docker-managed named volumes. The shared Docker helper renders Compose files under `~/.docker/<service>/` and user-level systemd units under `~/.config/systemd/user/`. Registry digests are checked on deployment; images are pulled only when missing or outdated, and changed images trigger container reconciliation. User-level systemd units manage the Compose projects, while Sablier can start labelled services on demand when enabled.
 
 Service-specific behavior:
 
@@ -356,8 +356,7 @@ Caddy, its Sablier plugin and Dehydrated resolve the latest stable GitHub
 release by default. Optional `caddy_versions.version`,
 `caddy_versions.sablier_plugin`, and `caddy_versions.dehydrated` values pin
 individual releases. The custom image rebuilds when resolved versions change.
-If release discovery fails, deployment stops before modifying Caddy.
-The Sablier server image still requires `docker_sablier.version`.
+If release discovery fails, Caddy reuses the versions in the existing Dockerfile; a fresh installation requires successful discovery. The Sablier server defaults to `latest`; `docker_sablier.version` is optional.
 
 `caddy_config` maps site addresses to Caddy directives consumed by `tasks/caddy.py`. Caddy is deployed inside the Docker feature gate when both `docker` and `caddy_config` are truthy. Dehydrated uses Hetzner DNS-01 credentials when at least one certificate is configured.
 
