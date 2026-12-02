@@ -99,7 +99,7 @@ These task modules are included on every full deployment.
 | `tasks/workstation/cosmic/deploy.py` | `cosmic` | Deploys explicitly enabled COSMIC appearance, window-management, input, custom-shortcut, panel, dock and workspace settings. Display/output configuration is intentionally excluded. |
 
 Use `python files/scripts/export_cosmic_config.py --dry-run` to preview supported live COSMIC settings before updating `group_data/@local.py`; omit `--dry-run` to apply the update. The exporter reads only settings managed by the COSMIC tasks, preserves management flags and unrelated host data, and leaves settings it cannot reliably reconstruct unchanged (including the numeric `anchor_gap` value).
-| `tasks/mullvad_extensions.py` | `mullvad_extensions` | Downloads configured browser extensions and deploys `user.js`. |
+| `tasks/mullvad_extensions.py` | `mullvad_extensions` | Downloads configured browser extensions and reconciles managed `user.js` preferences in the distribution and existing default profile. |
 | `tasks/vscodium.py` | `vscodium` | Installs configured VSCodium extensions that are not already installed. |
 | `tasks/proton.py` | `proton` | Installs/configures selected Proton applications using the configured distribution sources. |
 | `tasks/cron.py` | Non-empty `cron_jobs` | Installs the cron package, ensures the daemon is enabled/running, and manages named user/root crontab entries. |
