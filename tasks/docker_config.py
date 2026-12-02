@@ -29,16 +29,18 @@ _HTTP_PORTS = {
 }
 
 
-def endpoint_hostname(value):  # pylint: disable=R0916
+def endpoint_hostname(value):
     """Extract a DNS hostname from a hostname or HTTP(S) URL."""
     if not isinstance(value, str) or not value.strip():
         raise ValueError("Docker endpoint domain must be a non-empty string")
     parsed = urlsplit(value if "://" in value else "//" + value)
     name = parsed.hostname
+    if parsed.scheme not in ("", "http", "https") or any(
+        (parsed.username, parsed.password, parsed.query, parsed.fragment)
+    ):
+        raise ValueError(f"Invalid Docker endpoint domain: {value!r}")
     if (
-        parsed.scheme not in ("", "http", "https")
-        or parsed.username or parsed.password or parsed.query or parsed.fragment
-        or not name or not re.fullmatch(r"[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?", name)
+        not name or not re.fullmatch(r"[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?", name)
         or any(not part or part.startswith("-") or part.endswith("-") for part in name.split("."))
     ):
         raise ValueError(f"Invalid Docker endpoint domain: {value!r}")
