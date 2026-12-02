@@ -64,6 +64,15 @@ PRIVATE_KEY = re.compile(
     r"filename|host|hostname|ip|email|identifier)(?:[._]|$)",
     re.IGNORECASE,
 )
+# Browser-generated startup bookkeeping is not desired configuration.
+# Keep this separate from PRIVATE_KEY: only runtime state is pruned from
+# existing inventory mappings, not intentionally managed private settings.
+RUNTIME_PREF = re.compile(
+    r"^(?:toolkit\.startup\.|browser\.startup\.)"
+    r"(?:last|first|previous|coldStartup|startupTime|startupCount)"
+    r"|^toolkit\.startup\.recent_crashes$",
+    re.IGNORECASE,
+)
 SAFE_STRING_PREFIXES = ("font.name.", "font.name-list.", "font.default.")
 SAFE_STRING_PREFS = frozenset({
     "browser.theme.content-theme", "browser.theme.toolbar-theme",
@@ -209,7 +218,7 @@ def browser_preferences(path, include=()):
             isinstance(value, float) and not math.isfinite(value)
         ):
             continue
-        if PRIVATE_KEY.search(key):
+        if PRIVATE_KEY.search(key) or RUNTIME_PREF.search(key):
             continue
         if isinstance(value, str) and (
             re.search(r"[\\/\r\n@]|://", value) or len(value) > 512
@@ -288,10 +297,12 @@ def synchronize(directory, profile, preferences_file, destination, prune=False, 
     old_prefs = current.get("mullvad_browser_prefs", {})
     if not isinstance(old_prefs, dict):
         raise ValueError("mullvad_browser_prefs must be a literal mapping")
+    old_prefs = {key: value for key, value in old_prefs.items()
+                 if not RUNTIME_PREF.search(key)}
     # Merge portable profile values with existing inventory preferences,
     # rather than deleting settings the browser does not expose in prefs.js.
     changes = {"mullvad_extensions": updated}
-    if preferences_file.is_file() or prefs:
+    if preferences_file.is_file() or prefs or old_prefs != current.get("mullvad_browser_prefs", {}):
         changes["mullvad_browser_prefs"] = (
             {**old_prefs, **prefs}
             if preferences_file.name == "prefs.js" else prefs

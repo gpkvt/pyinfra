@@ -6,6 +6,10 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ## [02.12.2026]
 
+### Fixed
+
+- Exclude volatile Mullvad Browser startup bookkeeping from preference synchronization and remove previously imported startup state without losing intentional settings.
+
 ### Changed
 
 - Consolidate Docker endpoint configuration for managed hostnames, Caddy, Sablier and Dehydrated; retain independent manual entries and per-service overrides.
