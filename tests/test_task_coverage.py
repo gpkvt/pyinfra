@@ -58,6 +58,7 @@ def test_coverage_entries_use_supported_execution_kinds():
         if path.startswith("tasks/")
         and path not in {
             "tasks/homepage_config.py",
+            "tasks/docker_config.py",
             "tasks/workstation/cosmic/config.py",
             "tasks/docker/linkwarden_bookmarks.py",
             "tasks/workstation/cosmic/deploy.py",

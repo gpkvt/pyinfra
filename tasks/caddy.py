@@ -14,6 +14,7 @@ from pyinfra.operations import files, server
 
 from common import command_output_text, compose_configuration_matches, initialize
 from tasks.homepage_config import homepage_api_exclusions
+from tasks.docker_config import resolve_docker_config
 
 def required_version(config, key, setting):
     """Resolve a stable release unless an explicit version is configured."""
@@ -51,7 +52,7 @@ def required_version(config, key, setting):
 
 
 
-def build_sablier_caddy_config(caddy_config, docker_config, options):
+def build_sablier_caddy_config(caddy_config, docker_config, options, owners=None):
     """Wrap only configured Docker reverse proxies in Sablier routes."""
     result = deepcopy(caddy_config)
     if not options.get("enabled", False):
@@ -67,7 +68,7 @@ def build_sablier_caddy_config(caddy_config, docker_config, options):
 
     def wrap_routes(service, port, service_options):
         sablier_options = service_options.get("sablier", {})
-        if not sablier_options.get("enabled", True):
+        if service == "mdmesh" or not sablier_options.get("enabled", True):
             return
         group = sablier_options.get("group", service)
         strategy = sablier_options.get("strategy", default_strategy)
@@ -95,7 +96,10 @@ def build_sablier_caddy_config(caddy_config, docker_config, options):
 
         for address, directives in result.items():
             upstream = directives.get("reverse_proxy")
-            if upstream != f"127.0.0.1:{int(port)}":
+            if owners is not None:
+                if owners.get(address) != service or not upstream or "route" in directives:
+                    continue
+            elif upstream != f"127.0.0.1:{int(port)}":
                 continue
             hostname = address.split(":", 1)[0].strip("[]").lower()
             api_paths = homepage_exclusions.get(hostname, [])
@@ -111,6 +115,10 @@ def build_sablier_caddy_config(caddy_config, docker_config, options):
             directives["route"] = route
 
     for service, service_options in docker_config.items():
+        if owners is not None:
+            if service in owners.values():
+                wrap_routes(service, None, service_options)
+            continue
         # The primary published port and any additional *_port entries are
         # defined alongside each service in group_data/@local.py.
         ports = [
@@ -295,11 +303,10 @@ if not hasattr(__import__("builtins"), "homedir"):
 @deploy("Configure Caddy Docker container")
 def configure_caddy():  # pylint: disable=R0914
     docker_config = host.data.get("docker", {})
-    if not docker_config:
-        raise ValueError("Caddy Docker deployment requires Docker to be configured")
+    _, _, sites, cert_hosts, owners = resolve_docker_config(host.data)
     api_token = builtins.secrets.get("dehydrated", {}).get("hetzner_api_token")
     certificates = build_dehydrated_certificates(
-        host.data.get("hostnames", {}),
+        cert_hosts,
         host.data.get("dehydrated_zones", []),
         blacklist=host.data.get("dehydrated_blacklist", []),
         wildcards=host.data.get("dehydrated_wildcards", []),
@@ -333,10 +340,10 @@ def configure_caddy():  # pylint: disable=R0914
         )
 
     caddy_conf = build_sablier_caddy_config(
-        host.data.get("caddy_config", {}), docker_config, {
+        sites, docker_config, {
             **sablier_options,
             "homepage_services": host.data.get("docker", {}).get("homepage", {}).get("services", []),
-        },
+        }, owners=owners,
     )
     files.template(
         name="Deploy Caddyfile",
@@ -537,5 +544,8 @@ def configure_caddy():  # pylint: disable=R0914
 
 
 
-if host.data.get("caddy_config"):
+if host.data.get("caddy_enabled", True) and (
+    resolve_docker_config(host.data)[2]
+    or host.get_fact(Command, "docker inspect caddy >/dev/null 2>&1 && echo present", _sudo=False) == "present"
+):
     configure_caddy()
