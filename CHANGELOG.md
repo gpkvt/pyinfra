@@ -6,6 +6,10 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ## [01.12.2026]
 
+### Added
+
+- Add an executable `scripts/stop-paused-containers.sh` maintenance command to unpause and gracefully stop paused Docker containers, report results, and preserve persistent service data without explicit container or volume removal.
+
 ### Changed
 
 - Resolve latest stable Caddy, Sablier Caddy plugin and Dehydrated releases by default; retain optional version overrides.
