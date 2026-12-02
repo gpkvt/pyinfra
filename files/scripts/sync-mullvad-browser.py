@@ -247,7 +247,7 @@ def replace_assignments(source, changes):
     return result
 
 
-def synchronize(directory, profile, preferences_file, destination, prune=False, *, include=()):  # pylint: disable=R0913,R0914
+def synchronize(directory, profile, preferences_file, destination, prune=False, *, include=()):  # pylint: disable=R0912,R0913,R0914
     """Return updated inventory text and unresolved extension IDs."""
     if not destination.is_file():
         raise FileNotFoundError(f"Inventory file not found: {destination}")

@@ -176,6 +176,7 @@ This list includes implementation, nested feature, helper and test-fixture modul
 | tasks/fonts.py | Fonts. |
 | tasks/git.py | Git configuration. |
 | tasks/homepage_config.py | Homepage configuration helpers. |
+| tasks/docker_config.py | Resolve Docker endpoint hostnames, Caddy routes and certificate discovery. |
 | tasks/hosts.py | /etc/hosts entries. |
 | tasks/mc.py | Midnight Commander. |
 | tasks/mullvad_extensions.py | Mullvad Browser extensions. |

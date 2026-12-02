@@ -16,6 +16,7 @@ host configuration, and configured secrets.
 
 from common import initialize
 from pyinfra import host, local
+from tasks.docker_config import resolve_docker_config
 
 initialize(host, check_flatpak=True)
 local_network_cidr = host.data.get("local_network_cidr")
@@ -85,9 +86,11 @@ if host.data.get("docker"):
     if host.data.get("docker_sablier", {}).get("enabled", False):
         local.include("tasks/docker_sablier.py")
     local.include("tasks/docker_container.py")
-    if host.data.get("caddy_config") and host.data.get("caddy_enabled", True):
-        local.include("tasks/caddy.py")
-        local.include("tasks/dehydrated.py")
+
+if host.data.get("caddy_enabled", True):
+    if resolve_docker_config(host.data)[2] and not host.data.get("docker"):
+        local.include("tasks/docker.py")
+    local.include("tasks/caddy.py")
 
 # Reconcile retired Docker services even if the last configured key was removed.
 local.include("tasks/docker_cleanup.py")

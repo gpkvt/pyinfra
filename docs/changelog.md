@@ -4,7 +4,17 @@ All notable changes to this project are documented in this file.
 
 Changes are tracked in date-based entries in this changelog and published as GitHub Releases from semantic-version tags. See [Releasing](releasing.md).
 
+## [02.12.2026]
+
+### Changed
+
+- Consolidate Docker endpoint configuration for managed hostnames, Caddy, Sablier and Dehydrated; retain independent manual entries and per-service overrides.
+
 ## [01.12.2026]
+
+### Added
+
+- Add an executable `scripts/stop-paused-containers.sh` maintenance command to unpause and gracefully stop paused Docker containers, report results, and preserve persistent service data without explicit container or volume removal.
 
 ### Changed
 

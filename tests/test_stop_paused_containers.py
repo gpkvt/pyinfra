@@ -11,8 +11,8 @@ from conftest import ROOT
 SCRIPT = ROOT / "scripts/stop-paused-containers.sh"
 
 
-@pytest.fixture
-def fake_docker(tmp_path, monkeypatch):
+@pytest.fixture(name="fake_docker")
+def docker_fixture(tmp_path, monkeypatch):
     """Provide a stateful fake Docker CLI and record every invocation."""
     docker = tmp_path / "docker"
     docker.write_text(

@@ -236,3 +236,23 @@ The task reference explains Homepage widgets, Linkwarden bookmark synchronizatio
 - Service dispatcher: `tasks/docker_container.py`
 
 See [Task reference](tasks.md#docker-services) for the concise task summary and [Configuration](configuration.md) for host-data structure.
+
+### Consolidated Docker endpoints
+
+Set the application's `domain` and HTTP `port` in its Docker entry. Hostnames, Caddy reverse proxies and Dehydrated discovery are generated automatically; Sablier is enabled per service by default when the global provider is enabled (MDMesh is always running). No fallback application domains are published automatically.
+
+```python
+docker = {
+    "miniflux": {
+        "domain": "rss.example.com",  # Public hostname.
+        "port": 8016,  # Published HTTP port.
+        "caddy": {"encode": "gzip"},  # Optional directive overrides.
+    },
+}
+hostnames = {"192.168.42.1": ["router.example.com"]}  # Manual non-Docker mappings.
+caddy_config = {}  # Manual non-Docker routes.
+```
+
+Set `hostname`, `caddy` or `dehydrated` to `False` independently; set `sablier: {"enabled": False}` for always-running services. Use `docker_caddy_defaults` for shared directives, and `caddy_replace: True` with a custom Caddy dictionary for full replacement. Firefly III supports `fints_domain`, `fints_port` and corresponding `fints_hostname`, `fints_caddy`, `fints_dehydrated` overrides. AdGuard Home uses `web_port`; WG-Easy uses `ui_port`. Certificate discovery respects the existing zone allowlist and blacklist.
+
+**Migration:** copy existing Docker domains and published ports into their service entries; move custom Caddy directives into the corresponding `caddy` dictionaries, then remove duplicate Docker domains from manual `hostnames` and `caddy_config`. Keep unrelated entries. Back up your ignored inventory and review a dry run before deployment. Existing persistent container data and certificate files are not deleted.

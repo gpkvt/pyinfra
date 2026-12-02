@@ -4,6 +4,12 @@ All notable changes to this project are documented in this file.
 
 Changes are tracked in date-based entries in this changelog and published as GitHub Releases from semantic-version tags. See [Releasing](docs/releasing.md).
 
+## [02.12.2026]
+
+### Changed
+
+- Consolidate Docker endpoint configuration for managed hostnames, Caddy, Sablier and Dehydrated; retain independent manual entries and per-service overrides.
+
 ## [01.12.2026]
 
 ### Added

@@ -288,6 +288,14 @@
     "test_cleanup_is_guarded_and_preserves_volumes",
     "test_cleanup_runtime_is_safe_idempotent_and_skips_unmanaged_units"
   ],
+  "tasks/docker_config.py:endpoint_hostname": [
+    "test_endpoint_hostname_normalizes_urls"
+  ],
+  "tasks/docker_config.py:resolve_docker_config": [
+    "test_resolve_docker_config_preserves_manual_entries_and_defaults",
+    "test_resolve_docker_config_overrides_and_removal",
+    "test_resolve_docker_config_rejects_duplicate_domains"
+  ],
   "tasks/flatpak.py:FlatpakRemoteApplications.process": [
     "test_flatpak_remote_applications_groups_refs_in_one_query"
   ],

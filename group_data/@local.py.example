@@ -197,7 +197,12 @@ mullvad_profile_root = None  # Profile registry containing profiles.ini; None us
 # data is stored in host directories below homedir/.docker/ (never named volumes).
 docker_install = True  # Install Docker itself when docker services are configured; False if managed elsewhere.
 docker_power_monitor = True  # Deploy the Docker battery monitor when Docker services are configured.
+docker_hostname_ip = "127.0.0.1"  # Address for generated Docker hostname mappings.
+docker_caddy_defaults = {}  # Default Caddy directives for all Docker sites.
 docker = {
+    # Each explicitly configured domain enables hostname, Caddy and certificate discovery.
+    # Set hostname, caddy or dehydrated to False to disable independently.
+    # Set caddy to a directives dictionary to override defaults; caddy_replace replaces them.
     # "adguard_home": {  # Local DNS resolver and DNS rewrites for LAN/WireGuard clients.
     #     "image": "adguard/adguardhome:v0.107.80",  # Pin the AdGuard Home release.
     #     "web_port": 3001,  # Loopback-only web UI port; defaults to 3000.
@@ -354,13 +359,13 @@ docker_sablier = {  # Enables on-demand Docker container startup via Sablier.
     # "refresh_frequency": "5s",  # Polling interval for dynamic service status.
 }  # Per-service overrides live under docker.<service>.sablier.
 docker_power_save = []  # Docker container names (not Compose service names unless they match); stopped on battery, restored on AC power.
-caddy_enabled = True  # Allow the Caddy task when Docker and caddy_config are both configured.
+caddy_enabled = True  # Allow Caddy deployment for generated or manual sites.
 apparmor_enabled = True  # Master gate for loading apparmor_profiles.
 mullvad_browser_enabled = True  # Master gate for managing Mullvad extensions and preferences.
 vscodium_enabled = True  # Master gate for installing configured VSCodium extensions.
 
 # Reverse proxy, certificates and background services.
-caddy_config = {}  # Caddy sites keyed by hostname; each value is a mapping of Caddy directives.
+caddy_config = {}  # Manual non-Docker Caddy sites keyed by hostname.
 # Example: {
 #     "example.com": {
 #         "encode": "gzip",
@@ -368,7 +373,7 @@ caddy_config = {}  # Caddy sites keyed by hostname; each value is a mapping of C
 #     }
 # }.
 # Add only sites not already generated from configured Docker services.
-dehydrated_auto_domains = True  # Set False to disable automatic certificate discovery from hostnames.
+dehydrated_auto_domains = True  # Set False to disable automatic certificate discovery from Docker domains, hostnames and Caddy sites.
 dehydrated_zones = []  # Explicit DNS-zone allowlist; only names within these zones are auto-enrolled.
 dehydrated_blacklist = []  # Exclude individual hostnames or all names assigned to an IP address.
 dehydrated_wildcards = []  # Explicit wildcard certificates, e.g. [
