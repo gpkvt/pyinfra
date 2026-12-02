@@ -11,6 +11,7 @@ def test_mullvad_extension_downloads_when_source_marker_is_missing(
 ):
     url = "https://addons.example.invalid/example.xpi"
     pyinfra_task_harness.load("mullvad_extensions.py", {
+        "mullvad_browser_prefs": None,
         "mullvad_browser_dir": "/opt/mullvad",
         "username": "tester",
         "mullvad_extensions": {
@@ -61,6 +62,7 @@ def test_mullvad_extension_skips_download_when_source_is_unchanged(
 
     pyinfra_task_harness.host.get_fact = get_fact
     pyinfra_task_harness.load("mullvad_extensions.py", {
+        "mullvad_browser_prefs": None,
         "mullvad_browser_dir": "/opt/mullvad",
         "username": "tester",
         "mullvad_extensions": {
@@ -98,6 +100,7 @@ def test_mullvad_checks_multiple_extensions_with_batched_remote_facts(
 
     pyinfra_task_harness.host.get_fact = get_fact
     pyinfra_task_harness.load("mullvad_extensions.py", {
+        "mullvad_browser_prefs": None,
         "mullvad_browser_dir": "/opt/mullvad",
         "username": "tester",
         "mullvad_extensions": {
@@ -154,6 +157,7 @@ def test_mullvad_batch_query_executes_against_real_local_files(
 
     pyinfra_task_harness.host.get_fact = get_fact
     pyinfra_task_harness.load("mullvad_extensions.py", {
+        "mullvad_browser_prefs": None,
         "mullvad_browser_dir": str(profile),
         "mullvad_profile_root": str(tmp_path / "empty-profiles"),
         "username": "tester",
@@ -175,7 +179,7 @@ def test_mullvad_skips_remote_check_without_extensions(pyinfra_task_harness):
     """Do not query the host when no Mullvad XPIs are configured."""
     queries = []
     pyinfra_task_harness.host.get_fact = lambda *_args, **_kwargs: queries.append(True)
-    pyinfra_task_harness.load("mullvad_extensions.py", {"mullvad_extensions": {}})
+    pyinfra_task_harness.load("mullvad_extensions.py", {"mullvad_extensions": {}, "mullvad_browser_prefs": None})
     assert not queries
 
 
@@ -195,6 +199,7 @@ def test_mullvad_extension_rejects_invalid_id_or_url(
 ):
     with pytest.raises(ValueError):
         pyinfra_task_harness.load("mullvad_extensions.py", {
+        "mullvad_browser_prefs": None,
             "mullvad_extensions": {"Example": extension},
         })
 
@@ -203,6 +208,7 @@ def test_mullvad_rejects_duplicate_extension_ids(pyinfra_task_harness):
     """Two configured extensions cannot overwrite the same XPI/marker."""
     with pytest.raises(ValueError, match="Duplicate Mullvad extension ID"):
         pyinfra_task_harness.load("mullvad_extensions.py", {
+        "mullvad_browser_prefs": None,
             "mullvad_extensions": {
                 "First": {
                     "id": "shared@example.invalid",
@@ -221,12 +227,14 @@ def test_mullvad_extensions_rejects_non_dictionary_configuration(
 ):
     with pytest.raises(ValueError, match="must be a dictionary"):
         pyinfra_task_harness.load("mullvad_extensions.py", {
+        "mullvad_browser_prefs": None,
             "mullvad_extensions": ["not-a-dictionary"],
         })
 
 def test_mullvad_preferences_render_as_stable_user_js(pyinfra_task_harness):
     """Managed settings are serialized and retain distribution add-on support."""
     pyinfra_task_harness.load("mullvad_extensions.py", {
+        "mullvad_browser_prefs": None,
         "mullvad_extensions": {},
         "mullvad_browser_prefs": {
             "privacy.resistFingerprinting": True,
@@ -257,7 +265,7 @@ def test_mullvad_rejects_invalid_preferences(pyinfra_task_harness, config):
     """Refuse malformed settings rather than write an invalid user.js."""
     with pytest.raises(ValueError):
         pyinfra_task_harness.load("mullvad_extensions.py", {
-            "mullvad_extensions": {},
+                    "mullvad_extensions": {},
             "mullvad_browser_prefs": config,
         })
 

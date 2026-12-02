@@ -52,7 +52,7 @@ def required_version(config, key, setting):
 
 
 
-def build_sablier_caddy_config(caddy_config, docker_config, options, owners=None):
+def build_sablier_caddy_config(caddy_config, docker_config, options, owners=None):  # pylint: disable=R0914
     """Wrap only configured Docker reverse proxies in Sablier routes."""
     result = deepcopy(caddy_config)
     if not options.get("enabled", False):
@@ -546,6 +546,8 @@ def configure_caddy():  # pylint: disable=R0914
 
 if host.data.get("caddy_enabled", True) and (
     resolve_docker_config(host.data)[2]
-    or host.get_fact(Command, "docker inspect caddy >/dev/null 2>&1 && echo present", _sudo=False) == "present"
+    or command_output_text(host.get_fact(
+        Command, "docker inspect caddy >/dev/null 2>&1 && echo present || true", _sudo=False,
+    )).strip() == "present"
 ):
     configure_caddy()

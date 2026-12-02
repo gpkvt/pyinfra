@@ -26,10 +26,11 @@ Notes:
 import json
 import shlex
 
+from pyinfra import host
 from pyinfra.facts.server import Command
 from pyinfra.operations import server
+from common import command_output_text
 from tasks.docker_config import resolve_docker_config
-from pyinfra import host
 
 if not hasattr(__import__('builtins'), 'homedir'):
     from common import initialize
@@ -38,6 +39,10 @@ if not hasattr(__import__('builtins'), 'homedir'):
 hostnames, docker_hosts, _, _, _ = resolve_docker_config(host.data)
 if not isinstance(hostnames, dict):
     raise ValueError("hostnames must be a mapping of IP addresses to lists of hostnames")
+
+for ip in list(docker_hosts):
+    if ip in hostnames:
+        hostnames[ip].extend(docker_hosts.pop(ip))
 
 for ip, names in hostnames.items():
     if not isinstance(names, list) or any(
@@ -108,5 +113,5 @@ server.shell(
     name="Reconcile managed Docker hostnames",
     commands=[command + " apply"],
     _sudo=True,
-    _if=lambda: host.get_fact(Command, command + " check", _sudo=True) == "change",
+    _if=lambda: command_output_text(host.get_fact(Command, command + " check", _sudo=True)).strip() == "change",
 )

@@ -29,7 +29,7 @@ _HTTP_PORTS = {
 }
 
 
-def endpoint_hostname(value):
+def endpoint_hostname(value):  # pylint: disable=R0916
     """Extract a DNS hostname from a hostname or HTTP(S) URL."""
     if not isinstance(value, str) or not value.strip():
         raise ValueError("Docker endpoint domain must be a non-empty string")
@@ -98,13 +98,13 @@ def resolve_docker_config(data):  # pylint: disable=R0912,R0914,R0915
                 cert_hosts.setdefault(address, []).append(name)
             if caddy is False:
                 continue
-            if any(name == str(site).split(":")[0].lower() or name == str(site).lower()
+            if any(name == str(site).split(":", maxsplit=1)[0].lower() or name == str(site).lower()
                    for site in sites):
                 raise ValueError(f"Docker domain {name} also configured in caddy_config")
             port = settings.get(key, fallback)
             if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
                 raise ValueError(f"Invalid HTTP port for {service}: {port!r}")
-            directives = {"reverse_proxy": f"127.0.0.1:{port}", **deepcopy(defaults)}
+            directives = {**deepcopy(defaults), "reverse_proxy": f"127.0.0.1:{port}"}
             if isinstance(caddy, dict):
                 if settings.get(prefix + "caddy_replace", settings.get("caddy_replace", False)):
                     directives = deepcopy(caddy)

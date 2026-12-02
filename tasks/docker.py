@@ -261,8 +261,6 @@ def deploy_docker_service( # pylint: disable=R0912,R0913,R0914,R0915,R0917
         bool(sablier_options.get("enabled", False))
         and service_sablier.get("enabled", True)
         and service != "mdmesh"
-        and (service_options.get("caddy", True) is not False
-             or service_sablier.get("enabled") is True)
     )
     sablier_group = service_sablier.get("group", service)
     stop_dependencies = service_sablier.get(
