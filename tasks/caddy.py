@@ -350,7 +350,7 @@ def configure_caddy():  # pylint: disable=R0914
         src="templates/Caddyfile.j2",
         dest=f"{root}/config-files/Caddyfile",
         user=username, group=usergroup, mode="640",
-        caddy_conf=caddy_conf, _sudo=False,
+        caddy_conf=caddy_conf or {"http://127.0.0.1:80": {"respond": "\"Not configured\" 404"}}, _sudo=False,
     )
     domains_file = files.template(
         name="Deploy Dehydrated certificate definitions",

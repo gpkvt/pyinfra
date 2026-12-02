@@ -68,3 +68,21 @@ def test_generated_routes_use_service_identity(pyinfra_task_harness):
     result = module.build_sablier_caddy_config(sites, docker, {"enabled": True}, owners=owners)
     assert "route" in result["rss.example.com"]
     assert "route" not in result["manual.example.com"]
+
+
+def test_docker_hosts_share_manual_loopback_mapping(pyinfra_task_harness):
+    pyinfra_task_harness.load("hosts.py", {
+        "hostnames": {"127.0.0.1": ["localhost", "manual.example.com"]},
+        "docker": {"miniflux": {"domain": "rss.example.com"}},
+    })
+    calls = [kwargs for _, name, kwargs in pyinfra_task_harness.calls if name == "etc_hosts"]
+    assert len(calls) == 1
+    assert calls[0]["hostnames"] == ["localhost", "manual.example.com", "rss.example.com"]
+
+
+def test_manual_caddy_route_does_not_override_certificate_opt_out():
+    _, _, _, certs, _ = resolve_docker_config({
+        "docker": {"miniflux": {"domain": "rss.example.com", "caddy": False, "dehydrated": False}},
+        "caddy_config": {"rss.example.com": {"reverse_proxy": "127.0.0.1:8080"}},
+    })
+    assert "rss.example.com" not in certs["127.0.0.1"]

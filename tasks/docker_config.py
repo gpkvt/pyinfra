@@ -62,6 +62,7 @@ def resolve_docker_config(data):  # pylint: disable=R0912,R0914,R0915
     generated_hosts = {}
     owners = {}
     seen = set()
+    excluded = set()
     defaults = data.get("docker_caddy_defaults", {})
     if not isinstance(defaults, dict):
         raise ValueError("docker_caddy_defaults must be a mapping")
@@ -96,6 +97,8 @@ def resolve_docker_config(data):  # pylint: disable=R0912,R0914,R0915
                 generated_hosts.setdefault(address, []).append(name)
             if cert_enabled:
                 cert_hosts.setdefault(address, []).append(name)
+            else:
+                excluded.add(name)
             if caddy is False:
                 continue
             if any(name == str(site).split(":", maxsplit=1)[0].lower() or name == str(site).lower()
@@ -117,6 +120,6 @@ def resolve_docker_config(data):  # pylint: disable=R0912,R0914,R0915
             name = endpoint_hostname(site)
         except ValueError:
             continue
-        if "." in name and not any(name in names for names in cert_hosts.values()):
+        if "." in name and name not in excluded and not any(name in names for names in cert_hosts.values()):
             cert_hosts.setdefault("127.0.0.1", []).append(name)
     return manual_hosts, generated_hosts, sites, cert_hosts, owners

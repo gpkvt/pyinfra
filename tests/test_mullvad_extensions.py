@@ -199,7 +199,7 @@ def test_mullvad_extension_rejects_invalid_id_or_url(
 ):
     with pytest.raises(ValueError):
         pyinfra_task_harness.load("mullvad_extensions.py", {
-        "mullvad_browser_prefs": None,
+            "mullvad_browser_prefs": None,
             "mullvad_extensions": {"Example": extension},
         })
 
@@ -208,7 +208,7 @@ def test_mullvad_rejects_duplicate_extension_ids(pyinfra_task_harness):
     """Two configured extensions cannot overwrite the same XPI/marker."""
     with pytest.raises(ValueError, match="Duplicate Mullvad extension ID"):
         pyinfra_task_harness.load("mullvad_extensions.py", {
-        "mullvad_browser_prefs": None,
+            "mullvad_browser_prefs": None,
             "mullvad_extensions": {
                 "First": {
                     "id": "shared@example.invalid",
@@ -227,14 +227,13 @@ def test_mullvad_extensions_rejects_non_dictionary_configuration(
 ):
     with pytest.raises(ValueError, match="must be a dictionary"):
         pyinfra_task_harness.load("mullvad_extensions.py", {
-        "mullvad_browser_prefs": None,
+            "mullvad_browser_prefs": None,
             "mullvad_extensions": ["not-a-dictionary"],
         })
 
 def test_mullvad_preferences_render_as_stable_user_js(pyinfra_task_harness):
     """Managed settings are serialized and retain distribution add-on support."""
     pyinfra_task_harness.load("mullvad_extensions.py", {
-        "mullvad_browser_prefs": None,
         "mullvad_extensions": {},
         "mullvad_browser_prefs": {
             "privacy.resistFingerprinting": True,
