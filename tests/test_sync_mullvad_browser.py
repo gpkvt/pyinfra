@@ -4,6 +4,8 @@ import importlib.util
 import json
 import runpy
 
+import pytest
+
 
 from conftest import ROOT
 
@@ -160,7 +162,8 @@ def test_main_is_preview_only_until_write(tmp_path, capsys):
     distro = fixture_browser(tmp_path)
     inventory = tmp_path / "@local.py"
     inventory.write_text('mullvad_extensions = {}\n', encoding="utf-8")
-    args = ["--inventory", str(inventory), "--distribution", str(distro)]
+    args = ["--inventory", str(inventory), "--distribution", str(distro),
+            "--profile-root", str(tmp_path / "empty-profiles")]
     sync.main(args)
     assert inventory.read_text(encoding="utf-8") == 'mullvad_extensions = {}\n'
     assert "Preview only" in capsys.readouterr().out
@@ -221,3 +224,71 @@ def test_profile_sync_keeps_other_explicit_preferences(tmp_path):
 def test_example_inventory_contains_optional_managed_preferences():
     example = runpy.run_path(str(ROOT / "group_data/@local.py.example"))
     assert example["mullvad_browser_prefs"] == {}
+
+
+def test_discover_profile_respects_defaults_and_refuses_ambiguity(tmp_path):
+    sync = load_sync_module()
+    (tmp_path / "a.default").mkdir()
+    (tmp_path / "b.default").mkdir()
+    ini = tmp_path / "profiles.ini"
+    ini.write_text("[InstallA]\nDefault=a.default\n", encoding="utf-8")
+    assert sync.discover_profile(tmp_path) == tmp_path / "a.default"
+    ini.write_text("[InstallA]\nDefault=a.default\n[InstallB]\nDefault=b.default\n",
+                   encoding="utf-8")
+    with pytest.raises(ValueError, match="Multiple Mullvad profiles"):
+        sync.discover_profile(tmp_path)
+
+
+def test_browser_running_detects_mullvad_not_firefox_or_sync_script(tmp_path):
+    sync = load_sync_module()
+    process = tmp_path / "123"
+    process.mkdir()
+    (process / "comm").write_text("firefox\n", encoding="utf-8")
+    executable = process / "exe"
+    executable.symlink_to("/usr/lib/firefox/firefox")
+    assert not sync.browser_running(tmp_path)
+    executable.unlink()
+    executable.symlink_to("/usr/lib/mullvad-browser/firefox")
+    assert sync.browser_running(tmp_path)
+
+
+def test_default_profile_sync_warns_and_exports_about_config(tmp_path, monkeypatch, capsys):
+    sync = load_sync_module()
+    distro = fixture_browser(tmp_path)
+    root = tmp_path / "profiles"
+    profile = root / "a.default"
+    profile.mkdir(parents=True)
+    (root / "profiles.ini").write_text("[InstallA]\nDefault=a.default\n", encoding="utf-8")
+    (profile / "user.js").write_text(
+        'user_pref("browser.tabs.minWidth", 90);\n'
+        'user_pref("browser.download.useDownloadDir", false);\n', encoding="utf-8",
+    )
+    (profile / "prefs.js").write_text(
+        'user_pref("browser.tabs.minWidth", 110);\n'
+        'user_pref("gfx.webrender.all", true);\n'
+        'user_pref("font.name.serif.x-western", "Liberation Serif");\n'
+        'user_pref("custom.preference", 42);\n'
+        'user_pref("network.proxy.http", "private");\n'
+        'user_pref("browser.download.dir", "/home/private");\n'
+        'user_pref("privacy.custom.token", "private");\n'
+        'user_pref("browser.search.custom", "https://private.example");\n',
+        encoding="utf-8",
+    )
+    inventory = tmp_path / "@local.py"
+    inventory.write_text("mullvad_extensions = {}\n", encoding="utf-8")
+    monkeypatch.setattr(sync, "browser_running", lambda: True)
+    args = ["--inventory", str(inventory), "--distribution", str(distro),
+            "--profile-root", str(root), "--include-pref", "custom.preference"]
+    sync.main(args)
+    assert "still running" in capsys.readouterr().err
+    assert inventory.read_text(encoding="utf-8") == "mullvad_extensions = {}\n"
+    sync.main([*args, "--write"])
+    assert "still running" in capsys.readouterr().err
+    prefs = sync.literal_assignments(inventory.read_text(encoding="utf-8"))["mullvad_browser_prefs"]
+    assert prefs == {
+        "browser.tabs.minWidth": 110,
+        "browser.download.useDownloadDir": False,
+        "gfx.webrender.all": True,
+        "font.name.serif.x-western": "Liberation Serif",
+        "custom.preference": 42,
+    }

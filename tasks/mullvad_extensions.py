@@ -34,8 +34,8 @@ Operations:
 3. Declaratively download configured extensions, naming each XPI file
    after its extension ID, skipping extensions already installed in the default
    Mullvad profile.
-4. Deploy the managed user.js file to the Mullvad Browser
-   distribution directory.
+4. Deploy the managed user.js file to the distribution directory and
+   reconcile a marked block in existing default profiles.
 
 Restart Mullvad Browser after deployment for changes to take effect.
 """
@@ -49,16 +49,13 @@ import shlex
 from urllib.parse import urlsplit
 
 from common import command_output, initialize
-from pyinfra import host
+from pyinfra import host, logger
 from pyinfra.operations import files, server
 
 if not hasattr(__import__('builtins'), 'homedir'):
     initialize(host)
 
-profile_dir = host.data.get(
-    "mullvad_browser_dir",
-    "/usr/lib/mullvad-browser/distribution",
-)
+profile_dir = host.data.get("mullvad_browser_dir") or "/usr/lib/mullvad-browser/distribution"
 extensions = host.data.get("mullvad_extensions", {})
 if not isinstance(extensions, dict):
     raise ValueError("mullvad_extensions must be a dictionary")
@@ -139,9 +136,8 @@ if check_commands:
 
 # The browser may move distribution XPIs into the user's profile.
 # Check the actual profile before staging another copy.
-profile_root = host.data.get(
-    "mullvad_profile_root",
-    f"{host.data.get('homedir', '/root').rstrip('/')}/.mullvad/mullvadbrowser",
+profile_root = host.data.get("mullvad_profile_root") or (
+    f"{host.data.get('homedir', '/root').rstrip('/')}/.mullvad/mullvadbrowser"
 )
 profile_check = """
 import configparser
@@ -271,3 +267,97 @@ files.put(
     dest=f"{profile_dir}/user.js",
     mode="600",
 )
+
+
+# Update only our own block in existing profiles. Never copy or replace prefs.js.
+# The same read-only comparison is used for scheduling and execution.
+_PROFILE_PREFS = r'''
+import configparser
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+root = Path(sys.argv[1])
+managed = sys.argv[2]
+mode = sys.argv[3]
+config = configparser.ConfigParser(interpolation=None)
+config.read(root / "profiles.ini", encoding="utf-8")
+installs = []
+defaults = []
+profiles = []
+for section in config.sections():
+    if section.startswith("Install") and config.has_option(section, "Default"):
+        installs.append(root / config.get(section, "Default"))
+    elif section.startswith("Profile") and config.has_option(section, "Path"):
+        path = Path(config.get(section, "Path"))
+        if config.get(section, "IsRelative", fallback="1") == "1":
+            path = root / path
+        profiles.append(path)
+        if config.get(section, "Default", fallback="0") == "1":
+            defaults.append(path)
+selected = set()
+for candidates in (installs, defaults, profiles, list(root.glob("*.default-release")),
+                   list(root.glob("*.default"))):
+    selected = {path.resolve() for path in candidates if path.is_dir()}
+    if selected:
+        break
+if len(selected) > 1:
+    print("ambiguous")
+    sys.exit(0)
+
+begin = "// BEGIN PYINFRA MULLVAD PREFERENCES"
+end = "// END PYINFRA MULLVAD PREFERENCES"
+for profile in sorted(selected):
+    target = profile / "user.js"
+    if target.is_symlink():
+        raise ValueError(f"Refusing symlinked user.js: {target}")
+    original = target.read_bytes().decode("utf-8") if target.is_file() else ""
+    lines = original.splitlines(keepends=True)
+    starts = [i for i, line in enumerate(lines) if line.strip() == begin]
+    ends = [i for i, line in enumerate(lines) if line.strip() == end]
+    if starts or ends:
+        if len(starts) != 1 or len(ends) != 1 or starts[0] >= ends[0]:
+            raise ValueError(f"Malformed managed preference markers: {target}")
+        unmanaged = "".join(lines[:starts[0]] + lines[ends[0] + 1:])
+    else:
+        unmanaged = original
+    # Append our block last so the inventory wins over duplicate local keys.
+    desired = unmanaged
+    if managed:
+        if desired and not desired.endswith("\n"):
+            desired += "\n"
+        desired += begin + "\n" + managed + end + "\n"
+    if desired == original:
+        continue
+    if mode == "check":
+        print("drift")
+        continue
+    fd, temporary = tempfile.mkstemp(prefix=".pyinfra-user.js.", dir=profile)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(desired.encode("utf-8"))
+        os.replace(temporary, target)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+'''
+
+
+if prefs is not None:
+    # Empty mapping removes the previously managed block without touching local
+    # preferences. Existing prefs.js values are not automatically reset.
+    managed_content = preference_source.getvalue() if prefs else ""
+    profile_args = ["python3", "-c", _PROFILE_PREFS, profile_root, managed_content]
+    status = command_output(
+        host, shlex.join([*profile_args, "check"]), _sudo=True, _sudo_user=user,
+    ).strip()
+    if status == "ambiguous":
+        logger.warning("Multiple Mullvad profiles found; skipping profile preference deployment")
+    elif status == "drift":
+        server.shell(
+            name="Reconcile managed Mullvad Browser profile preferences",
+            commands=[shlex.join([*profile_args, "apply"])],
+            _sudo=True,
+            _sudo_user=user,
+        )
