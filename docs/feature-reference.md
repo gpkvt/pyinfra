@@ -58,7 +58,7 @@ These are the inclusion conditions currently evaluated by deploy.py. “Truthy�
 | Sablier — tasks/docker_sablier.py | Docker is enabled and docker_sablier.enabled is true. | On-demand container startup; disables the battery monitor and restores containers previously stopped by it. |
 | Caddy/Dehydrated — tasks/caddy.py, tasks/dehydrated.py | Docker, caddy_config and caddy_enabled (default true). | Docker Caddy reverse proxy and DNS-01 certificate support. Hetzner API token required for that DNS challenge. |
 | AppArmor — tasks/apparmor.py | apparmor_profiles is truthy and apparmor_enabled (default true). | Loads/enforces configured profiles. |
-| Mullvad extensions — tasks/mullvad_extensions.py | mullvad_extensions is truthy and mullvad_browser_enabled (default true). | Installs configured browser extensions and policy. |
+| Mullvad extensions — tasks/mullvad_extensions.py | mullvad_extensions or mullvad_browser_prefs is truthy and mullvad_browser_enabled (default true). | Installs configured extensions and reconciles managed browser/about:config preferences in user.js. |
 | VSCodium extensions — tasks/vscodium.py | vscodium is truthy and vscodium_enabled (default true). | Installs configured extension IDs that are not already installed. |
 | Proton — tasks/proton.py | proton is truthy. | Selects Proton applications and installation sources. Drive CLI follows the latest stable release by default; optional drive_cli_version pins a release. |
 

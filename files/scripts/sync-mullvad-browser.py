@@ -2,13 +2,15 @@
 """Preview or sync Mullvad Browser extensions and managed preferences to inventory.
 
 Only reconstruct add-on URLs from existing inventory or HTTPS sourceURI
-metadata. Never invent extension download URLs or export arbitrary prefs.js.
+metadata. Export portable browser preferences, not private profile state.
 """
 
 import argparse
+import configparser
 import difflib
 import ast
 import json
+import math
 import os
 import pprint
 import re
@@ -33,20 +35,89 @@ DEFAULT_DISTRIBUTION = Path("/usr/lib/mullvad-browser/distribution")
 PREF = re.compile(r'^\s*user_pref\(\s*("(?:\\.|[^"\\])*")\s*,\s*(.+?)\s*\);\s*$')
 EXTENSION_ID = re.compile(r"(?:[A-Za-z0-9._@+-]+|\{[0-9A-Fa-f-]{36}\})\Z")
 
-# A profile's prefs.js includes URLs and extension state. Import only an
-# explicit list of ordinary UI/privacy settings from that sensitive file.
+# prefs.js mixes settings and private runtime state. Select portable scalar
+# settings by family; strings require explicit selection unless known safe.
 SAFE_PROFILE_PREFS = frozenset({
-    "browser.tabs.warnOnClose",
-    "browser.tabs.loadInBackground",
-    "browser.search.suggest.enabled",
-    "browser.urlbar.suggest.searches",
-    "privacy.resistFingerprinting",
-    "privacy.trackingprotection.enabled",
-    "privacy.donottrackheader.enabled",
-    "privacy.firstparty.isolate",
-    "network.cookie.cookieBehavior",
-    "dom.security.https_only_mode",
+    "browser.tabs.warnOnClose", "browser.tabs.loadInBackground",
+    "browser.search.suggest.enabled", "browser.urlbar.suggest.searches",
+    "privacy.resistFingerprinting", "privacy.trackingprotection.enabled",
+    "privacy.donottrackheader.enabled", "privacy.firstparty.isolate",
+    "network.cookie.cookieBehavior", "dom.security.https_only_mode",
 })
+PORTABLE_PREFIXES = (
+    "browser.tabs.", "browser.urlbar.", "browser.search.", "browser.download.",
+    "browser.display.", "browser.zoom.", "browser.toolbars.", "browser.ctrlTab.",
+    "browser.newtabpage.", "browser.link.", "browser.bookmarks.",
+    "browser.preferences.", "browser.fullscreen.", "browser.startup.",
+    "privacy.", "security.", "dom.", "javascript.", "network.",
+    "media.", "gfx.", "layers.", "layout.", "general.", "ui.", "font.",
+    "accessibility.", "intl.", "toolkit.", "signon.", "permissions.",
+    "apz.", "image.", "webgl.", "reader.", "findbar.", "widget.",
+    "extensions.pocket.", "extensions.formautofill.", "pdfjs.",
+)
+PRIVATE_KEY = re.compile(
+    r"password|secret|token|credential|proxy|homepage|username|identity|"
+    r"uuid|clientid|client_id|deviceid|device_id|session|telemetry|"
+    r"timestamp|last[_\-.]?(?:time|date|update|check|used|seen)|"
+    r"first[_\-.]?(?:run|use|seen)|migration|experiment|rollout|"
+    r"history|recent|customization|account|(?:^|[._])(?:url|uri|path|dir|"
+    r"filename|host|hostname|ip|email|identifier)(?:[._]|$)",
+    re.IGNORECASE,
+)
+SAFE_STRING_PREFIXES = ("font.name.", "font.name-list.", "font.default.")
+SAFE_STRING_PREFS = frozenset({
+    "browser.theme.content-theme", "browser.theme.toolbar-theme",
+    "intl.accept_languages", "intl.locale.requested", "general.useragent.locale",
+    "browser.contentblocking.category", "layout.css.prefers-color-scheme.content-override",
+})
+
+
+def discover_profile(root):
+    """Select one existing default profile; never guess between several."""
+    config = configparser.ConfigParser(interpolation=None)
+    config.read(root / "profiles.ini", encoding="utf-8")
+    installs = []
+    defaults = []
+    profiles = []
+    for section in config.sections():
+        if section.startswith("Install") and config.has_option(section, "Default"):
+            installs.append(root / config.get(section, "Default"))
+        elif section.startswith("Profile") and config.has_option(section, "Path"):
+            path = Path(config.get(section, "Path"))
+            if config.get(section, "IsRelative", fallback="1") == "1":
+                path = root / path
+            profiles.append(path)
+            if config.get(section, "Default", fallback="0") == "1":
+                defaults.append(path)
+    for candidates in (installs, defaults, profiles, list(root.glob("*.default-release")),
+                       list(root.glob("*.default"))):
+        existing = {path.resolve() for path in candidates if path.is_dir()}
+        if len(existing) == 1:
+            return existing.pop()
+        if existing:
+            raise ValueError("Multiple Mullvad profiles found; select one with --profile")
+    return None
+
+
+def browser_running(proc_root=Path("/proc")):
+    """Detect this user's Mullvad executable without matching the sync script."""
+    for entry in proc_root.iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            if entry.stat().st_uid != os.getuid():
+                continue
+            executable = os.readlink(entry / "exe").lower()
+            name = (entry / "comm").read_text(encoding="utf-8").strip().lower()
+        except (OSError, UnicodeError):
+            continue
+        if name.startswith("mullvad-browser") or (
+            "mullvad" in executable and Path(executable).name.startswith(
+                ("firefox", "mullvad-browser")
+            )
+        ):
+            return True
+    return False
 
 
 def literal_assignments(source):
@@ -118,8 +189,8 @@ def browser_extensions(directory, profile):
     return extension_ids
 
 
-def browser_preferences(path):
-    """Read user.js or allowlisted preferences from a profile prefs.js."""
+def browser_preferences(path, include=()):
+    """Read portable user preferences, allowing explicitly requested extra keys."""
     if not path.is_file():
         return {}
     result = {}
@@ -134,15 +205,23 @@ def browser_preferences(path):
             continue
         if not isinstance(key, str) or not re.fullmatch(r"[A-Za-z0-9._-]+", key):
             continue
-        if not isinstance(value, (str, bool, int, float)):
+        if not isinstance(value, (str, bool, int, float)) or (
+            isinstance(value, float) and not math.isfinite(value)
+        ):
             continue
-        if path.name == "prefs.js" and key not in SAFE_PROFILE_PREFS:
+        if PRIVATE_KEY.search(key):
             continue
-        if any(word in key.lower() for word in (
-            "password", "secret", "token", "credential", "proxy",
-            "homepage", "username", "identity",
-        )):
+        if isinstance(value, str) and (
+            re.search(r"[\\/\r\n@]|://", value) or len(value) > 512
+        ):
             continue
+        if path.name == "prefs.js" and key not in include and key not in SAFE_PROFILE_PREFS:
+            if not key.startswith(PORTABLE_PREFIXES):
+                continue
+            if isinstance(value, str) and not (
+                key in SAFE_STRING_PREFS or key.startswith(SAFE_STRING_PREFIXES)
+            ):
+                continue
         result[key] = value
     return result
 
@@ -168,7 +247,7 @@ def replace_assignments(source, changes):
     return result
 
 
-def synchronize(directory, profile, preferences_file, destination, prune=False):  # pylint: disable=R0914
+def synchronize(directory, profile, preferences_file, destination, prune=False, *, include=()):  # pylint: disable=R0913,R0914
     """Return updated inventory text and unresolved extension IDs."""
     if not destination.is_file():
         raise FileNotFoundError(f"Inventory file not found: {destination}")
@@ -202,14 +281,17 @@ def synchronize(directory, profile, preferences_file, destination, prune=False):
             name: config for name, config in existing.items()
             if config.get("id") in unresolved
         })
-    prefs = browser_preferences(preferences_file)
+    prefs = browser_preferences(preferences_file, include)
+    if profile is not None and preferences_file == profile / "prefs.js":
+        # prefs.js reflects last effective values; user.js fills missing keys.
+        prefs = {**browser_preferences(profile / "user.js", include), **prefs}
     old_prefs = current.get("mullvad_browser_prefs", {})
     if not isinstance(old_prefs, dict):
         raise ValueError("mullvad_browser_prefs must be a literal mapping")
-    # Merge allowlisted profile values with existing inventory preferences,
+    # Merge portable profile values with existing inventory preferences,
     # rather than deleting settings the browser does not expose in prefs.js.
     changes = {"mullvad_extensions": updated}
-    if preferences_file.is_file():
+    if preferences_file.is_file() or prefs:
         changes["mullvad_browser_prefs"] = (
             {**old_prefs, **prefs}
             if preferences_file.name == "prefs.js" else prefs
@@ -217,13 +299,17 @@ def synchronize(directory, profile, preferences_file, destination, prune=False):
     return original, replace_assignments(original, changes), unresolved
 
 
-def main(argv=None):
+def main(argv=None):  # pylint: disable=R0912,R0915
     """Preview by default; write changes only with --write."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--target", choices=("local", "workstation"), default="local")
     parser.add_argument("--distribution", type=Path, default=DEFAULT_DISTRIBUTION)
-    parser.add_argument("--profile", type=Path, help="Optional Mullvad Browser profile directory")
-    parser.add_argument("--prefs-file", type=Path, help="Explicit user.js or allowlisted prefs.js source")
+    parser.add_argument("--profile", type=Path, help="Override automatic default profile discovery")
+    parser.add_argument("--profile-root", type=Path, default=Path.home() / ".mullvad/mullvadbrowser",
+                        help="Directory containing profiles.ini")
+    parser.add_argument("--include-pref", action="append", default=[], metavar="KEY",
+                        help="Include an additional portable about:config key (repeatable)")
+    parser.add_argument("--prefs-file", type=Path, help="Explicit user.js or prefs.js source")
     parser.add_argument("--inventory", type=Path, help="Override group_data destination")
     parser.add_argument("--prune", action="store_true", help="Remove absent extensions with known URLs")
     parser.add_argument("--write", action="store_true", help="Write changed inventory; default is preview")
@@ -231,12 +317,17 @@ def main(argv=None):
     destination = args.inventory or ROOT / "group_data" / (
         "@local.py" if args.target == "local" else "workstation.py"
     )
-    prefs_file = args.prefs_file or (
-        args.profile / "prefs.js" if args.profile else args.distribution / "user.js"
-    )
     try:
+        if browser_running():
+            print("WARNING: Mullvad Browser is still running. Settings may not be saved; "
+                  "close it and run the sync again.", file=sys.stderr)
+        profile = args.profile or discover_profile(args.profile_root)
+        prefs_file = args.prefs_file or (
+            profile / "prefs.js" if profile else args.distribution / "user.js"
+        )
         original, updated, unresolved = synchronize(
-            args.distribution, args.profile, prefs_file, destination, args.prune
+            args.distribution, profile, prefs_file, destination, args.prune,
+            include=args.include_pref,
         )
         for addon_id in unresolved:
             print(f"Skipping {addon_id}: no existing HTTPS XPI URL or sourceURI", file=sys.stderr)
@@ -262,7 +353,7 @@ def main(argv=None):
                 fromfile=str(destination), tofile=str(destination) + " (proposed)"
             )), end="")
             print("Preview only; pass --write to apply.")
-    except (OSError, ValueError, SyntaxError, json.JSONDecodeError) as exc:
+    except (OSError, ValueError, SyntaxError, configparser.Error) as exc:
         parser.exit(1, f"Sync error: {exc}\n")
 
 

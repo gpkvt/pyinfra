@@ -260,3 +260,51 @@ def test_mullvad_rejects_invalid_preferences(pyinfra_task_harness, config):
             "mullvad_extensions": {},
             "mullvad_browser_prefs": config,
         })
+
+
+def test_profile_preferences_preserve_unmanaged_content_and_are_idempotent(
+    pyinfra_task_harness, tmp_path,
+):
+    """Run the actual generated profile reconciliation commands."""
+    root = tmp_path / "profiles"
+    profile = root / "example.default"
+    profile.mkdir(parents=True)
+    (root / "profiles.ini").write_text("[InstallA]\nDefault=example.default\n", encoding="utf-8")
+    target = profile / "user.js"
+    original = '// local preference\nuser_pref("local.custom", true);\n'
+    target.write_text(original, encoding="utf-8")
+    saved = profile / "prefs.js"
+    saved.write_text("// browser state\n", encoding="utf-8")
+
+    def get_fact(_fact, command="", **_kwargs):
+        return subprocess.run(
+            ["sh", "-c", command], check=True, capture_output=True, text=True,
+        ).stdout
+
+    pyinfra_task_harness.host.get_fact = get_fact
+    config = {
+        "mullvad_extensions": {},
+        "mullvad_browser_prefs": {"browser.tabs.minWidth": 110},
+        "mullvad_profile_root": str(root),
+    }
+    pyinfra_task_harness.load("mullvad_extensions.py", config)
+    operation = next(
+        kwargs for namespace, name, kwargs in pyinfra_task_harness.calls
+        if namespace == "server" and name == "shell"
+        and kwargs["name"] == "Reconcile managed Mullvad Browser profile preferences"
+    )
+    subprocess.run(["sh", "-c", operation["commands"][0]], check=True)
+    content = target.read_text(encoding="utf-8")
+    assert content.startswith(original)
+    assert 'user_pref("browser.tabs.minWidth", 110);' in content
+    assert saved.read_text(encoding="utf-8") == "// browser state\n"
+    pyinfra_task_harness.calls.clear()
+    pyinfra_task_harness.load("mullvad_extensions.py", config)
+    assert not any(name == "shell" for _, name, _ in pyinfra_task_harness.calls)
+    assert target.read_text(encoding="utf-8") == content
+    pyinfra_task_harness.calls.clear()
+    config["mullvad_browser_prefs"] = {}
+    pyinfra_task_harness.load("mullvad_extensions.py", config)
+    operation = next(kwargs for _, name, kwargs in pyinfra_task_harness.calls if name == "shell")
+    subprocess.run(["sh", "-c", operation["commands"][0]], check=True)
+    assert target.read_text(encoding="utf-8") == original
