@@ -180,3 +180,14 @@ pyinfra inventory.py tasks/system.py --dry --diff
 ```
 
 For normal provisioning, use `deploy.py` so shared initialization and task selection are consistent. Always review changes to sysctl, udev and USBGuard carefully before applying them remotely.
+
+### Synchronize USBGuard policy into inventory
+
+From the repository, as your normal user:
+
+```bash
+python3 files/scripts/sync-usbguard.py
+python3 files/scripts/sync-usbguard.py --write
+```
+
+The first command previews the changes. The second updates only `usbguard` in `group_data/@local.py`; after deployment the utility is also available as `sync-usbguard.py`. It imports the persistent rule file configured by `RuleFile` and the daemon's `ImplicitPolicyTarget` and `PresentDevicePolicy`. Rule order and rule text are retained; comments and blank lines in the rules file are omitted. Temporary device authorizations are not imported. Authorize devices permanently only after reviewing their identities, then sync the persisted policy. The script uses `sudo cat` only if a policy file is unreadable, never starts/restarts USBGuard, and retains the inventory's existing `enabled` flag (defaults to false if missing). Empty rules and `RuleFolder` configurations are rejected rather than importing a partial policy. Use `--inventory`, `--daemon-config` or `--rules-file` to override paths. Review the diff before deployment, especially rules for input devices. Unchanged inventory is not rewritten.

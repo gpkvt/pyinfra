@@ -4,6 +4,12 @@ All notable changes to this project are documented in this file.
 
 Changes are tracked in date-based entries in this changelog and published as GitHub Releases from semantic-version tags. See [Releasing](releasing.md).
 
+## [03.12.2026]
+
+### Added
+
+- Add `sync-usbguard.py` to preview and import persistent USBGuard policy into local inventory, retaining rule order and the management flag without modifying the running daemon.
+
 ## [02.12.2026]
 
 ### Changed
