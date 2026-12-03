@@ -455,7 +455,7 @@ def test_usbguard_service_restart_is_conditional_on_configuration_changes(
         lambda *_ops: lambda: changed["value"],
     )
     pyinfra_task_harness.load("system.py", {
-        "usbguard": {"enabled": True, "rules": ["allow id 1234:5678"]},
+        "usbguard": {"enabled": True, "rules": ["allow id 1234:5678", "reject"]},
     })
     restart = next(
         kwargs for namespace, name, kwargs in pyinfra_task_harness.calls

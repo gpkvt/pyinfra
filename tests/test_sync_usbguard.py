@@ -51,7 +51,7 @@ def test_usbguard_sync_preview_write_and_idempotency(tmp_path, capsys, monkeypat
     assert "12 allow" not in updated
     assert "7 reject" not in updated
     before = inventory.stat().st_mtime_ns
-    monkeypatch.setattr(sync, "list_rules", lambda: policy.replace("12 allow", "99 allow"))
+    monkeypatch.setattr(sync, "list_rules", lambda: policy.replace("12 allow", "99: allow").replace("7 reject", "42: reject"))
     sync.main([*args, "--write"])
     assert "No changes." in capsys.readouterr().out
     assert inventory.stat().st_mtime_ns == before
@@ -141,3 +141,36 @@ def test_usbguard_sync_cli_failure_does_not_write(tmp_path, monkeypatch):
         sync.main(["--inventory", str(inventory), "--daemon-config", str(daemon), "--write"])
     assert exc.value.code == 1
     assert inventory.read_text(encoding="utf-8") == original
+
+
+def test_usbguard_parse_rules_accepts_both_id_formats_and_preserves_attributes():
+    """Only transient IDs are removed, including colon-separated IDs."""
+    sync = load_usbguard_sync()
+    rule = ('allow id 1d6b:0002 serial "example" name "xHCI Host Controller" '
+            'hash "example-hash" parent-hash "example-parent" '
+            'with-interface 09:00:00 with-connect-type ""')
+    assert sync.parse_rules(f"1: {rule}\n2 block id 1234:5678\n3: reject\n") == [
+        rule, "block id 1234:5678", "reject",
+    ]
+
+
+def test_usbguard_unsupported_lines_abort_without_disclosing_rules(tmp_path, monkeypatch, capsys):
+    """Report all malformed line numbers, never import an incomplete policy."""
+    sync = load_usbguard_sync()
+    inventory = tmp_path / "@local.py"
+    original = "usbguard = {}\n"
+    inventory.write_text(original, encoding="utf-8")
+    daemon = tmp_path / "daemon.conf"
+    daemon.write_text("ImplicitPolicyTarget=block\n", encoding="utf-8")
+    monkeypatch.setattr(sync, "list_rules", lambda: (
+        '1: allow id 1234:5678\n2: invalid serial "private-value"\n'
+        '3: reject\n4: invalid hash "private-hash"\n'
+    ))
+    with pytest.raises(SystemExit) as exc:
+        sync.main(["--inventory", str(inventory), "--daemon-config", str(daemon), "--write"])
+    assert exc.value.code == 1
+    assert inventory.read_text(encoding="utf-8") == original
+    error = capsys.readouterr().err
+    assert "line(s): 2, 4" in error
+    assert "private-value" not in error
+    assert "private-hash" not in error

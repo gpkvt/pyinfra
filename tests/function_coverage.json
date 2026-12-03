@@ -98,7 +98,9 @@
   ],
   "scripts/sync-usbguard.py:parse_rules": [
     "test_usbguard_sync_preview_write_and_idempotency",
-    "test_usbguard_sync_refuses_invalid_or_empty_rules"
+    "test_usbguard_sync_refuses_invalid_or_empty_rules",
+    "test_usbguard_parse_rules_accepts_both_id_formats_and_preserves_attributes",
+    "test_usbguard_unsupported_lines_abort_without_disclosing_rules"
   ],
   "scripts/sync-usbguard.py:read_policy_file": [
     "test_usbguard_sync_reads_protected_policy_using_sudo_only"
