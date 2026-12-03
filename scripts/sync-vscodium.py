@@ -8,7 +8,7 @@ import os
 import pprint
 import re
 import subprocess
-import sys
+import time
 from pathlib import Path
 
 from sync_common import add_sync_arguments, atomic_write, destination, finish, repository_root
@@ -150,15 +150,25 @@ def reconcile(path, desired, apply=False):
     return True
 
 
-def editor_running():
-    """Check for this user's VSCodium process."""
-    result = subprocess.run(
-        ["pgrep", "-u", str(os.getuid()), "-x", "codium"], check=False,
-        capture_output=True, timeout=10,
-    )
-    if result.returncode not in (0, 1):
-        raise ValueError("Could not check whether VSCodium is running")
-    return result.returncode == 0
+def read_saved_settings(path):
+    """Read a stable saved JSONC snapshot, retrying concurrent saves."""
+    for attempt in range(4):
+        try:
+            before = path.stat()
+            source = path.read_bytes()
+            after = path.stat()
+            if (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns,
+                before.st_ctime_ns) == (
+                    after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns,
+                    after.st_ctime_ns
+                ) and len(source) == after.st_size:
+                return parse_settings(source.decode("utf-8"))
+        except (FileNotFoundError, UnicodeError, ValueError):
+            # A save may briefly replace the file or leave incomplete JSONC.
+            pass
+        if attempt < 3:
+            time.sleep(0.05)
+    raise ValueError("Could not read stable saved VSCodium settings")
 
 
 def main(argv=None):
@@ -181,12 +191,9 @@ def main(argv=None):
             return
         if os.getuid() == 0:
             raise ValueError("Run synchronization as the desktop user, not root")
-        if editor_running():
-            print("Warning: VSCodium is running; close it to capture saved settings.",
-                  file=sys.stderr)
         inventory = destination(args, repository_root())
         original = inventory.read_bytes()
-        settings = parse_settings(settings_file.read_text(encoding="utf-8"))
+        settings = read_saved_settings(settings_file)
         selected = portable_settings(settings)
         extensions = installed_extensions()
         updated = update_inventory(original.decode("utf-8"), extensions, selected).encode("utf-8")

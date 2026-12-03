@@ -8,6 +8,8 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ### Fixed
 
+- Synchronize saved VSCodium settings while the editor is running, retrying concurrent saves without checking or stopping the editor process.
+
 - Run Pylint in the project environment locally and in CI, with import-error checking enabled.
 
 ### Changed

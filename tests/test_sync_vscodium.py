@@ -3,6 +3,7 @@
 import ast
 import runpy
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -65,8 +66,6 @@ def test_vscodium_inventory_preview_write_and_noop(tmp_path, monkeypatch, capsys
     monkeypatch.setattr(sync["main"].__globals__["os"], "getuid", lambda: inventory.stat().st_uid or 1000)
 
     def cli(command, **_kwargs):
-        if command[0] == "pgrep":
-            return subprocess.CompletedProcess(command, 0)
         assert command == ["codium", "--list-extensions"]
         return subprocess.CompletedProcess(command, 0, stdout="Vendor.Tool\nvendor.tool\n")
 
@@ -76,7 +75,7 @@ def test_vscodium_inventory_preview_write_and_noop(tmp_path, monkeypatch, capsys
     sync["main"](args)
     captured = capsys.readouterr()
     assert "Preview only" in captured.out
-    assert "running" in captured.err
+    assert captured.err == ""
     assert "private" not in captured.out
     assert inventory.read_text() == original
     monkeypatch.setattr(sync["main"].__globals__["os"], "getuid", lambda: inventory.stat().st_uid)
@@ -95,7 +94,6 @@ def test_vscodium_inventory_preview_write_and_noop(tmp_path, monkeypatch, capsys
                        "settings": {"editor.fontSize": 14}}
     assert sync["update_inventory"](updated, ["vendor.tool"], {"editor.fontSize": 14}) == updated
     assert sync["installed_extensions"]() == ["vendor.tool"]
-    assert sync["editor_running"]() is True
     with pytest.raises(ValueError):
         sync["atomic_write"](inventory, b"stale", b"new")
     with pytest.raises(ValueError):
@@ -113,3 +111,42 @@ def test_vscodium_reconcile_missing_and_symlink(tmp_path):
     link.symlink_to(path)
     with pytest.raises(ValueError):
         sync["reconcile"](link, {})
+
+
+def test_vscodium_saved_settings_retries_concurrent_save(tmp_path, monkeypatch):
+    """Read a complete new snapshot when a save replaces the original."""
+    sync = load_sync()
+    path = tmp_path / "settings.json"
+    path.write_text('{"editor.fontSize": 12}')
+    read_bytes = Path.read_bytes
+    reads = []
+
+    def concurrent_read(target):
+        data = read_bytes(target)
+        if target == path:
+            reads.append(data)
+            if len(reads) == 1:
+                replacement = tmp_path / "replacement.json"
+                replacement.write_text('{"editor.fontSize": 14}')
+                replacement.replace(path)
+        return data
+
+    monkeypatch.setattr(Path, "read_bytes", concurrent_read)
+    assert sync["read_saved_settings"](path) == {"editor.fontSize": 14}
+    assert len(reads) == 2
+
+
+def test_vscodium_unreadable_snapshot_preserves_inventory(tmp_path, monkeypatch, capsys):
+    """A persistently incomplete settings file must never update inventory."""
+    sync = load_sync()
+    path = tmp_path / "settings.json"
+    path.write_text('{"editor.fontSize":')
+    inventory = tmp_path / "@local.py"
+    original = "vscodium = {}\n"
+    inventory.write_text(original)
+    monkeypatch.setattr(sync["main"].__globals__["os"], "getuid", lambda: 1000)
+    with pytest.raises(SystemExit) as exc:
+        sync["main"](["--inventory", str(inventory), "--settings-file", str(path), "--write"])
+    assert exc.value.code == 1
+    assert inventory.read_text() == original
+    assert "VSCodium sync failed" in capsys.readouterr().err
