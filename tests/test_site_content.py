@@ -1,10 +1,10 @@
 """Regression tests for published documentation content."""
 
-import runpy
+import shutil
 from pathlib import Path
 
-from mkdocs.config.defaults import MkDocsConfig
-from mkdocs.structure.files import Files
+from mkdocs.commands.build import build
+from mkdocs.config import load_config
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -22,23 +22,32 @@ def test_homepage_uses_plain_markdown_for_technical_content():
     assert "Changelog: changelog.md" in config
 
 
-def test_changelog_page_is_generated_from_repository_changelog(tmp_path, monkeypatch):
-    """Use one source, preserve links and pick up edits on each build."""
-    hook = runpy.run_path(str(ROOT / "scripts" / "mkdocs_changelog.py"))
-    on_files = hook["on_files"]
-    monkeypatch.setitem(on_files.__globals__, "ROOT", tmp_path)
+def test_changelog_page_is_generated_from_repository_changelog(tmp_path):
+    """Build twice through the real MkDocs lifecycle using one source."""
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (docs / "releasing.md").write_text("# Releasing\n", encoding="utf-8")
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    shutil.copyfile(ROOT / "scripts" / "mkdocs_changelog.py",
+                    scripts / "mkdocs_changelog.py")
+    config_path = tmp_path / "mkdocs.yml"
+    config_path.write_text(
+        "site_name: Test\nstrict: true\n"
+        "hooks:\n  - scripts/mkdocs_changelog.py\n"
+        "nav:\n  - Changelog: changelog.md\n  - Releasing: releasing.md\n",
+        encoding="utf-8",
+    )
     source = tmp_path / "CHANGELOG.md"
-    config = MkDocsConfig(config_file_path=str(ROOT / "mkdocs.yml"))
-    config.load_dict({"site_name": "Test", "docs_dir": str(ROOT / "docs"),
-                      "site_dir": str(tmp_path / "site")})
-    errors, warnings = config.validate()
-    assert not errors, errors
-    assert not warnings, warnings
     for heading in ("First entry", "Updated entry"):
         source.write_text(f"# {heading}\n[Releasing](docs/releasing.md)\n", encoding="utf-8")
-        files = on_files(Files([]), config)
-        page = files.get_file_from_path("changelog.md")
-        assert page.content_string == f"# {heading}\n[Releasing](releasing.md)\n"
+        build(load_config(config_file=str(config_path)))
+        page = (tmp_path / "site" / "changelog" / "index.html").read_text(encoding="utf-8")
+        assert heading in page
+        assert 'href="../releasing/"' in page
+        assert 'href="docs/releasing.md"' not in page
+        assert not (docs / "changelog.md").exists()
+    assert "First entry" not in page
     assert not (ROOT / "docs" / "changelog.md").exists()
     assert "Changelog: changelog.md" in (ROOT / "mkdocs.yml").read_text(encoding="utf-8")
     assert "scripts/mkdocs_changelog.py" in (ROOT / "mkdocs.yml").read_text(encoding="utf-8")
