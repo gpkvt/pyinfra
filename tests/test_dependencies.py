@@ -1,6 +1,7 @@
 """Regression tests for dependency manifest consistency and pyinfra compatibility."""
 
 import re
+import tomllib
 from pathlib import Path
 
 from packaging.specifiers import SpecifierSet
@@ -47,3 +48,21 @@ def test_dependabot_excludes_incompatible_major_dependency_updates():
     for package in PYINFRA_REQUIREMENTS:
         assert f"- dependency-name: {package}" in config
     assert config.count("- version-update:semver-major") >= len(PYINFRA_REQUIREMENTS)
+
+
+def test_lock_records_runtime_and_development_dependencies():
+    """Require resolved package versions and integrity hashes in the tracked lock."""
+    lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    packages = {package["name"]: package for package in lock["package"]}
+    requirements = project["project"]["dependencies"] + project["dependency-groups"]["dev"]
+    for requirement in requirements:
+        name, version = requirement.split("==", 1)
+        assert packages[name]["version"] == version, name
+    for name, package in packages.items():
+        if name == project["project"]["name"]:
+            continue
+        assert package["source"] == {"registry": "https://pypi.org/simple"}, name
+        artifacts = [*package.get("wheels", []), *([package["sdist"]] if "sdist" in package else [])]
+        assert artifacts, name
+        assert all(re.fullmatch(r"sha256:[0-9a-f]{64}", artifact["hash"]) for artifact in artifacts), name

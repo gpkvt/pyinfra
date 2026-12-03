@@ -76,6 +76,8 @@ These requirements apply throughout the repository. This project uses Python 3.1
 - Use measured line and branch coverage to identify missing behavioral tests. Keep task-level smoke coverage; do not require manual mappings for every helper function.
 - New fact-driven behavioral tests should use explicit strict fixture responses, including deliberately empty states. Set independent operation results to verify execution-time conditions.
 
+- Commit dependency changes together with the regenerated `uv.lock` and requirements exports; use locked installations for validation.
+
 ## Documentation
 
 - Keep README.md, relevant files under docs/, configuration examples, task/function docstrings, changelog and GitHub Pages sources synchronized with implementation changes where applicable.

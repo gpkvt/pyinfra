@@ -105,7 +105,7 @@ uv sync
 source .venv/bin/activate
 ```
 
-For development and tests, use `uv sync --dev` instead.
+For development and tests, use `uv sync --locked --dev` instead.
 
 ### 3. Create local configuration
 
@@ -238,7 +238,7 @@ Use `./scripts/sync-vscodium.py` to preview importing portable editor settings a
 Install development dependencies and the repository's pre-commit hooks:
 
 ```bash
-uv sync --dev
+uv sync --locked --dev
 uv run pre-commit install
 ```
 

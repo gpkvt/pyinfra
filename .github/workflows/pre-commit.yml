@@ -34,9 +34,9 @@ jobs:
         with:
           path: ~/.cache/uv
           key: >-
-            ${{ runner.os }}-uv-3.12-${{ hashFiles('pyproject.toml') }}
+            ${{ runner.os }}-uv-3.12-${{ hashFiles('uv.lock') }}
       - name: Install development dependencies
-        run: uv sync --dev
+        run: uv sync --locked --dev
       - name: Run required pre-commit hooks
         id: lint
         run: make lint
