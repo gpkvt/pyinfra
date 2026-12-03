@@ -61,3 +61,35 @@ def test_sync_reporting_hides_values_and_reports_ids(tmp_path, capsys):
     assert "Remove: browser.old" in output
     assert "Update: browser.update" in output
     assert "secret" not in output
+
+
+def test_sync_semantic_report_redacts_and_lists_changes(tmp_path, capsys):
+    """Show safe values, ordered rule positions and redacted secrets in both modes."""
+    path = tmp_path / "@local.py"
+    original = (
+        "unrelated = secret_function()\n"
+        "mullvad_browser_prefs = {'browser.tabs.minWidth': 90, 'browser.private.token': 'secret-old'}\n"
+        "usbguard = {'rules': ['allow secret-device-a', 'block secret-device-b']}\n"
+        "vscodium = {'settings': {'editor.fontSize': 12, 'other': 'secret-url'}}\n"
+    )
+    updated = original.replace("90,", "110,").replace("secret-old", "secret-new").replace(
+        "['allow secret-device-a', 'block secret-device-b']",
+        "['block secret-device-b', 'allow secret-device-a']",
+    ).replace("'editor.fontSize': 12", "'editor.fontSize': 14")
+    path.write_text(original)
+    finish(path, original, updated, False)
+    output = capsys.readouterr().out
+    assert "browser.tabs.minWidth = 90 -> 110" in output
+    assert "editor.fontSize = 12 -> 14" in output
+    assert "usbguard.rules.[1]" in output or "usbguard.rules.[2]" in output
+    assert "[redacted]" in output
+    assert "secret-" not in output and "secret_function" not in output
+    assert path.read_text() == original
+    finish(path, original, updated, True, diff=True)
+    output = capsys.readouterr().out
+    assert "- mullvad_browser_prefs.browser.tabs.minWidth = 90" in output
+    assert "+ mullvad_browser_prefs.browser.tabs.minWidth = 110" in output
+    assert "secret-" not in output
+    assert path.read_text() == updated
+    finish(path, updated, updated, True, diff=True)
+    assert "No changes." in capsys.readouterr().out

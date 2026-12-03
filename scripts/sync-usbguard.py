@@ -132,7 +132,7 @@ def main(argv=None):
               f"{'changed' if before.get('rules', []) != after.get('rules', []) else 'unchanged'}.")
         report_mapping("USBGuard options", {k: v for k, v in before.items() if k != "rules"},
                        {k: v for k, v in after.items() if k != "rules"})
-        finish(inventory, original, updated, args.write)
+        finish(inventory, original, updated, args.write, diff=args.diff)
     except (OSError, ValueError, SyntaxError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"USBGuard sync error: {exc}\n")
 

@@ -336,7 +336,7 @@ def main(argv=None):  # pylint: disable=R0912,R0914,R0915
         print(f"Extensions skipped (missing source URL): {len(unresolved)}")
         report_mapping("Browser preferences", before.get("mullvad_browser_prefs", {}),
                        after.get("mullvad_browser_prefs", {}), show_keys=True)
-        finish(inventory, original, updated, args.write)
+        finish(inventory, original, updated, args.write, diff=args.diff)
     except (OSError, ValueError, SyntaxError, configparser.Error) as exc:
         parser.exit(1, f"Sync error: {exc}\n")
 

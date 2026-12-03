@@ -1,6 +1,7 @@
 """Shared safe inventory synchronization primitives."""
 
 import ast
+import difflib
 import json
 import os
 import re
@@ -53,6 +54,8 @@ def add_sync_arguments(parser, default="local", *, aliases=()):
                              "group_data/workstation.py (default: %(default)s)")
     parser.add_argument("--inventory", *aliases, type=Path, metavar="PATH",
                         help="Override --target with an existing regular inventory file")
+    parser.add_argument("--diff", action="store_true",
+                        help="Show a sanitized semantic diff; never print raw inventory or secrets")
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--write", action="store_true", help="Write proposed changes to inventory only; never deploy")
     modes.add_argument("--dry-run", action="store_true", help="Preview without writing (default when neither mode is specified)")
@@ -68,16 +71,18 @@ def destination(args, root):
     return path
 
 
-def finish(path, original, updated, write):
+def finish(path, original, updated, write, *, diff=False):
     """Report a privacy-safe preview or atomically apply changed inventory."""
     print(f"Inventory: {path.resolve()}")
     if original == updated:
         print("No changes.")
-    elif write:
-        atomic_write(path, original.encode("utf-8"), updated.encode("utf-8"))
-        print(f"Updated {path}")
     else:
-        print(f"Changes proposed for {path}. Preview only; pass --write to apply.")
+        report_inventory_changes(original, updated, diff=diff)
+        if write:
+            atomic_write(path, original.encode("utf-8"), updated.encode("utf-8"))
+            print(f"Updated {path}")
+        else:
+            print(f"Changes proposed for {path}. Preview only; pass --write to apply.")
 
 
 def inventory_mapping(source, name):
@@ -142,3 +147,154 @@ def repository_extension_ids(root):
             raise ValueError(f"Invalid extension identity in {manifest}")
         identifiers.add(f"{publisher}.{name}".lower())
     return identifiers
+
+
+# Only explicit configuration families are inspected; unrelated inventory is never printed.
+SYNC_FIELDS = frozenset({
+    "apt_packages", "flatpak_packages", "hostname", "timezone", "locale",
+    "editor", "visual_editor", "keyboard", "sysctl", "hostnames", "udev",
+    "cron_jobs", "ssh_config", "workstation", "usbguard", "ufw",
+    "vscodium", "mullvad_extensions", "mullvad_browser_prefs",
+})
+SENSITIVE = re.compile(
+    r"password|secret|token|credential|private|proxy|auth|session|cookie|"
+    r"identity|account|email|(?:^|[._])(?:url|uri|path|key)(?:[._]|$)", re.I
+)
+SAFE_NUMBER_PREFS = frozenset({
+    "browser.tabs.minWidth", "browser.tabs.warnOnClose", "browser.tabs.loadInBackground",
+    "browser.download.useDownloadDir", "browser.startup.page", "privacy.resistFingerprinting",
+    "editor.fontSize", "editor.tabSize", "editor.insertSpaces", "editor.wordWrapColumn",
+    "editor.lineNumbers", "editor.minimap.enabled", "files.autoSaveDelay",
+})
+COSMIC_ENUMS = {
+    "mode": {"dark", "light"}, "position": {"top", "bottom", "left", "right"},
+    "size": {"xs", "s", "m", "l", "xl", "small", "normal", "large"},
+    "autotile_behavior": {"PerWorkspace", "Global"},
+}
+
+
+def safe_label(key):
+    """Allow ordinary setting identifiers, not arbitrary strings or control characters."""
+    if isinstance(key, str) and len(key) <= 180 and re.fullmatch(r"[A-Za-z0-9._:@+*-]+", key):
+        return key
+    return "[key redacted]"
+
+
+def display_value(path, value):
+    """Reveal only explicitly understood non-sensitive values."""
+    root, key = path[0], path[-1]
+    if any(SENSITIVE.search(part) for part in path):
+        return "[redacted]"
+    if root in {"apt_packages", "flatpak_packages"} and isinstance(value, str):
+        return repr(value) if re.fullmatch(r"[A-Za-z0-9.+:_-]+", value) else "[redacted]"
+    if root in {"hostname", "timezone", "locale", "editor", "visual_editor", "keyboard", "hostnames"}:
+        if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_.:/@,+-]{0,253}", value):
+            return repr(value)
+    if root == "sysctl" and type(value) is int:
+        return repr(value)
+    if root in {"mullvad_browser_prefs", "vscodium"} and key in SAFE_NUMBER_PREFS:
+        if type(value) in (bool, int, float):
+            return repr(value)
+    if root == "workstation" and path[:2] == ("workstation", "cosmic"):
+        if key in COSMIC_ENUMS and isinstance(value, str) and value in COSMIC_ENUMS[key]:
+            return repr(value)
+        if key in {"enabled", "autotile", "autohide", "extend", "focus_follows_cursor",
+                   "cursor_follows_focus", "edge_snap_threshold", "anchor_gap"} and type(value) in (bool, int):
+            return repr(value)
+        if "applets" in path and isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_.-]+", value):
+            return repr(value)
+    if root == "vscodium" and "extensions" in path and isinstance(value, str):
+        if re.fullmatch(r"[A-Za-z0-9._@+-]+", value):
+            return repr(value)
+    if root == "mullvad_extensions" and key == "id" and isinstance(value, str):
+        if re.fullmatch(r"[A-Za-z0-9._@+-]+|\{[0-9A-Fa-f-]{36}\}", value):
+            return repr(value)
+    if root == "usbguard" and key == "enabled" and type(value) is bool:
+        return repr(value)
+    return "[redacted]"
+
+
+def sync_expressions(source):
+    """Collect AST expressions for supported top-level assignments, without evaluating others."""
+    result = {}
+    for node in ast.parse(source).body:
+        if isinstance(node, ast.Assign) and len(node.targets) == 1:
+            target = node.targets[0]
+        elif isinstance(node, ast.AnnAssign):
+            target = node.target
+        else:
+            continue
+        if isinstance(target, ast.Name) and target.id in SYNC_FIELDS:
+            result[target.id] = node.value
+    return result
+
+
+def changed_entries(before, after, path):
+    """Yield semantic changes, including ordered sequence edits and redacted values."""
+    if type(before) is type(after) and before == after:
+        return
+    if isinstance(before, dict) and isinstance(after, dict):
+        for key in before.keys() | after.keys():
+            yield from changed_entries(before.get(key, MISSING), after.get(key, MISSING),
+                                       (*path, safe_label(key)))
+        if list(before) != list(after) and before.keys() == after.keys():
+            yield "Update", ".".join(path), "[mapping order changed]", "[mapping order changed]"
+        return
+    if isinstance(before, list) and isinstance(after, list):
+        # Match by exact type/value representation, not by sanitized text.
+        matcher = difflib.SequenceMatcher(a=[repr(item) for item in before],
+                                          b=[repr(item) for item in after], autojunk=False)
+        for tag, i, j, k, end in matcher.get_opcodes():
+            if tag == "equal":
+                continue
+            for index in range(i, j):
+                yield from changed_entries(before[index], MISSING, (*path, f"[{index + 1}]"))
+            for index in range(k, end):
+                yield from changed_entries(MISSING, after[index], (*path, f"[{index + 1}]"))
+        return
+    if before is MISSING and isinstance(after, (dict, list)):
+        yield from changed_entries(type(after)(), after, path)
+        if not after:
+            yield "Add", ".".join(path), "", "[empty]"
+        return
+    if after is MISSING and isinstance(before, (dict, list)):
+        yield from changed_entries(before, type(before)(), path)
+        if not before:
+            yield "Remove", ".".join(path), "[empty]", ""
+        return
+    action = "Add" if before is MISSING else "Remove" if after is MISSING else "Update"
+    yield (action, ".".join(path),
+           "" if before is MISSING else display_value(path, before),
+           "" if after is MISSING else display_value(path, after))
+
+
+MISSING = object()
+
+
+def report_inventory_changes(original, updated, *, diff=False):
+    """Compare changed literal fields only, never emit a raw source diff."""
+    old, new = sync_expressions(original), sync_expressions(updated)
+    print("Inventory changes (sensitive values redacted):")
+    count = 0
+    for name in sorted(old.keys() | new.keys()):
+        if name in old and name in new and ast.dump(old[name]) == ast.dump(new[name]):
+            continue
+        try:
+            before = ast.literal_eval(old[name]) if name in old else MISSING
+            after = ast.literal_eval(new[name]) if name in new else MISSING
+        except (ValueError, TypeError, SyntaxError):
+            print(f"  Update: {name} [nonliteral value redacted]")
+            count += 1
+            continue
+        for action, path, previous, current in sorted(changed_entries(before, after, (name,))):
+            count += 1
+            if diff:
+                if action != "Add":
+                    print(f"  - {path} = {previous}")
+                if action != "Remove":
+                    print(f"  + {path} = {current}")
+            else:
+                detail = f"{previous} -> {current}" if action == "Update" else previous or current
+                print(f"  {action}: {path} = {detail}")
+    if not count:
+        print("  Formatting or comments changed; no supported semantic changes.")

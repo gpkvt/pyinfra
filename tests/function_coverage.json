@@ -262,8 +262,14 @@
   "scripts/sync_common.py:atomic_write": [
     "test_vscodium_inventory_preview_write_and_noop"
   ],
+  "scripts/sync_common.py:changed_entries": [
+    "test_sync_semantic_report_redacts_and_lists_changes"
+  ],
   "scripts/sync_common.py:destination": [
     "test_sync_common_cli_and_atomic_write"
+  ],
+  "scripts/sync_common.py:display_value": [
+    "test_sync_semantic_report_redacts_and_lists_changes"
   ],
   "scripts/sync_common.py:finish": [
     "test_sync_common_cli_and_atomic_write"
@@ -274,6 +280,9 @@
   "scripts/sync_common.py:report_extensions": [
     "test_sync_reporting_hides_values_and_reports_ids"
   ],
+  "scripts/sync_common.py:report_inventory_changes": [
+    "test_sync_semantic_report_redacts_and_lists_changes"
+  ],
   "scripts/sync_common.py:report_mapping": [
     "test_sync_reporting_hides_values_and_reports_ids"
   ],
@@ -282,6 +291,12 @@
   ],
   "scripts/sync_common.py:repository_root": [
     "test_usbguard_sync_preview_write_and_idempotency"
+  ],
+  "scripts/sync_common.py:safe_label": [
+    "test_sync_semantic_report_redacts_and_lists_changes"
+  ],
+  "scripts/sync_common.py:sync_expressions": [
+    "test_sync_semantic_report_redacts_and_lists_changes"
   ],
   "scripts/sync_inventory.py:assignment": [
     "test_additive_sync_inventory"

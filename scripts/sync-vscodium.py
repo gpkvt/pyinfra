@@ -211,7 +211,7 @@ def main(argv=None):  # pylint: disable=too-many-locals
             print(f"  Local extension: {identifier}")
         report_mapping("VSCodium settings", before.get("settings", {}), after.get("settings", {}))
         print(f"Settings excluded by portability filter: {len(settings) - len(selected)}")
-        finish(inventory, original, updated, args.write)
+        finish(inventory, original, updated, args.write, diff=args.diff)
     except (OSError, ValueError, TypeError, SyntaxError, subprocess.SubprocessError):
         # Do not include raw settings, CLI output or command arguments in errors.
         parser.exit(1, "VSCodium sync failed; check files, permissions and CLI availability.\n")
