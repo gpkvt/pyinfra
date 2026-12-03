@@ -1227,3 +1227,20 @@ def test_apt_repository_extended_options(pyinfra_task_harness):
                      if item[:2] == ("files", "put") and item[2]["dest"].endswith(".sources"))
     assert "Architectures-Remove: i386\nBy-Hash: yes\n" in operation[2]["src"].getvalue()
     assert "Signed-By: /etc/apt/keyrings/vendor.gpg\n" in operation[2]["src"].getvalue()
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_apt_optional_download_and_vpn_dependencies(pyinfra_task_harness, enabled):
+    pyinfra_task_harness.load("apt.py", {
+        "local_network_cidr": "192.0.2.0/24",
+        "wireguard_interface": "wg0",
+        "vpn_enabled": enabled,
+        "mullvad_extensions": {"example": {"id": "example@example.test", "url": "https://example.test/xpi"}},
+        "mullvad_browser_enabled": enabled,
+        "powerline_fonts": enabled,
+        "zsh": False,
+        "apt_packages": ["curl"] if enabled else [],
+    })
+    packages = [kwargs["packages"] for namespace, name, kwargs in pyinfra_task_harness.calls
+                if namespace == "apt" and name == "packages"]
+    assert packages == ([["curl", "wireguard-tools", "unzip"]] if enabled else [])
