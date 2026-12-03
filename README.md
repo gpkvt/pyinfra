@@ -265,3 +265,5 @@ Please keep task changes idempotent: a second run against an already-correct tar
 ## License
 
 Released under the [MIT License](LICENSE). See [NOTICE.md](NOTICE.md) for notices.
+
+See [additional system reverse sync](docs/configuration.md#additional-system-reverse-sync) for APT, Flatpak, system settings, hosts, udev, cron and SSH inventory imports.

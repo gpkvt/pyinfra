@@ -28,6 +28,8 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ### Added
 
+- Add additive inventory synchronization for APT, Flatpak, persistent system settings, hosts, selected udev rules, approved cron jobs and SSH client host entries.
+
 - Add a read-only-by-default UFW reverse sync utility that imports additional manual rules while excluding inventory-managed and temporary Samba rules.
 
 - Add `sync-vscodium.py` to preview or import portable user settings and installed extensions; deploy configured settings without removing unmanaged values.

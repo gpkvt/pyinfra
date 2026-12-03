@@ -1,0 +1,151 @@
+"""Tests for additive inventory synchronization without live system changes."""
+
+import argparse
+import runpy
+import subprocess
+
+import pytest
+
+from conftest import ROOT
+from sync_inventory import assignment, configured, merge_additions, read_command, replace_value, run_sync
+
+
+def load(name):
+    """Load a sync tool without running its CLI."""
+    return runpy.run_path(str(ROOT / f"scripts/sync-{name}.py"))
+
+
+def test_additive_sync_inventory(tmp_path, capsys, monkeypatch):
+    """Preview and apply preserve unrelated code and avoid repeat writes."""
+    directory = tmp_path / "group_data"
+    directory.mkdir()
+    inventory = directory / "@local.py"
+    source = "other = undefined()\napt_packages = ['old']\n"
+    inventory.write_text(source)
+    (directory / "workstation.py").write_text("apt_packages = ['shared']\n")
+    assert configured(tmp_path, inventory, source, "apt_packages") == [["shared"], ["old"]]
+    with pytest.raises(ValueError):
+        assignment("apt_packages = get_packages()", "apt_packages")
+    with pytest.raises(ValueError):
+        assignment("apt_packages = []\napt_packages.append('x')", "apt_packages")
+    updated = merge_additions(source, "apt_packages", ["old", "new"])
+    assert assignment(updated, "apt_packages")[0] == ["old", "new"]
+    assert replace_value(updated, "apt_packages", ["old", "new"]) == updated
+    assert merge_additions(updated, "apt_packages", ["new"]) == updated
+
+    def collector(_root, _inventory, original, _args):
+        return merge_additions(original, "apt_packages", ["new"])
+
+    args = ["--inventory", str(inventory)]
+    run_sync(collector, args)
+    assert inventory.read_text() == source
+    assert "Preview only" in capsys.readouterr().out
+    run_sync(collector, [*args, "--write"])
+    assert inventory.read_text() == updated
+    before = inventory.stat().st_mtime_ns
+    run_sync(collector, [*args, "--write"])
+    assert inventory.stat().st_mtime_ns == before
+    monkeypatch.setattr(subprocess, "run", lambda *_a, **_kw: subprocess.CompletedProcess([], 0, stdout="ok"))
+    assert read_command("test") == "ok"
+
+
+def test_sync_package_collectors(tmp_path, monkeypatch):
+    """Exclude known task packages, baseline packages, Proton apps and runtime refs."""
+    group = tmp_path / "group_data"
+    group.mkdir()
+    inventory = group / "@local.py"
+    source = "apt_packages = ['old']\nflatpak_packages = ['org.example.Old']\n"
+    inventory.write_text(source)
+    tasks = tmp_path / "tasks"
+    tasks.mkdir()
+    (tasks / "example.py").write_text("packages = ['managed']\n")
+    apt = load("apt")
+    monkeypatch.setitem(apt["collect"].__globals__, "read_command",
+                        lambda *args: "base\tno\timportant\n" if args[0] == "dpkg-query"
+                        else "base managed old extra")
+    result = apt["collect"](tmp_path, inventory, source, argparse.Namespace(baseline=[]))
+    assert assignment(result, "apt_packages")[0] == ["old", "extra"]
+    assert "managed" in apt["task_packages"](tmp_path)
+    flatpak = load("flatpak")
+    monkeypatch.setattr(flatpak["os"], "getuid", lambda: 1000)
+    monkeypatch.setitem(flatpak["collect"].__globals__, "read_command",
+                        lambda *_args: "org.example.Old\norg.example.New\nme.proton.Mail\nruntime/foo\n")
+    result = flatpak["collect"](tmp_path, inventory, source, None)
+    assert assignment(result, "flatpak_packages")[0] == ["org.example.Old", "org.example.New"]
+
+
+def test_sync_hosts_and_system(tmp_path):
+    """Read only persistent settings and exclude generated hosts."""
+    hosts = load("hosts")
+    text = ("127.0.0.1 localhost\n192.0.2.1 managed\n"
+            "# BEGIN PYINFRA DOCKER HOSTS\n192.0.2.2 docker\n# END PYINFRA DOCKER HOSTS\n"
+            "192.0.2.3 manual\n")
+    assert hosts["parse_hosts"](text, {"192.0.2.1"}) == {"192.0.2.3": ["manual"]}
+    with pytest.raises(ValueError):
+        hosts["parse_hosts"]("# BEGIN PYINFRA DOCKER HOSTS\n", set())
+    path = tmp_path / "hosts"
+    path.write_text(text)
+    inventory = tmp_path / "@local.py"
+    source = "hostnames = {'192.0.2.1': ['managed']}\n"
+    inventory.write_text(source)
+    result = hosts["collect"](tmp_path, inventory, source, argparse.Namespace(hosts_file=path))
+    assert assignment(result, "hostnames")[0]["192.0.2.3"] == ["manual"]
+    system = load("system")
+    (tmp_path / "hostname").write_text("workstation\n")
+    defaults = tmp_path / "default"
+    defaults.mkdir()
+    (defaults / "keyboard").write_text('XKBLAYOUT="de"\nXKBVARIANT=""\n')
+    sysctl = tmp_path / "custom.conf"
+    sysctl.write_text("vm.swappiness=10\n")
+    result = system["collect"](tmp_path, inventory, source,
+                               argparse.Namespace(etc=tmp_path, sysctl_file=[sysctl]))
+    assert assignment(result, "hostname")[0] == "workstation"
+    assert assignment(result, "keyboard")[0]["layout"] == "de"
+    assert assignment(result, "sysctl")[0] == {"vm.swappiness": 10}
+
+
+def test_sync_cron_and_ssh_parsers(tmp_path, monkeypatch):
+    """Do not import arbitrary cron commands or generated SSH baseline settings."""
+    cron = load("cron")
+    text = "0 1 * * * /usr/bin/true\n0 2 * * * /usr/bin/other --token=secret\n"
+    jobs = cron["parse_jobs"](text, {"/usr/bin/true"}, set())
+    assert len(jobs) == 1
+    assert jobs[0]["hour"] == "1"
+    assert not cron["parse_jobs"](text, {"/usr/bin/true"}, {"/usr/bin/true"})
+    monkeypatch.setattr(cron["subprocess"], "run", lambda *_a, **_kw:
+                        subprocess.CompletedProcess([], 0, stdout=text))
+    inventory = tmp_path / "@local.py"
+    inventory.write_text("")
+    result = cron["collect"](tmp_path, inventory, "", argparse.Namespace(include_command=["/usr/bin/true"]))
+    assert len(assignment(result, "cron_jobs")[0]) == 1
+    ssh = load("ssh")
+    config = tmp_path / "config"
+    config.write_text("Host *\n ForwardAgent no\nHost example\n HostName example.invalid\n"
+                      "Host unsafe\n ProxyCommand arbitrary-command\n")
+    assert ssh["parse_hosts"](config.read_text()) == {"example": "    HostName example.invalid"}
+    result = ssh["collect"](tmp_path, inventory, "", argparse.Namespace(config=config))
+    assert "example" in assignment(result, "ssh_config")[0]
+    with pytest.raises(ValueError):
+        ssh["parse_hosts"]("Include other\n")
+
+
+def test_sync_udev_selected_files(tmp_path):
+    """Import selected regular rules; ignore generated or sensitive content."""
+    udev = load("udev")
+    path = tmp_path / "90-custom.rules"
+    path.write_text('SUBSYSTEM=="usb", MODE="0660"\n')
+    generated = tmp_path / "91-generated.rules"
+    generated.write_text("# generated\n")
+    inventory = tmp_path / "@local.py"
+    inventory.write_text("")
+    result = udev["collect"](tmp_path, inventory, "",
+                             argparse.Namespace(rule_file=[path, generated], rules_dir=tmp_path, dpkg_info=tmp_path))
+    assert set(assignment(result, "udev")[0]) == {"90-custom.rules"}
+
+
+@pytest.mark.parametrize("name", ["apt", "hosts", "system", "udev", "cron", "ssh"])
+def test_sync_options(name):
+    """Every optional discovery interface can be parsed without touching the system."""
+    parser = argparse.ArgumentParser()
+    load(name)["options"](parser)
+    assert parser.parse_args([]) is not None
