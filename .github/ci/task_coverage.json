@@ -18,6 +18,7 @@
   "scripts/stop-paused-containers.sh": "utility",
   "scripts/sync-cosmic.py": "utility",
   "scripts/sync-mullvad-browser.py": "utility",
+  "scripts/sync-ufw.py": "utility",
   "scripts/sync-usbguard.py": "utility",
   "scripts/sync-vscodium.py": "utility",
   "scripts/sync_common.py": "utility",

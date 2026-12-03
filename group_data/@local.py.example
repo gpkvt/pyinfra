@@ -391,7 +391,7 @@ syncthing = {}  # Syncthing settings; an empty mapping keeps the GUI on its safe
 # }; avoid exposing the GUI without authentication.
 
 # Firewall is deliberately disabled in this example.
-ufw = {}  # UFW rules; only populate after verifying remote access and SSH allowances.
+ufw = {}  # UFW rules; preview manual rules with scripts/sync-ufw.py; verify SSH access before deployment.
 # Supported keys: "ssh", "kdeconnect", "localsend" and "chromecast-dlna".
 # Example: {
 #     "ssh": "Allow",

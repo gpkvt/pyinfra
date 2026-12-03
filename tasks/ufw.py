@@ -186,7 +186,7 @@ class UfwAddedRules(FactBase):
 
     def process(self, output):
         return {
-            " ".join(line.strip().split())
+            line.strip()
             for line in output
             if line.strip().startswith("ufw ")
         }
@@ -197,7 +197,7 @@ def ufw_custom_rule_exists(action, rule):
     if len(expected) > 2 and expected[2] == "in":
         expected.pop(2)
     for line in host.get_fact(UfwAddedRules):
-        tokens = line.split()
+        tokens = shlex.split(line)
         if len(tokens) > 2 and tokens[2] == "in":
             tokens.pop(2)
         if tokens == expected:
