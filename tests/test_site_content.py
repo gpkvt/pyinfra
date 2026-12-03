@@ -1,12 +1,10 @@
 """Regression tests for published documentation content."""
 
+import runpy
 from pathlib import Path
 
 from mkdocs.config.defaults import MkDocsConfig
 from mkdocs.structure.files import Files
-
-from scripts.mkdocs_changelog import on_files
-
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -26,11 +24,16 @@ def test_homepage_uses_plain_markdown_for_technical_content():
 
 def test_changelog_page_is_generated_from_repository_changelog(tmp_path, monkeypatch):
     """Use one source, preserve links and pick up edits on each build."""
-    monkeypatch.setattr("scripts.mkdocs_changelog.ROOT", tmp_path)
+    hook = runpy.run_path(str(ROOT / "scripts" / "mkdocs_changelog.py"))
+    on_files = hook["on_files"]
+    monkeypatch.setitem(on_files.__globals__, "ROOT", tmp_path)
     source = tmp_path / "CHANGELOG.md"
-    config = MkDocsConfig()
+    config = MkDocsConfig(config_file_path=str(ROOT / "mkdocs.yml"))
     config.load_dict({"site_name": "Test", "docs_dir": str(ROOT / "docs"),
                       "site_dir": str(tmp_path / "site")})
+    errors, warnings = config.validate()
+    assert not errors, errors
+    assert not warnings, warnings
     for heading in ("First entry", "Updated entry"):
         source.write_text(f"# {heading}\n[Releasing](docs/releasing.md)\n", encoding="utf-8")
         files = on_files(Files([]), config)
