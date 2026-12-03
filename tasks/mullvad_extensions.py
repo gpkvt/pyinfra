@@ -51,6 +51,7 @@ from urllib.parse import urlsplit
 from common import command_output, initialize
 from pyinfra import host, logger
 from pyinfra.operations import files, server
+from pyinfra.operations.util import any_changed
 
 if not hasattr(__import__('builtins'), 'homedir'):
     initialize(host)
@@ -236,7 +237,7 @@ for name, extension_id, url, extension_path, source_marker, source_hash in exten
         ],
         _sudo=True,
         _ignore_errors=True,
-        _if=download.did_change,
+        _if=any_changed(download),
     )
 
 # Prefer explicit inventory-managed preferences when present. The default
