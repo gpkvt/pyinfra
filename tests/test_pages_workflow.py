@@ -66,6 +66,8 @@ def test_pytest_uploads_only_sanitized_results():
         "reports/pytest-summary.xml", "reports/coverage.xml",
     }
     assert any("pytest_report.py" in step.get("run", "") for step in steps)
+    lock_checks = [step for step in steps if step.get("run") == "make lock-check"]
+    assert lock_checks and all(not step.get("continue-on-error", False) for step in lock_checks)
 
 
 def test_pages_publication_is_manual_and_builds_main_before_publishing():
