@@ -40,9 +40,23 @@ def task_packages(root):
     return names
 
 
+def configured_task_packages(root, inventory, source):
+    """Collect configurable package lists consumed by other deployment tasks."""
+    names = set()
+    for workstation in configured(root, inventory, source, "workstation"):
+        desktop = workstation.get("desktop", {})
+        packages = desktop.get("packages", [])
+        if not isinstance(packages, list) or not all(
+            isinstance(package, str) and PACKAGE.fullmatch(package) for package in packages
+        ):
+            raise ValueError("Invalid workstation.desktop.packages")
+        names.update(packages)
+    return {name.split(":", 1)[0] for name in names}
+
+
 def excluded_packages(root, inventory, source, baseline):
     """Collect configured, task-managed and system baseline package names."""
-    managed = task_packages(root)
+    managed = task_packages(root) | configured_task_packages(root, inventory, source)
     managed.update(item for values in configured(root, inventory, source, "apt_packages")
                    for item in values)
     for path in baseline:
@@ -149,7 +163,8 @@ def collect(root, inventory, source, args):
         ("Already configured, excluded (preserved)",
          (item for item in configured_names if explicitly_excluded(item, patterns))),
     ))
-    print("Warning: package provenance is incomplete; availability uses current local APT indexes.")
+    print("Warning: task exclusions include known literal and configured packages; "
+          "availability uses current local APT indexes.")
     return merge_additions(source, "apt_packages", additions)
 
 
