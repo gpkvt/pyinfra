@@ -226,13 +226,11 @@ def display_value(path, value):
         return display_cosmic_value(path, value)
     if isinstance(value, str):
         return display_string(path, value)
-    if root == "sysctl" and isinstance(value, int) and not isinstance(value, bool):
-        return repr(value)
+    numeric_sysctl = root == "sysctl" and isinstance(value, int) and not isinstance(value, bool)
     if root in {"mullvad_browser_prefs", "vscodium"} and key in SAFE_NUMBER_PREFS:
         return repr(value) if isinstance(value, (bool, int, float)) else "[redacted]"
-    if root == "usbguard" and key == "enabled" and isinstance(value, bool):
-        return repr(value)
-    return "[redacted]"
+    usbguard_enabled = root == "usbguard" and key == "enabled" and isinstance(value, bool)
+    return repr(value) if numeric_sysctl or usbguard_enabled else "[redacted]"
 
 
 def sync_expressions(source):
