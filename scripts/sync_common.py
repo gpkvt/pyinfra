@@ -1,6 +1,7 @@
 """Shared safe inventory synchronization primitives."""
 
 import ast
+import json
 import os
 import re
 import tempfile
@@ -116,3 +117,18 @@ def report_extensions(before, after, *, installed=None, normalize=False):
                          if item.split("@", 1)[0].lower() in new)
         if normalized:
             print(f"  Normalize capitalization: {normalized}")
+
+
+def repository_extension_ids(root):
+    """Discover locally maintained editor extensions from repository manifests."""
+    identifiers = set()
+    for manifest in sorted((root / "vscode").glob("*/package.json")):
+        data = json.loads(manifest.read_text(encoding="utf-8"))
+        if "vscode" not in data.get("engines", {}):
+            continue
+        publisher, name = data.get("publisher"), data.get("name")
+        if not all(isinstance(part, str) and re.fullmatch(r"[A-Za-z0-9_-]+", part)
+                   for part in (publisher, name)):
+            raise ValueError(f"Invalid extension identity in {manifest}")
+        identifiers.add(f"{publisher}.{name}".lower())
+    return identifiers

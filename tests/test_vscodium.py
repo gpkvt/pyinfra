@@ -49,3 +49,16 @@ def test_vscodium_settings_schedule_only_drift(pyinfra_task_harness, monkeypatch
     assert settings_path.is_file()
     command[-1] = "check"
     assert subprocess.check_output(command, cwd=tmp_path, text=True).strip() == "unchanged"
+
+
+def test_vscodium_skips_repository_owned_marketplace_install(pyinfra_task_harness, monkeypatch):
+    """Repository-owned IDs, including pins and mixed case, never query or install."""
+    def unexpected_fact(*_args, **_kwargs):
+        raise AssertionError("No marketplace extension query is needed")
+
+    monkeypatch.setattr(pyinfra_task_harness.host, "get_fact", unexpected_fact)
+    pyinfra_task_harness.load("vscodium.py", {
+        "username": "tester",
+        "vscodium": {"extensions": ["GPKVT.pyinfra-gpg-vault@0.1.0"]},
+    })
+    assert not pyinfra_task_harness.calls

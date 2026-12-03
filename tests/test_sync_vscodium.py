@@ -67,7 +67,7 @@ def test_vscodium_inventory_preview_write_and_noop(tmp_path, monkeypatch, capsys
 
     def cli(command, **_kwargs):
         assert command == ["codium", "--list-extensions"]
-        return subprocess.CompletedProcess(command, 0, stdout="Vendor.Tool\nvendor.tool\n")
+        return subprocess.CompletedProcess(command, 0, stdout="Vendor.Tool\nvendor.tool\ngpkvt.pyinfra-gpg-vault\n")
 
     monkeypatch.setattr(sync["main"].__globals__["subprocess"], "run", cli)
     # CI runs as an ordinary user; emulate nonroot only for preview in root environments.
@@ -76,6 +76,8 @@ def test_vscodium_inventory_preview_write_and_noop(tmp_path, monkeypatch, capsys
     captured = capsys.readouterr()
     assert "Preview only" in captured.out
     assert "Add: vendor.tool" in captured.out
+    assert "Local extension: gpkvt.pyinfra-gpg-vault" in captured.out
+    assert "Add: gpkvt.pyinfra-gpg-vault" not in captured.out
     assert "Settings excluded by portability filter: 1" in captured.out
     assert str(inventory) in captured.out
     assert captured.err == ""
@@ -96,7 +98,7 @@ def test_vscodium_inventory_preview_write_and_noop(tmp_path, monkeypatch, capsys
     assert mapping == {"custom": True, "extensions": ["vendor.tool"],
                        "settings": {"editor.fontSize": 14}}
     assert sync["update_inventory"](updated, ["vendor.tool"], {"editor.fontSize": 14}) == updated
-    assert sync["installed_extensions"]() == ["vendor.tool"]
+    assert sync["installed_extensions"]() == ["gpkvt.pyinfra-gpg-vault", "vendor.tool"]
     with pytest.raises(ValueError):
         sync["atomic_write"](inventory, b"stale", b"new")
     with pytest.raises(ValueError):
@@ -153,3 +155,18 @@ def test_vscodium_unreadable_snapshot_preserves_inventory(tmp_path, monkeypatch,
     assert exc.value.code == 1
     assert inventory.read_text() == original
     assert "VSCodium sync failed" in capsys.readouterr().err
+
+
+def test_repository_extension_discovery_and_filtering(tmp_path):
+    """Discover future repository-owned extensions without hardcoded IDs."""
+    sync = load_sync()
+    manifest = tmp_path / "vscode/new-extension/package.json"
+    manifest.parent.mkdir(parents=True)
+    manifest.write_text('{"publisher":"Example","name":"Local","engines":{"vscode":"*"}}')
+    ids = sync["repository_extension_ids"](tmp_path)
+    assert ids == {"example.local"}
+    assert "gpkvt.pyinfra-gpg-vault" in sync["repository_extension_ids"](ROOT)
+    original = 'vscodium = {"extensions": ["Example.Local@1.0", "vendor.tool"]}\n'
+    result = sync["update_inventory"](original, ["vendor.tool"], {})
+    assert "Example.Local" not in result
+    assert sync["update_inventory"](result, ["vendor.tool"], {}) == result

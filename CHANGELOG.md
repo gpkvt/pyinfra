@@ -8,6 +8,8 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ### Fixed
 
+- Exclude repository-owned VSCodium extensions from marketplace synchronization and installation, using their package manifests.
+
 - Synchronize saved VSCodium settings while the editor is running, retrying concurrent saves without checking or stopping the editor process.
 
 - Run Pylint in the project environment locally and in CI, with import-error checking enabled.
