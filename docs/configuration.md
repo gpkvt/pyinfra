@@ -200,6 +200,22 @@ For detailed validation, file paths and safety considerations, see [System confi
 
 Run repository-local tools from the checkout using `./scripts/sync-cosmic.py`, `./scripts/sync-mullvad-browser.py`, `./scripts/sync-usbguard.py`, `./scripts/sync-ufw.py`, or `./scripts/sync-vscodium.py`. All report the resolved inventory path and summarize changes without printing configuration values; they default to a read-only preview and accept `--dry-run`, `--write`, `--target local|workstation` and `--inventory PATH`. COSMIC defaults to workstation; other tools default to local. The old `scripts/export_cosmic_config.py` command remains a compatibility wrapper, but now requires `--write` to update inventory. These tools are no longer installed system-wide. Existing deployed copies matching the last shipped content and managed symlink are retired; modified or older copies are preserved for manual review.
 
+### Additional system reverse sync
+
+All commands below use the shared preview/write and destination flags. Imports are additive: existing settings are preserved, matching declarations in actual group-data files are conservatively excluded, and no live configuration is modified. Review previews before writing and never commit private inventory.
+
+| Utility | Source and scope |
+| --- | --- |
+| `scripts/sync-flatpak.py` | User-installed applications only, excluding Proton app IDs and configured applications. |
+| `scripts/sync-apt.py` | Manual APT packages, excluding identifiable task packages and essential/required/important/standard packages. Repeat `--baseline PATH` for administrator-maintained package lists. Package provenance is incomplete. |
+| `scripts/sync-system.py` | Missing persistent hostname, timezone, locale, editor and keyboard settings. Repeat `--sysctl-file PATH` for selected numeric persistent parameters; excludes the managed 99-local.conf. Existing values are not overwritten. |
+| `scripts/sync-hosts.py` | Additional non-loopback addresses outside generated Docker blocks and already configured addresses. |
+| `scripts/sync-udev.py` | Explicitly selected administrator files via repeatable `--rule-file PATH`; excludes package-owned, generated and configured files. |
+| `scripts/sync-cron.py` | Current user's simple five-field jobs, only for repeatable explicitly approved `--include-command /absolute/path` entries; no arguments, shell pipelines or root jobs. |
+| `scripts/sync-ssh.py` | Simple SSH client host aliases with allowlisted options; no global defaults, Include/Match, commands or key contents. |
+
+The conservative cross-file exclusions can omit values intended for another host. Udev and cron selection is explicit because they can execute commands. SSH authorization is intentionally not imported; changing authorized keys can grant access or lock out administrators. These utilities are not full backups.
+
 ### VSCodium reverse sync
 
 Run as the desktop user (not root):
