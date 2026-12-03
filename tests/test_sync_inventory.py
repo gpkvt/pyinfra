@@ -370,3 +370,35 @@ def test_apt_sync_excludes_actual_zsh_task_dependencies():
     """Packages required by the Zsh task are not imported as manual extras."""
     apt = load("apt")
     assert {"zsh", "playerctl", "tmux"} <= apt["task_packages"](ROOT)
+
+
+def test_apt_source_report_public_metadata(capsys):
+    """Public APT values appear in both report modes, but raw key data and credentials do not."""
+    from sync_common import report_inventory_changes  # pylint: disable=import-outside-toplevel
+    data = {"vendor": {"enabled": True,
+                       "key": {"path": "/etc/apt/keyrings/vendor.gpg", "public_data": "abcdef",
+                               "fingerprints": ["A" * 40]},
+                       "repository": {"url": "https://vendor.example/deb", "distribution": "stable",
+                                      "architectures": ["amd64"], "components": ["main"], "types": ["deb"],
+                                      "options": {"By-Hash": "yes", "Unknown": "hidden-value"}}}}
+    source = "apt_sources = " + repr(data)
+    for diff in (False, True):
+        report_inventory_changes("", source, diff=diff)
+        output = capsys.readouterr().out
+        for expected in ("True", "/etc/apt/keyrings/vendor.gpg", "A" * 40, "https://vendor.example/deb",
+                         "'stable'", "'amd64'", "'main'", "'deb'", "'yes'", "3 bytes", "SHA-256"):
+            assert expected in output
+        assert "abcdef" not in output
+        assert "hidden-value" not in output
+
+
+def test_apt_source_report_rejects_unsafe_values():
+    """The APT exception is limited to known paths and cannot disclose credential URLs."""
+    from sync_common import display_value  # pylint: disable=import-outside-toplevel
+    base = ("apt_sources", "vendor")
+    assert display_value((*base, "repository", "url"), "https://user:password@vendor.example/deb") == "[redacted]"
+    assert display_value((*base, "repository", "url"), "https://vendor.example/deb?token=abc") == "[redacted]"
+    assert display_value((*base, "key", "path"), "/home/user/private.gpg") == "[redacted]"
+    assert display_value((*base, "repository", "password"), "secret") == "[redacted]"
+    assert display_value((*base, "keys", "[1]", "path"), "/etc/apt/keyrings/vendor.asc") == "'/etc/apt/keyrings/vendor.asc'"
+    assert display_value((*base, "signed_by_fingerprints", "[1]"), "A" * 40 + "!") == repr("A" * 40 + "!")
