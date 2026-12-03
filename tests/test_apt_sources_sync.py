@@ -86,9 +86,11 @@ def test_collect_retains_available_packages_with_unrecognized_sources(tmp_path, 
     assert "Warning: repository portability unverified: zsh" in output
     assert collect(tmp_path, inventory, updated, args) == updated
     capsys.readouterr()
-    args.hide_portability_warnings = True
-    assert collect(tmp_path, inventory, source, args) == updated
+    args.exclude_unverified = True
+    assert collect(tmp_path, inventory, source, args) == source
     output = capsys.readouterr().out
-    assert "repository portability unverified" not in output
+    assert "Skip repository portability unverified: jq" in output
+    assert "Skip repository portability unverified: zsh" in output
+    assert collect(tmp_path, inventory, updated, args) == updated
     assert "Skip unavailable: local-only" in output
     assert "Already configured, unavailable (preserved): previous" in output
