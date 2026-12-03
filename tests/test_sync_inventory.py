@@ -352,7 +352,11 @@ def test_sync_apt_excludes_configured_task_packages(tmp_path, monkeypatch, capsy
     assert apt["configured_task_packages"](tmp_path, inventory, source) == {"local-desktop", "shared-desktop"}
     result = apt["collect"](tmp_path, inventory, source, args)
     assert assignment(result, "apt_packages")[0] == ["previous", "extra"]
-    assert "4 excluded (managed/baseline)" in capsys.readouterr().out
+    output = capsys.readouterr().out
+    assert "Add: extra" in output
+    assert all(f"Add: {name}" not in output for name in (
+        "local-desktop", "shared-desktop", "task-dependency", "previous",
+    ))
     assert apt["collect"](tmp_path, inventory, result, args) == result
     with pytest.raises(ValueError):
         apt["configured_task_packages"](tmp_path, inventory, "workstation = {'desktop': {'packages': 'bad'}}")

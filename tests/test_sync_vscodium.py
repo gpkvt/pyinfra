@@ -62,7 +62,8 @@ def test_vscodium_inventory_preview_write_and_noop(tmp_path, monkeypatch, capsys
     original = 'other = undefined()\\nvscodium = {"custom": True}\\n'.replace("\\n", "\n")
     inventory.write_text(original)
     settings = tmp_path / "settings.json"
-    settings.write_text('{"editor.fontSize": 14, "custom.token": "private"}')
+    secret = "TEST_CREDENTIAL_MUST_NOT_LEAK_83a6"
+    settings.write_text('{"editor.fontSize": 14, "custom.token": "' + secret + '"}')
     monkeypatch.setattr(sync["main"].__globals__["os"], "getuid", lambda: inventory.stat().st_uid or 1000)
 
     def cli(command, **_kwargs):
@@ -81,7 +82,14 @@ def test_vscodium_inventory_preview_write_and_noop(tmp_path, monkeypatch, capsys
     assert "Settings excluded by portability filter: 1" in captured.out
     assert str(inventory) in captured.out
     assert captured.err == ""
-    assert "private" not in captured.out
+    assert secret not in captured.out
+    assert secret not in captured.err
+    assert "vscodium.settings.custom.token" in captured.out
+    assert inventory.read_text() == original
+    assert secret not in inventory.read_text()
+    sync["main"]([*args, "--show-secrets"])
+    revealed = capsys.readouterr()
+    assert secret in revealed.out
     assert inventory.read_text() == original
     monkeypatch.setattr(sync["main"].__globals__["os"], "getuid", lambda: inventory.stat().st_uid)
     updated = sync["update_inventory"](original, ["vendor.tool"], {"editor.fontSize": 14})
@@ -93,6 +101,8 @@ def test_vscodium_inventory_preview_write_and_noop(tmp_path, monkeypatch, capsys
         assert inventory.stat().st_mtime_ns == before
     else:
         sync["atomic_write"](inventory, original.encode(), updated.encode())
+    assert secret not in inventory.read_text()
+    assert secret not in capsys.readouterr().out
     assert updated.startswith("other = undefined()\n")
     mapping = ast.literal_eval(ast.parse(updated).body[1].value)
     assert mapping == {"custom": True, "extensions": ["vendor.tool"],

@@ -24,6 +24,8 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ### Changed
 
+- Make regression assertions focus on batched extension checks, package compatibility ranges, actual APT imports and unique synthetic credential values rather than incidental counts or wording.
+
 - Unify local and CI checks through Makefile targets, pin development tools, cache dependencies, report sanitized pytest failure summaries, and separate advisory complexity findings from required lint checks.
 
 - Explain synchronization CLI destinations, source options and preview defaults; include udev usage examples and report selected/skipped rule filenames.

@@ -2,6 +2,7 @@
 
 import hashlib
 import subprocess
+import shlex
 
 import pytest
 
@@ -70,12 +71,15 @@ def test_mullvad_extension_skips_download_when_source_is_unchanged(
         },
     })
 
-    assert len(queries) == 2
-    assert queries[1][2] == {"_sudo": True, "_sudo_user": "tester"}
-    assert queries[0][0] == "Command"
-    assert queries[0][2] == {"_sudo": True}
-    assert "test -s /opt/mullvad/extensions/example@example.invalid.xpi" in queries[0][1]
-    assert source_hash in queries[0][1]
+    distribution = [query for query in queries if "CURRENT:" in query[1]]
+    profiles = [query for query in queries if "installed_sets" in query[1]]
+    # One fact per scope is the batching performance contract.
+    assert len(distribution) == len(profiles) == 1
+    assert distribution[0][0] == "Command"
+    assert distribution[0][2] == {"_sudo": True}
+    assert profiles[0][2] == {"_sudo": True, "_sudo_user": "tester"}
+    assert "test -s /opt/mullvad/extensions/example@example.invalid.xpi" in distribution[0][1]
+    assert source_hash in distribution[0][1]
     assert not any(
         namespace == "server" and name == "shell"
         and kwargs.get("name") == "Download Example"
@@ -109,11 +113,15 @@ def test_mullvad_checks_multiple_extensions_with_batched_remote_facts(
         },
     })
 
-    assert len(queries) == 2
-    assert queries[1][2] == {"_sudo": True, "_sudo_user": "tester"}
-    assert queries[0][2] == {"_sudo": True}
+    distribution = [query for query in queries if "CURRENT:" in query[1]]
+    profiles = [query for query in queries if "installed_sets" in query[1]]
+    assert len(distribution) == len(profiles) == 1
+    assert distribution[0][2] == {"_sudo": True}
+    assert profiles[0][2] == {"_sudo": True, "_sudo_user": "tester"}
     for url in urls.values():
-        assert hashlib.sha256(url.encode("utf-8")).hexdigest() in queries[0][1]
+        assert hashlib.sha256(url.encode("utf-8")).hexdigest() in distribution[0][1]
+    profile_args = shlex.split(profiles[0][1])
+    assert set(profile_args[-3:]) == {f"{name.lower()}@example.invalid" for name in urls}
     downloads = [
         kwargs["name"] for namespace, name, kwargs in pyinfra_task_harness.calls
         if namespace == "server" and name == "shell"
@@ -166,7 +174,8 @@ def test_mullvad_batch_query_executes_against_real_local_files(
             "Stale": {"id": "stale@example.invalid", "url": stale_url},
         },
     })
-    assert len(calls) == 2
+    assert sum("CURRENT:" in command for command in calls) == 1
+    assert sum("installed_sets" in command for command in calls) == 1
     downloads = [
         kwargs["name"] for namespace, name, kwargs in pyinfra_task_harness.calls
         if namespace == "server" and name == "shell"
@@ -178,9 +187,16 @@ def test_mullvad_batch_query_executes_against_real_local_files(
 def test_mullvad_skips_remote_check_without_extensions(pyinfra_task_harness):
     """Do not query the host when no Mullvad XPIs are configured."""
     queries = []
-    pyinfra_task_harness.host.get_fact = lambda *_args, **_kwargs: queries.append(True)
+    def record_fact(_fact, command="", **_kwargs):
+        queries.append(command)
+        return ""
+
+    pyinfra_task_harness.host.get_fact = record_fact
     pyinfra_task_harness.load("mullvad_extensions.py", {"mullvad_extensions": {}, "mullvad_browser_prefs": None})
-    assert not queries
+    assert not any("CURRENT:" in command or "installed_sets" in command for command in queries)
+    assert not any(namespace == "server" and name == "shell"
+                   and kwargs.get("name", "").startswith("Download ")
+                   for namespace, name, kwargs in pyinfra_task_harness.calls)
 
 
 @pytest.mark.parametrize(
