@@ -245,11 +245,10 @@ uv run pre-commit install
 Run the checks before submitting a change:
 
 ```bash
-uv run pre-commit run --all-files
-uv run pytest tests/ -v
+make check
 ```
 
-The pytest suite mocks pyinfra APIs; it does not deploy to or modify a real host. Run the regression suite locally before submitting changes.
+The pytest suite mocks pyinfra APIs; it does not deploy to or modify a real host. Run the regression suite locally before submitting changes. Use `make test`, `make lint`, `make docs` or `make lint-advisory` to reproduce individual CI checks. Complexity findings are advisory; required checks still block merges.
 
 Please keep task changes idempotent: a second run against an already-correct target should not report changes or repeat unnecessary work. Add or update tests and documentation alongside task behavior changes. See [Development](docs/development.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
 
