@@ -24,6 +24,9 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ### Added
 
+- Retire obsolete pyinfra-managed Compose projects, including paused containers, while preserving persistent data and reporting the names of removed containers ([#411](https://github.com/gpkvt/pyinfra/pull/411), [#412](https://github.com/gpkvt/pyinfra/pull/412)).
+- Discover the default Mullvad Browser profile and synchronize portable preferences while preserving unmanaged settings ([#413](https://github.com/gpkvt/pyinfra/pull/413)).
+
 - Add an executable `scripts/stop-paused-containers.sh` maintenance command to unpause and gracefully stop paused Docker containers, report results, and preserve persistent service data without explicit container or volume removal.
 
 ### Changed
@@ -37,6 +40,10 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 - Added `sync-mullvad-browser.py` to safely preview or import installed Mullvad Browser extensions and managed `user.js` preferences into ignored `group_data/@local.py` or `group_data/workstation.py`. Only resolvable HTTPS extension URLs are exported; writes require `--write` and preserve unrelated inventory settings. Added optional `mullvad_browser_prefs` deployment support and regression tests.
 
+- Added an opt-in Huginn Docker task with separate web/worker containers, PostgreSQL 16 Alpine, host bind-mounted database storage under `~/.docker/huginn/`, encrypted secret configuration, validation, Caddy routing guidance and tests. The HTTP endpoint is loopback-only on port `8028`, and agent egress uses Smokescreen by default.
+
+- Added GitHub Actions checks for pytest, pre-commit and strict MkDocs builds on pull requests and `main`, with live README status badges. Added a separate **manual-only** GitHub Pages publishing workflow that validates documentation before updating `gh-pages`; no automatic publishing was restored.
+
 ### Changed
 
 - Make the Firefly III FinTS importer image configurable without changing the default deployment; document recovery from an uninitialized FinTS dialog. Apply the exact-match upstream TAN polling fix #235 locally during deployment, without a custom image.
@@ -49,30 +56,16 @@ Changes are tracked in date-based entries in this changelog and published as Git
 - Only create MDMesh runtime directories when absent; do not repeatedly reset ownership and permissions managed by containers.
 - Check root-owned Mullvad Browser extension source markers with sufficient privileges and report failed XPI downloads as ignored errors rather than misleading successful changes. Continue deploying unrelated tasks.
 
-### Fixed
-
 - Avoid unnecessary Docker Compose/systemd service restarts when a dry-run reports network or image progress while all existing application containers are already running; only planned container lifecycle changes require reconciliation.
-
-### Added
-
-- Added an opt-in Huginn Docker task with separate web/worker containers, PostgreSQL 16 Alpine, host bind-mounted database storage under `~/.docker/huginn/`, encrypted secret configuration, validation, Caddy routing guidance and tests. The HTTP endpoint is loopback-only on port `8028`, and agent egress uses Smokescreen by default.
-
-### Fixed
 
 - Restored `cyclopts==4.25.3` and `python-dateutil==2.9.0.post0` across Python dependency manifests after incompatible Dependabot major upgrades broke dependency resolution. Added manifest compatibility tests and excluded unsupported major upgrades while `pyinfra==3.11.1` remains pinned.
 
-### Added
-
-- Added GitHub Actions checks for pytest, pre-commit and strict MkDocs builds on pull requests and `main`, with live README status badges. Added a separate **manual-only** GitHub Pages publishing workflow that validates documentation before updating `gh-pages`; no automatic publishing was restored.
+- Changed Forgejo's default HTTP host port from `3000` to `8027` to avoid conflict with AdGuard Home's default web UI; validate configured ports without changing the container's internal `3000` listener. Existing explicit host-port overrides remain effective and require a matching Caddy reverse-proxy target.
+- Flatpak install and update operations retry transient failures and do not abort unrelated deployment tasks after retries are exhausted. Failed downloads remain visible and are not reported as successful.
 
 ### Removed
 
 - Removed all repository GitHub Actions workflows (automatic GitHub Pages publishing and manual COSMIC desktop application builds), along with obsolete workflow tests and GitHub Actions Dependabot updates. Documentation checks and application builds now require local execution.
-
-### Fixed
-
-- Changed Forgejo's default HTTP host port from `3000` to `8027` to avoid conflict with AdGuard Home's default web UI; validate configured ports without changing the container's internal `3000` listener. Existing explicit host-port overrides remain effective and require a matching Caddy reverse-proxy target.
-- Flatpak install and update operations retry transient failures and do not abort unrelated deployment tasks after retries are exhausted. Failed downloads remain visible and are not reported as successful.
 
 ## [17.11.2026]
 
