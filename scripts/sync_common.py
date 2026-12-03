@@ -160,7 +160,7 @@ def repository_extension_ids(root):
 
 # Only explicit configuration families are inspected; unrelated inventory is never printed.
 SYNC_FIELDS = frozenset({
-    "apt_packages", "flatpak_packages", "hostname", "timezone", "locale",
+    "apt_packages", "apt_sources", "flatpak_packages", "hostname", "timezone", "locale",
     "editor", "visual_editor", "keyboard", "sysctl", "hostnames", "udev",
     "cron_jobs", "ssh_config", "workstation", "usbguard", "ufw",
     "vscodium", "mullvad_extensions", "mullvad_browser_prefs",

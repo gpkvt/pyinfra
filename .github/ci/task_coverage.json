@@ -12,6 +12,7 @@
   "files/scripts/shared.sh": "utility",
   "files/scripts/translate.py": "utility",
   "scripts/__init__.py": "utility",
+  "scripts/apt_sources_sync.py": "utility",
   "scripts/export_cosmic_config.py": "utility",
   "scripts/mkdocs_changelog.py": "utility",
   "scripts/publish-release.sh": "utility",
