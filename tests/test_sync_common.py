@@ -54,3 +54,10 @@ def test_sync_reporting_hides_values_and_reports_ids(tmp_path, capsys):
     assert "Settings: 1 added, 0 removed, 1 changed, 1 unchanged." in output
     assert str(path) in output and "No changes." in output
     assert "secret" not in output and "private" not in output
+    report_mapping("Preferences", {"browser.old": 1, "browser.update": "secret"},
+                   {"browser.new": True, "browser.update": "new-secret"}, show_keys=True)
+    output = capsys.readouterr().out
+    assert "Add: browser.new" in output
+    assert "Remove: browser.old" in output
+    assert "Update: browser.update" in output
+    assert "secret" not in output
