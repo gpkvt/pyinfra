@@ -22,8 +22,6 @@ def collect(root, inventory, source, _args):
     additions = sorted(valid - managed)
     print(f"Flatpak: {len(additions)} to import, {len(valid & managed)} managed/excluded, "
           f"{len(installed - valid)} unsupported.")
-    for item in additions:
-        print(f"  Add: {item}")
     return merge_additions(source, "flatpak_packages", additions)
 
 
