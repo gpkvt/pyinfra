@@ -22,6 +22,8 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ### Changed
 
+- Explain synchronization CLI destinations, source options and preview defaults; include udev usage examples and report selected/skipped rule filenames.
+
 - List proposed IP addresses and hostname aliases in hosts synchronization summaries.
 
 - List added, removed and updated Mullvad Browser preference keys in synchronization summaries without displaying preference values.

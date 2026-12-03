@@ -51,7 +51,7 @@ def collect(root, inventory, source, args):
 
 def options(parser):
     """Allow an alternate hosts file."""
-    parser.add_argument("--hosts-file", type=Path, default=Path("/etc/hosts"))
+    parser.add_argument("--hosts-file", type=Path, default=Path("/etc/hosts"), help="Read mappings from this file (default: %(default)s)")
 
 
 if __name__ == "__main__":

@@ -81,8 +81,9 @@ def collect(root, inventory, source, args):
 
 def options(parser):
     """Select persistent sysctl files explicitly."""
-    parser.add_argument("--etc", type=Path, default=Path("/etc"))
-    parser.add_argument("--sysctl-file", type=Path, action="append", default=[])
+    parser.add_argument("--etc", type=Path, default=Path("/etc"), help="Read persistent OS configuration from this directory (default: %(default)s)")
+    parser.add_argument("--sysctl-file", type=Path, action="append", default=[],
+                        help="Import numeric settings from this persistent sysctl file (repeatable; none by default)")
 
 
 if __name__ == "__main__":

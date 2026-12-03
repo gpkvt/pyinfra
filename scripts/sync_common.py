@@ -48,11 +48,14 @@ def atomic_write(path, original, updated):
 
 def add_sync_arguments(parser, default="local", *, aliases=()):
     """Configure common preview and destination options."""
-    parser.add_argument("--target", choices=("local", "workstation"), default=default)
-    parser.add_argument("--inventory", *aliases, type=Path)
+    parser.add_argument("--target", choices=("local", "workstation"), default=default,
+                        help="Inventory destination: local = group_data/@local.py; workstation = "
+                             "group_data/workstation.py (default: %(default)s)")
+    parser.add_argument("--inventory", *aliases, type=Path, metavar="PATH",
+                        help="Override --target with an existing regular inventory file")
     modes = parser.add_mutually_exclusive_group()
-    modes.add_argument("--write", action="store_true", help="Apply changes")
-    modes.add_argument("--dry-run", action="store_true", help="Preview without writing")
+    modes.add_argument("--write", action="store_true", help="Write proposed changes to inventory only; never deploy")
+    modes.add_argument("--dry-run", action="store_true", help="Preview without writing (default when neither mode is specified)")
 
 
 def destination(args, root):

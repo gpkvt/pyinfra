@@ -79,7 +79,12 @@ def merge_additions(source, name, additions):
 
 def run_sync(collector, argv=None, options=None):
     """Run a collector with shared preview, destination and atomic-write behavior."""
-    parser = argparse.ArgumentParser(description=collector.__doc__)
+    parser = argparse.ArgumentParser(
+        description=collector.__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="Preview is the default. Review the proposed changes before using --write. "
+               "The running system is not modified.",
+    )
     add_sync_arguments(parser)
     if options:
         options(parser)

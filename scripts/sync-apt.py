@@ -155,7 +155,8 @@ def collect(root, inventory, source, args):
 
 def options(parser):
     """Accept an optional administrator-provided baseline of package names."""
-    parser.add_argument("--baseline", action="append", type=Path, default=[])
+    parser.add_argument("--baseline", action="append", type=Path, default=[], metavar="PATH",
+                        help="Exclude whitespace-separated package names from this baseline file (repeatable)")
     parser.add_argument("--exclude", action="append", default=[], metavar="PATTERN",
                         help="Exclude a package name or wildcard pattern (repeatable)")
     parser.add_argument("--exclude-file", action="append", type=Path, default=[], metavar="PATH",
