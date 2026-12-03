@@ -1,6 +1,8 @@
 """Shared safe inventory synchronization primitives."""
 
+import ast
 import os
+import re
 import tempfile
 from pathlib import Path
 
@@ -64,6 +66,7 @@ def destination(args, root):
 
 def finish(path, original, updated, write):
     """Report a privacy-safe preview or atomically apply changed inventory."""
+    print(f"Inventory: {path.resolve()}")
     if original == updated:
         print("No changes.")
     elif write:
@@ -71,3 +74,45 @@ def finish(path, original, updated, write):
         print(f"Updated {path}")
     else:
         print(f"Changes proposed for {path}. Preview only; pass --write to apply.")
+
+
+def inventory_mapping(source, name):
+    """Read only the requested literal assignment, never execute inventory."""
+    for node in ast.parse(source).body:
+        if isinstance(node, ast.Assign) and len(node.targets) == 1:
+            target = node.targets[0]
+        elif isinstance(node, ast.AnnAssign):
+            target = node.target
+        else:
+            continue
+        if isinstance(target, ast.Name) and target.id == name:
+            return ast.literal_eval(node.value)
+    return {}
+
+
+def report_mapping(label, before, after):
+    """Report mapping change counts without exposing arbitrary keys or values."""
+    added = after.keys() - before.keys()
+    removed = before.keys() - after.keys()
+    changed = {key for key in before.keys() & after.keys()
+               if before[key] != after[key]}
+    print(f"{label}: {len(added)} added, {len(removed)} removed, "
+          f"{len(changed)} changed, {len(after) - len(added) - len(changed)} unchanged.")
+
+
+def report_extensions(before, after, *, installed=None, normalize=False):
+    """Report extension IDs, never URLs, version pins or arbitrary strings."""
+    old = {item.split("@", 1)[0].lower() if normalize else item for item in before}
+    new = {item.split("@", 1)[0].lower() if normalize else item for item in after}
+    discovered = f"{installed} installed, " if installed is not None else ""
+    print(f"Extensions: {discovered}{len(old)} configured, {len(new)} proposed, "
+          f"{len(new - old)} added, {len(old - new)} removed.")
+    for action, identifiers in (("Add", new - old), ("Remove", old - new)):
+        for identifier in sorted(identifiers):
+            if re.fullmatch(r"[A-Za-z0-9._@+-]+|\\{[0-9A-Fa-f-]{36}\\}", identifier):
+                print(f"  {action}: {identifier}")
+    if normalize:
+        normalized = sum(item != item.lower() for item in before
+                         if item.split("@", 1)[0].lower() in new)
+        if normalized:
+            print(f"  Normalize capitalization: {normalized}")

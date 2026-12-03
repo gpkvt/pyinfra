@@ -18,7 +18,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 
-from sync_common import add_sync_arguments, destination as select_inventory, finish, repository_root as find_repository_root
+from sync_common import add_sync_arguments, destination as select_inventory, finish, report_extensions, report_mapping, repository_root as find_repository_root
 
 DEFAULT_DISTRIBUTION = Path("/usr/lib/mullvad-browser/distribution")
 PREF = re.compile(r'^\s*user_pref\(\s*("(?:\\.|[^"\\])*")\s*,\s*(.+?)\s*\);\s*$')
@@ -299,7 +299,7 @@ def synchronize(directory, profile, preferences_file, destination, prune=False, 
     return original, replace_assignments(original, changes), unresolved
 
 
-def main(argv=None):  # pylint: disable=R0912,R0915
+def main(argv=None):  # pylint: disable=R0912,R0914,R0915
     """Preview by default; write changes only with --write."""
     parser = argparse.ArgumentParser(description=__doc__)
     add_sync_arguments(parser)
@@ -327,6 +327,15 @@ def main(argv=None):  # pylint: disable=R0912,R0915
         )
         for addon_id in unresolved:
             print(f"Skipping {addon_id}: no existing HTTPS XPI URL or sourceURI", file=sys.stderr)
+        before = literal_assignments(original)
+        after = literal_assignments(updated)
+        report_extensions(
+            [item["id"] for item in before.get("mullvad_extensions", {}).values()],
+            [item["id"] for item in after.get("mullvad_extensions", {}).values()],
+        )
+        print(f"Extensions skipped (missing source URL): {len(unresolved)}")
+        report_mapping("Browser preferences", before.get("mullvad_browser_prefs", {}),
+                       after.get("mullvad_browser_prefs", {}))
         finish(inventory, original, updated, args.write)
     except (OSError, ValueError, SyntaxError, configparser.Error) as exc:
         parser.exit(1, f"Sync error: {exc}\n")

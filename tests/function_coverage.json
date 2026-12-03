@@ -150,6 +150,15 @@
   "scripts/sync_common.py:finish": [
     "test_sync_common_cli_and_atomic_write"
   ],
+  "scripts/sync_common.py:inventory_mapping": [
+    "test_sync_reporting_hides_values_and_reports_ids"
+  ],
+  "scripts/sync_common.py:report_extensions": [
+    "test_sync_reporting_hides_values_and_reports_ids"
+  ],
+  "scripts/sync_common.py:report_mapping": [
+    "test_sync_reporting_hides_values_and_reports_ids"
+  ],
   "scripts/sync_common.py:repository_root": [
     "test_usbguard_sync_preview_write_and_idempotency"
   ],

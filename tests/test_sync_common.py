@@ -4,7 +4,7 @@ import argparse
 
 import pytest
 
-from sync_common import add_sync_arguments, destination, finish
+from sync_common import add_sync_arguments, destination, finish, inventory_mapping, report_extensions, report_mapping
 
 
 def test_sync_common_cli_and_atomic_write(tmp_path, capsys):
@@ -35,3 +35,22 @@ def test_sync_common_cli_and_atomic_write(tmp_path, capsys):
     link.symlink_to(path)
     with pytest.raises(ValueError):
         destination(parser.parse_args(["--target", "workstation"]), tmp_path)
+
+
+def test_sync_reporting_hides_values_and_reports_ids(tmp_path, capsys):
+    """Report real differences, including commented-out and normalized IDs."""
+    source = 'other = undefined()\nvscodium = {"extensions": ["Vendor.Tool", # "vendor.other"\n]}\n'
+    before = inventory_mapping(source, "vscodium")
+    report_extensions(before["extensions"], ["vendor.tool", "vendor.other"],
+                      installed=2, normalize=True)
+    report_mapping("Settings", {"private": "secret", "same": 1},
+                   {"private": "new-secret", "added": 2, "same": 1})
+    path = tmp_path / "@local.py"
+    finish(path, source, source, False)
+    output = capsys.readouterr().out
+    assert "Add: vendor.other" in output
+    assert "2 installed, 1 configured, 2 proposed, 1 added, 0 removed" in output
+    assert "Normalize capitalization: 1" in output
+    assert "Settings: 1 added, 0 removed, 1 changed, 1 unchanged." in output
+    assert str(path) in output and "No changes." in output
+    assert "secret" not in output and "private" not in output
