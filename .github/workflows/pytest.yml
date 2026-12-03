@@ -35,6 +35,12 @@ jobs:
           path: ~/.cache/uv
           key: >-
             ${{ runner.os }}-uv-3.12-${{ hashFiles('pyproject.toml') }}
+      - name: Generate initial dependency lock
+        run: |
+          uv lock --default-index https://pypi.org/simple
+          uv lock --check
+          sha256sum uv.lock
+          sed 's/^/LOCKFILE:/' uv.lock
       - name: Install development dependencies
         run: uv sync --dev
       - name: Run pytest
