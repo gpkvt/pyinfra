@@ -136,11 +136,18 @@ def deb822_repository(name, repo, signed_by=None):
     for field, value in extra.items():
         if isinstance(value, list):
             value = " ".join(value)
-        if (not re.fullmatch(r"[A-Za-z][A-Za-z0-9-]*", field) or not isinstance(value, str)
-                or not re.fullmatch(r"[A-Za-z0-9_.,:/+@!% =~-]+", value)
-                or field.lower() in {"types", "uris", "suites", "components", "architectures", "signed-by", "enabled"}
-                or (field.lower() in {"trusted", "allow-insecure", "allow-weak", "allow-downgrade-to-insecure"} and value.lower() != "no")
-                or (field.lower() in {"check-date", "check-valid-until"} and value.lower() != "yes")):
+        valid_syntax = (re.fullmatch(r"[A-Za-z][A-Za-z0-9-]*", field)
+                        and isinstance(value, str)
+                        and re.fullmatch(r"[A-Za-z0-9_.,:/+@!% =~-]+", value))
+        if not valid_syntax:
+            raise ValueError("Unsafe or invalid APT repository option")
+        reserved = field.lower() in {"types", "uris", "suites", "components", "architectures", "signed-by", "enabled"}
+        unsafe_override = (
+            (field.lower() in {"trusted", "allow-insecure", "allow-weak", "allow-downgrade-to-insecure"}
+             and value.lower() != "no")
+            or (field.lower() in {"check-date", "check-valid-until"} and value.lower() != "yes")
+        )
+        if reserved or unsafe_override:
             raise ValueError("Unsafe or invalid APT repository option")
         fields.append(f"{field}: {value}")
     if armor is not None:

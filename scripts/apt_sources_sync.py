@@ -97,11 +97,11 @@ def repository_options(fields):
             return None
         value = " ".join(value.split())
         lower = name.lower()
-        if (not value or contains_secret(value)
-                or not re.fullmatch(r"[A-Za-z0-9_.,:/+@!% =~-]+", value)
-                or (lower in SAFE_FALSE and value.lower() != "no")
-                or (lower in SAFE_TRUE and value.lower() != "yes")
-                or lower in CORE_FIELDS):
+        invalid_value = (not value or contains_secret(value)
+                         or not re.fullmatch(r"[A-Za-z0-9_.,:/+@!% =~-]+", value))
+        unsafe_override = ((lower in SAFE_FALSE and value.lower() != "no")
+                           or (lower in SAFE_TRUE and value.lower() != "yes"))
+        if invalid_value or unsafe_override or lower in CORE_FIELDS:
             print(f"Warning: skipped APT source with unsafe or unsupported option {name}.")
             return None
         if lower in {"valid-until-min", "valid-until-max", "date-max-future"} and not value.isdecimal():
