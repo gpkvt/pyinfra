@@ -1,9 +1,11 @@
 """Shared safe inventory synchronization primitives."""
 
 import ast
+import difflib
 import json
 import os
 import re
+import sys
 import tempfile
 from pathlib import Path
 
@@ -53,6 +55,10 @@ def add_sync_arguments(parser, default="local", *, aliases=()):
                              "group_data/workstation.py (default: %(default)s)")
     parser.add_argument("--inventory", *aliases, type=Path, metavar="PATH",
                         help="Override --target with an existing regular inventory file")
+    parser.add_argument("--diff", action="store_true",
+                        help="Show a sanitized semantic diff; never print raw inventory or secrets")
+    parser.add_argument("--show-secrets", action="store_true",
+                        help="Explicitly allow printing detected sensitive values; never import them or edit vaults")
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--write", action="store_true", help="Write proposed changes to inventory only; never deploy")
     modes.add_argument("--dry-run", action="store_true", help="Preview without writing (default when neither mode is specified)")
@@ -68,16 +74,24 @@ def destination(args, root):
     return path
 
 
-def finish(path, original, updated, write):
+def finish(path, original, updated, write, **report_options):
     """Report a privacy-safe preview or atomically apply changed inventory."""
+    blocked = sensitive_changes(original, updated)
+    report_sensitive({**(report_options.get('withheld') or {}), **blocked},
+                     show_secrets=report_options.get('show_secrets', False))
+    if blocked:
+        print("Synchronization blocked: proposed inventory contains sensitive data; no file written.")
+        raise ValueError("Sensitive inventory changes refused")
     print(f"Inventory: {path.resolve()}")
     if original == updated:
         print("No changes.")
-    elif write:
-        atomic_write(path, original.encode("utf-8"), updated.encode("utf-8"))
-        print(f"Updated {path}")
     else:
-        print(f"Changes proposed for {path}. Preview only; pass --write to apply.")
+        report_inventory_changes(original, updated, diff=report_options.get('diff', False))
+        if write:
+            atomic_write(path, original.encode("utf-8"), updated.encode("utf-8"))
+            print(f"Updated {path}")
+        else:
+            print(f"Changes proposed for {path}. Preview only; pass --write to apply.")
 
 
 def inventory_mapping(source, name):
@@ -142,3 +156,258 @@ def repository_extension_ids(root):
             raise ValueError(f"Invalid extension identity in {manifest}")
         identifiers.add(f"{publisher}.{name}".lower())
     return identifiers
+
+
+# Only explicit configuration families are inspected; unrelated inventory is never printed.
+SYNC_FIELDS = frozenset({
+    "apt_packages", "flatpak_packages", "hostname", "timezone", "locale",
+    "editor", "visual_editor", "keyboard", "sysctl", "hostnames", "udev",
+    "cron_jobs", "ssh_config", "workstation", "usbguard", "ufw",
+    "vscodium", "mullvad_extensions", "mullvad_browser_prefs",
+})
+SENSITIVE = re.compile(
+    r"password|secret|token|credential|private|proxy|auth|session|cookie|"
+    r"identity|account|email|(?:^|[._])(?:url|uri|path|key)(?:[._]|$)", re.I
+)
+SAFE_NUMBER_PREFS = frozenset({
+    "browser.tabs.minWidth", "browser.tabs.warnOnClose", "browser.tabs.loadInBackground",
+    "browser.download.useDownloadDir", "browser.startup.page", "privacy.resistFingerprinting",
+    "editor.fontSize", "editor.tabSize", "editor.insertSpaces", "editor.wordWrapColumn",
+    "editor.lineNumbers", "editor.minimap.enabled", "files.autoSaveDelay",
+})
+COSMIC_ENUMS = {
+    "mode": {"dark", "light"}, "position": {"top", "bottom", "left", "right"},
+    "size": {"xs", "s", "m", "l", "xl", "small", "normal", "large"},
+    "autotile_behavior": {"PerWorkspace", "Global"},
+}
+
+
+def safe_label(key):
+    """Allow ordinary setting identifiers, not arbitrary strings or control characters."""
+    if isinstance(key, str) and len(key) <= 180 and re.fullmatch(r"[A-Za-z0-9._:@+*-]+", key):
+        return key
+    return "[key redacted]"
+
+
+def display_cosmic_value(path, value):
+    """Render only known COSMIC enums, toggles, numeric settings and applet IDs."""
+    key = path[-1]
+    if key in COSMIC_ENUMS and isinstance(value, str) and value in COSMIC_ENUMS[key]:
+        return repr(value)
+    if key in {"enabled", "autotile", "autohide", "extend", "focus_follows_cursor",
+               "cursor_follows_focus", "edge_snap_threshold", "anchor_gap"} and isinstance(value, int):
+        return repr(value)
+    if "applets" in path and isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_.-]+", value):
+        return repr(value)
+    return "[redacted]"
+
+
+def display_string(path, value):
+    """Render only recognized non-sensitive package, system and extension identifiers."""
+    root, key = path[0], path[-1]
+    pattern = None
+    if root in {"apt_packages", "flatpak_packages"}:
+        pattern = r"[A-Za-z0-9.+:_-]+"
+    elif root in {"hostname", "timezone", "locale", "editor", "visual_editor", "keyboard", "hostnames"}:
+        pattern = r"[A-Za-z0-9_.:/@,+-]{0,253}"
+    elif root == "vscodium" and "extensions" in path:
+        pattern = r"[A-Za-z0-9._@+-]+"
+    elif root == "mullvad_extensions" and key == "id":
+        pattern = r"[A-Za-z0-9._@+-]+|\{[0-9A-Fa-f-]{36}\}"
+    return repr(value) if pattern and re.fullmatch(pattern, value) else "[redacted]"
+
+
+def display_value(path, value):
+    """Reveal only explicitly understood non-sensitive values."""
+    root, key = path[0], path[-1]
+    if any(SENSITIVE.search(part) for part in path) or contains_secret(value):
+        return "[redacted]"
+    if root == "workstation" and path[:2] == ("workstation", "cosmic"):
+        return display_cosmic_value(path, value)
+    if isinstance(value, str):
+        return display_string(path, value)
+    numeric_sysctl = root == "sysctl" and isinstance(value, int) and not isinstance(value, bool)
+    if root in {"mullvad_browser_prefs", "vscodium"} and key in SAFE_NUMBER_PREFS:
+        return repr(value) if isinstance(value, (bool, int, float)) else "[redacted]"
+    usbguard_enabled = root == "usbguard" and key == "enabled" and isinstance(value, bool)
+    return repr(value) if numeric_sysctl or usbguard_enabled else "[redacted]"
+
+
+def sync_expressions(source):
+    """Collect AST expressions for supported top-level assignments, without evaluating others."""
+    result = {}
+    for node in ast.parse(source).body:
+        if isinstance(node, ast.Assign) and len(node.targets) == 1:
+            target = node.targets[0]
+        elif isinstance(node, ast.AnnAssign):
+            target = node.target
+        else:
+            continue
+        if isinstance(target, ast.Name) and target.id in SYNC_FIELDS:
+            result[target.id] = node.value
+    return result
+
+
+def sequence_changes(before, after, path):
+    """Report ordered list edits without comparing redacted representations."""
+    # Match by exact type/value representation, not by sanitized text.
+    matcher = difflib.SequenceMatcher(a=[repr(item) for item in before],
+                                      b=[repr(item) for item in after], autojunk=False)
+    for tag, i, j, k, end in matcher.get_opcodes():
+        if tag == "equal":
+            continue
+        for index in range(i, j):
+            yield from changed_entries(before[index], MISSING, (*path, f"[{index + 1}]"))
+        for index in range(k, end):
+            yield from changed_entries(MISSING, after[index], (*path, f"[{index + 1}]"))
+
+
+def changed_entries(before, after, path):
+    """Yield semantic changes, including ordered sequence edits and redacted values."""
+    if type(before) is type(after) and before == after:
+        return
+    if isinstance(before, dict) and isinstance(after, dict):
+        for key in before.keys() | after.keys():
+            yield from changed_entries(before.get(key, MISSING), after.get(key, MISSING),
+                                       (*path, safe_label(key)))
+        if list(before) != list(after) and before.keys() == after.keys():
+            yield "Update", ".".join(path), "[mapping order changed]", "[mapping order changed]"
+        return
+    if isinstance(before, list) and isinstance(after, list):
+        yield from sequence_changes(before, after, path)
+        return
+    if before is MISSING and isinstance(after, (dict, list)):
+        yield from changed_entries(type(after)(), after, path)
+        if not after:
+            yield "Add", ".".join(path), "", "[empty]"
+        return
+    if after is MISSING and isinstance(before, (dict, list)):
+        yield from changed_entries(before, type(before)(), path)
+        if not before:
+            yield "Remove", ".".join(path), "[empty]", ""
+        return
+    action = "Add" if before is MISSING else "Remove" if after is MISSING else "Update"
+    yield (action, ".".join(path),
+           "" if before is MISSING else display_value(path, before),
+           "" if after is MISSING else display_value(path, after))
+
+
+MISSING = object()
+
+
+def report_inventory_changes(original, updated, *, diff=False):
+    """Compare changed literal fields only, never emit a raw source diff."""
+    old, new = sync_expressions(original), sync_expressions(updated)
+    print("Inventory changes (sensitive values redacted):")
+    count = 0
+    for name in sorted(old.keys() | new.keys()):
+        if name in old and name in new and ast.dump(old[name]) == ast.dump(new[name]):
+            continue
+        try:
+            before = ast.literal_eval(old[name]) if name in old else MISSING
+            after = ast.literal_eval(new[name]) if name in new else MISSING
+        except (ValueError, TypeError, SyntaxError):
+            print(f"  Update: {name} [nonliteral value redacted]")
+            count += 1
+            continue
+        for action, path, previous, current in sorted(changed_entries(before, after, (name,))):
+            count += 1
+            if diff:
+                if action != "Add":
+                    print(f"  - {path} = {previous}")
+                if action != "Remove":
+                    print(f"  + {path} = {current}")
+            else:
+                detail = f"{previous} -> {current}" if action == "Update" else previous or current
+                print(f"  {action}: {path} = {detail}")
+    if not count:
+        print("  Formatting or comments changed; no supported semantic changes.")
+
+
+# Credentials are distinct from values redacted merely for privacy in ordinary reports.
+SECRET_KEY = re.compile(
+    r"password|passwd|passphrase|secret|token|credential|api[._-]?key|"
+    r"private[._-]?key|preshared[._-]?key|access[._-]?key|client[._-]?secret", re.I
+)
+SECRET_VALUE = re.compile(
+    r"-----BEGIN [^-]*PRIVATE KEY-----|"
+    r"(?:https?|ssh|ftp)://[^/\s@]+:[^/\s@]+@|"
+    r"\bBearer\s+[A-Za-z0-9._~+/-]+|"
+    r"\b(?:gh[pousr]_|github_pat_|sk-)[A-Za-z0-9_-]{8,}|"
+    r"(?:password|passwd|passphrase|secret|token|credential|api[._-]?key)"
+    r"\s*[:=]\s*[^\s,;]+", re.I
+)
+
+
+def contains_secret(value):
+    """Recognize common credential markers recursively; never print them."""
+    if isinstance(value, dict):
+        return any(SECRET_KEY.search(str(key)) or contains_secret(item)
+                   for key, item in value.items())
+    if isinstance(value, (tuple, list, set)):
+        return any(contains_secret(item) for item in value)
+    return isinstance(value, str) and bool(SECRET_VALUE.search(value))
+
+
+def sensitive_changes(original, updated):
+    """Find newly introduced or modified suspicious values, not unrelated existing data."""
+    old, new = sync_expressions(original), sync_expressions(updated)
+    blocked = {}
+    for name in sorted(new):
+        if name in old and ast.dump(old[name]) == ast.dump(new[name]):
+            continue
+        try:
+            before = ast.literal_eval(old[name]) if name in old else MISSING
+            after = ast.literal_eval(new[name])
+        except (ValueError, SyntaxError, TypeError):
+            continue
+        blocked.update(find_sensitive(before, after, (name,)))
+    return blocked
+
+
+def find_sensitive(before, after, path):
+    """Traverse changed values, retaining suspicious data only in process memory."""
+    if type(before) is type(after) and before == after:
+        return
+    if isinstance(after, dict):
+        previous = before if isinstance(before, dict) else {}
+        for key, value in after.items():
+            label = (*path, safe_label(key))
+            if key in previous and previous[key] == value:
+                continue
+            if SECRET_KEY.search(str(key)):
+                yield ".".join(label), value
+            else:
+                yield from find_sensitive(previous.get(key, MISSING), value, label)
+    elif isinstance(after, (list, tuple)):
+        previous = before if isinstance(before, (list, tuple)) else ()
+        for index, value in enumerate(after, 1):
+            if value not in previous:
+                yield from find_sensitive(MISSING, value, (*path, f"[{index}]"))
+    elif contains_secret(after):
+        yield ".".join(path), after
+
+
+def report_sensitive(values, *, show_secrets=False):
+    """Ask before displaying withheld values; never write a vault or plaintext export."""
+    if not values:
+        return
+    print(f"Sensitive settings withheld: {len(values)}")
+    for key in sorted(values):
+        print(f"  Withheld: {key}")
+    print("Sensitive values are not imported into plaintext inventory.")
+    print("To store manually: from the repository root run gpg-vault edit "
+          "(or gpg-vault create if no vault exists). See docs/secrets.md.")
+    print("The following settings have no automatic encrypted deployment mapping; "
+          "do not add them as active deployment secrets without a supported consumer.")
+    print("WARNING: displaying values exposes them to terminal scrollback and captured logs.")
+    if not show_secrets and sys.stdin.isatty() and sys.stdout.isatty():
+        try:
+            show_secrets = input("Display withheld values for manual vault storage? [y/N]: ").strip().lower() in {"y", "yes"}
+        except (EOFError, KeyboardInterrupt):
+            show_secrets = False
+    if show_secrets:
+        print("Manual encrypted archive data (not an active deployment configuration):")
+        print(json.dumps(values, ensure_ascii=True, indent=2, default=repr))
+    else:
+        print("Values hidden. Use --show-secrets only in a secure terminal.")

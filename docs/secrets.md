@@ -178,3 +178,7 @@ For manual workflows, verify encrypted output before deleting plaintext. `shred`
 - Rotate credentials immediately if they are exposed.
 - Review backups, editor swap files, temporary directories and shell history for accidental plaintext copies.
 - Do not assume that encryption makes a credential-bearing URL safe to share once decrypted.
+
+## Sensitive values detected during synchronization
+
+Sync utilities never update vault files. Detected credential values are withheld from plaintext imports or block the proposed write. In an interactive terminal, confirm the default-no prompt to reveal them, or explicitly pass `--show-secrets`. This affects display only, not write permissions. Revealed data may remain in scrollback or logs; use a private terminal. Use `gpg-vault edit` (or `gpg-vault create`) to manually store the information in encrypted storage. The displayed JSON is archive data, not a supported deployment schema: sync-related tasks do not automatically consume these values from the vault. If needed, store them in a separate encrypted archive using `gpg-vault --file sync-withheld.json create` outside the repository. Never place unsupported keys in active deployment secrets expecting them to work. Detection is heuristic and cannot guarantee discovery of every credential.

@@ -18,7 +18,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 
-from sync_common import add_sync_arguments, destination as select_inventory, finish, report_extensions, report_mapping, repository_root as find_repository_root
+from sync_common import add_sync_arguments, destination as select_inventory, finish, contains_secret, SECRET_KEY, report_extensions, report_mapping, repository_root as find_repository_root
 
 DEFAULT_DISTRIBUTION = Path("/usr/lib/mullvad-browser/distribution")
 PREF = re.compile(r'^\s*user_pref\(\s*("(?:\\.|[^"\\])*")\s*,\s*(.+?)\s*\);\s*$')
@@ -142,7 +142,7 @@ def valid_url(url):
     if not isinstance(url, str):
         return False
     parts = urlsplit(url)
-    return parts.scheme == "https" and bool(parts.hostname) and not parts.username and not parts.password
+    return parts.scheme == "https" and bool(parts.hostname) and not parts.username and not parts.password and not contains_secret(url)
 
 
 def addon_sources(profile):
@@ -187,7 +187,25 @@ def browser_extensions(directory, profile):
     return extension_ids
 
 
-def browser_preferences(path, include=()):
+def valid_preference(key, value):
+    """Accept only valid scalar preferences, excluding startup runtime bookkeeping."""
+    return (
+        isinstance(key, str) and bool(re.fullmatch(r"[A-Za-z0-9._-]+", key))
+        and isinstance(value, (str, bool, int, float))
+        and (not isinstance(value, float) or math.isfinite(value))
+        and not RUNTIME_PREF.search(key)
+    )
+
+
+def withheld_preference(key, value, withheld):
+    """Record suspected credential values without importing them."""
+    sensitive = bool(SECRET_KEY.search(key)) or contains_secret(value)
+    if sensitive and withheld is not None:
+        withheld["mullvad_browser_prefs." + key] = value
+    return sensitive
+
+
+def browser_preferences(path, include=(), *, withheld=None):
     """Read portable user preferences, allowing explicitly requested extra keys."""
     if not path.is_file():
         return {}
@@ -201,13 +219,11 @@ def browser_preferences(path, include=()):
             value = json.loads(match.group(2))
         except json.JSONDecodeError:
             continue
-        if not isinstance(key, str) or not re.fullmatch(r"[A-Za-z0-9._-]+", key):
+        if not valid_preference(key, value):
             continue
-        if not isinstance(value, (str, bool, int, float)) or (
-            isinstance(value, float) and not math.isfinite(value)
-        ):
+        if withheld_preference(key, value, withheld):
             continue
-        if PRIVATE_KEY.search(key) or RUNTIME_PREF.search(key):
+        if PRIVATE_KEY.search(key):
             continue
         if isinstance(value, str) and (
             re.search(r"[\\/\r\n@]|://", value) or len(value) > 512
@@ -245,7 +261,7 @@ def replace_assignments(source, changes):
     return result
 
 
-def synchronize(directory, profile, preferences_file, destination, prune=False, *, include=()):  # pylint: disable=R0912,R0913,R0914
+def synchronize(directory, profile, preferences_file, destination, prune=False, *, include=(), withheld=None):  # pylint: disable=R0912,R0913,R0914
     """Return updated inventory text and unresolved extension IDs."""
     if not destination.is_file():
         raise FileNotFoundError(f"Inventory file not found: {destination}")
@@ -279,10 +295,10 @@ def synchronize(directory, profile, preferences_file, destination, prune=False, 
             name: config for name, config in existing.items()
             if config.get("id") in unresolved
         })
-    prefs = browser_preferences(preferences_file, include)
+    prefs = browser_preferences(preferences_file, include, withheld=withheld)
     if profile is not None and preferences_file == profile / "prefs.js":
         # prefs.js reflects last effective values; user.js fills missing keys.
-        prefs = {**browser_preferences(profile / "user.js", include), **prefs}
+        prefs = {**browser_preferences(profile / "user.js", include, withheld=withheld), **prefs}
     old_prefs = current.get("mullvad_browser_prefs", {})
     if not isinstance(old_prefs, dict):
         raise ValueError("mullvad_browser_prefs must be a literal mapping")
@@ -321,9 +337,10 @@ def main(argv=None):  # pylint: disable=R0912,R0914,R0915
         prefs_file = args.prefs_file or (
             profile / "prefs.js" if profile else args.distribution / "user.js"
         )
+        withheld = {}
         original, updated, unresolved = synchronize(
             args.distribution, profile, prefs_file, inventory, args.prune,
-            include=args.include_pref,
+            include=args.include_pref, withheld=withheld,
         )
         for addon_id in unresolved:
             print(f"Skipping {addon_id}: no existing HTTPS XPI URL or sourceURI", file=sys.stderr)
@@ -336,9 +353,10 @@ def main(argv=None):  # pylint: disable=R0912,R0914,R0915
         print(f"Extensions skipped (missing source URL): {len(unresolved)}")
         report_mapping("Browser preferences", before.get("mullvad_browser_prefs", {}),
                        after.get("mullvad_browser_prefs", {}), show_keys=True)
-        finish(inventory, original, updated, args.write)
-    except (OSError, ValueError, SyntaxError, configparser.Error) as exc:
-        parser.exit(1, f"Sync error: {exc}\n")
+        finish(inventory, original, updated, args.write, diff=args.diff,
+               show_secrets=args.show_secrets, withheld=withheld)
+    except (OSError, ValueError, SyntaxError, configparser.Error):
+        parser.exit(1, "Sync error: check source files and inventory; values withheld.\n")
 
 
 if __name__ == "__main__":

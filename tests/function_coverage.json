@@ -137,8 +137,16 @@
   "scripts/sync-mullvad-browser.py:synchronize": [
     "test_synchronize_preserves_known_urls_and_reports_unknown"
   ],
+  "scripts/sync-mullvad-browser.py:valid_preference": [
+    "test_browser_preferences_skip_sensitive_and_unknown_values",
+    "test_default_profile_sync_warns_and_exports_about_config"
+  ],
   "scripts/sync-mullvad-browser.py:valid_url": [
     "test_valid_url_rejects_http_and_credentials"
+  ],
+  "scripts/sync-mullvad-browser.py:withheld_preference": [
+    "test_browser_preferences_skip_sensitive_and_unknown_values",
+    "test_default_profile_sync_warns_and_exports_about_config"
   ],
   "scripts/sync-ssh.py:collect": [
     "test_sync_cron_and_ssh_parsers"
@@ -262,8 +270,26 @@
   "scripts/sync_common.py:atomic_write": [
     "test_vscodium_inventory_preview_write_and_noop"
   ],
+  "scripts/sync_common.py:changed_entries": [
+    "test_sync_semantic_report_redacts_and_lists_changes"
+  ],
+  "scripts/sync_common.py:contains_secret": [
+    "test_sync_sensitive_values_never_written"
+  ],
   "scripts/sync_common.py:destination": [
     "test_sync_common_cli_and_atomic_write"
+  ],
+  "scripts/sync_common.py:display_cosmic_value": [
+    "test_sync_semantic_report_redacts_and_lists_changes"
+  ],
+  "scripts/sync_common.py:display_string": [
+    "test_sync_semantic_report_redacts_and_lists_changes"
+  ],
+  "scripts/sync_common.py:display_value": [
+    "test_sync_semantic_report_redacts_and_lists_changes"
+  ],
+  "scripts/sync_common.py:find_sensitive": [
+    "test_sync_sensitive_values_never_written"
   ],
   "scripts/sync_common.py:finish": [
     "test_sync_common_cli_and_atomic_write"
@@ -274,14 +300,32 @@
   "scripts/sync_common.py:report_extensions": [
     "test_sync_reporting_hides_values_and_reports_ids"
   ],
+  "scripts/sync_common.py:report_inventory_changes": [
+    "test_sync_semantic_report_redacts_and_lists_changes"
+  ],
   "scripts/sync_common.py:report_mapping": [
     "test_sync_reporting_hides_values_and_reports_ids"
+  ],
+  "scripts/sync_common.py:report_sensitive": [
+    "test_sync_sensitive_values_never_written"
   ],
   "scripts/sync_common.py:repository_extension_ids": [
     "test_repository_extension_discovery_and_filtering"
   ],
   "scripts/sync_common.py:repository_root": [
     "test_usbguard_sync_preview_write_and_idempotency"
+  ],
+  "scripts/sync_common.py:safe_label": [
+    "test_sync_semantic_report_redacts_and_lists_changes"
+  ],
+  "scripts/sync_common.py:sensitive_changes": [
+    "test_sync_sensitive_values_never_written"
+  ],
+  "scripts/sync_common.py:sequence_changes": [
+    "test_sync_semantic_report_redacts_and_lists_changes"
+  ],
+  "scripts/sync_common.py:sync_expressions": [
+    "test_sync_semantic_report_redacts_and_lists_changes"
   ],
   "scripts/sync_inventory.py:assignment": [
     "test_additive_sync_inventory"

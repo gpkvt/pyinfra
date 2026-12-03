@@ -178,7 +178,7 @@ def main(argv=None):
               f"{counts['duplicate']} duplicates, {counts['unsupported']} unsupported/skipped.")
         if counts["unsupported"]:
             print("Warning: unsupported rules were left untouched; review them using ufw show added.")
-        finish(inventory, original, updated, args.write)
+        finish(inventory, original, updated, args.write, diff=args.diff, show_secrets=args.show_secrets)
     except (OSError, ValueError, SyntaxError, KeyError, TypeError, subprocess.SubprocessError):
         parser.exit(1, "UFW sync failed; check inventory mappings, permissions and UFW availability.\n")
 

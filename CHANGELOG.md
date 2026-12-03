@@ -36,6 +36,10 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ### Added
 
+- Withhold detected credentials during inventory synchronization, block sensitive proposed writes and offer explicit opt-in display with manual GPG vault guidance; never modify vault files.
+
+- Add shared semantic change reporting and sanitized `--diff` to all inventory sync utilities, including nested settings and ordered rule positions.
+
 - Support custom APT reverse-sync package exclusions from repeatable CLI flags and optional local exclusion files.
 
 - Add additive inventory synchronization for APT, Flatpak, persistent system settings, hosts, selected udev rules, approved cron jobs and SSH client host entries.
