@@ -12,7 +12,7 @@ from conftest import ROOT
 def load_usbguard_sync():
     """Load the command without running its CLI."""
     spec = importlib.util.spec_from_file_location(
-        "sync_usbguard", ROOT / "files/scripts/sync-usbguard.py"
+        "sync_usbguard", ROOT / "scripts/sync-usbguard.py"
     )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

@@ -10,7 +10,7 @@ import pytest
 from conftest import ROOT
 
 
-SCRIPT = ROOT / "files/scripts/sync-mullvad-browser.py"
+SCRIPT = ROOT / "scripts/sync-mullvad-browser.py"
 
 
 def load_sync_module():

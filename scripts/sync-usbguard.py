@@ -3,22 +3,18 @@
 
 import argparse
 import ast
-import difflib
-import os
 import pprint
 import re
 import subprocess
-import tempfile
+import sys
 from pathlib import Path
 
 
-def find_repository_root():
-    """Find the checkout from the current directory or installed script."""
-    for root in (Path.cwd(), *Path.cwd().parents,
-                 *Path(__file__).resolve().parents, Path.home() / "pyinfra"):
-        if (root / "group_data").is_dir() and (root / "deploy.py").is_file():
-            return root
-    return Path.cwd()
+# Direct execution sets sys.path to scripts/, not the repository root.
+if __package__ in (None, "") and "__file__" in globals():
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from scripts.sync_common import add_sync_arguments, atomic_write, destination, finish, repository_root as find_repository_root
 
 
 def read_policy_file(path):
@@ -112,50 +108,24 @@ def update_inventory(source, settings):
 
 
 def write_inventory(path, original, updated):
-    """Atomically write changed inventory while retaining its permissions."""
-    if original == updated:
-        return
-    if path.is_symlink() or path.read_text(encoding="utf-8") != original:
-        raise ValueError("Inventory changed or is a symlink; refusing to overwrite")
-    mode = path.stat().st_mode & 0o777
-    descriptor, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
-    try:
-        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
-            os.fchmod(stream.fileno(), mode)
-            stream.write(updated)
-        os.replace(temporary, path)
-    finally:
-        if os.path.exists(temporary):
-            os.unlink(temporary)
+    """Compatibility helper using shared atomic writing."""
+    atomic_write(path, original.encode("utf-8"), updated.encode("utf-8"))
 
 
 def main(argv=None):
     """Preview by default; apply only to inventory with --write."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--inventory", type=Path,
-                        default=find_repository_root() / "group_data/@local.py")
+    add_sync_arguments(parser)
     parser.add_argument("--daemon-config", type=Path,
                         default=Path("/etc/usbguard/usbguard-daemon.conf"))
-    parser.add_argument("--write", action="store_true", help="Update the inventory")
     args = parser.parse_args(argv)
     try:
-        if args.inventory.is_symlink():
-            raise ValueError("Refusing a symlinked inventory")
-        original = args.inventory.read_text(encoding="utf-8")
+        inventory = destination(args, find_repository_root())
+        original = inventory.read_bytes().decode("utf-8")
         settings = parse_daemon_config(read_policy_file(args.daemon_config))
         settings["rules"] = parse_rules(list_rules())
         updated = update_inventory(original, settings)
-        if updated == original:
-            print("No changes.")
-        elif args.write:
-            write_inventory(args.inventory, original, updated)
-            print(f"Updated {args.inventory}; USBGuard itself was not changed.")
-        else:
-            print("".join(difflib.unified_diff(
-                original.splitlines(keepends=True), updated.splitlines(keepends=True),
-                fromfile=str(args.inventory), tofile=str(args.inventory) + " (proposed)",
-            )), end="")
-            print("Preview only; pass --write to apply.")
+        finish(inventory, original, updated, args.write)
     except (OSError, ValueError, SyntaxError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"USBGuard sync error: {exc}\n")
 

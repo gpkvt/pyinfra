@@ -11,7 +11,7 @@ from conftest import ROOT
 
 def load_sync():
     """Load the standalone utility without invoking its CLI."""
-    return runpy.run_path(str(ROOT / "files/scripts/sync-vscodium.py"))
+    return runpy.run_path(str(ROOT / "scripts/sync-vscodium.py"))
 
 
 def test_vscodium_jsonc_filter_and_reconcile(tmp_path):

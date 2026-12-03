@@ -3,12 +3,17 @@
 
 import argparse
 import ast
-import difflib
 import json
 import re
 import sys
 from pathlib import Path
 from pprint import pformat
+
+# Direct execution sets sys.path to scripts/, not the repository root.
+if __package__ in (None, "") and "__file__" in globals():
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from scripts.sync_common import add_sync_arguments, destination, finish, repository_root
 
 
 COMPONENTS = {
@@ -202,6 +207,8 @@ def update_local_config(source, exported):
         if not isinstance(current, dict):
             raise ValueError(f"workstation.cosmic.{component} must be a dictionary")
         merged[component] = {**current, **values}
+    if merged == existing:
+        return source
     replacement = pformat(merged, sort_dicts=False, width=88)
     lines = source.splitlines(keepends=True)
     start = sum(len(line) for line in lines[:node.lineno - 1]) + node.col_offset
@@ -217,38 +224,20 @@ def main(argv=None):
         default=Path.home() / ".config" / "cosmic",
         help="COSMIC configuration directory (default: ~/.config/cosmic)",
     )
-    parser.add_argument(
-        "--workstation-file", "--local-file", dest="workstation_file",
-        type=Path, default=Path("group_data/workstation.py"),
-        help="workstation configuration file to update (default: group_data/workstation.py)",
-    )
-    parser.add_argument("--dry-run", action="store_true", help="print a unified diff without writing")
+    add_sync_arguments(parser, default="workstation", aliases=("--workstation-file", "--local-file"))
     args = parser.parse_args(argv)
 
     try:
         if not args.config_dir.is_dir():
             raise ValueError(f"COSMIC config directory does not exist: {args.config_dir}")
-        if not args.workstation_file.is_file():
-            raise ValueError(f"Workstation configuration does not exist: {args.workstation_file}")
-        original = args.workstation_file.read_text(encoding="utf-8")
+        path = destination(args, repository_root())
+        original = path.read_bytes().decode("utf-8")
         exported = export_supported(args.config_dir)
         if not exported:
             print("No supported COSMIC settings found; local configuration unchanged.")
             return 0
         updated = update_local_config(original, exported)
-        if updated == original:
-            print("COSMIC configuration is already up to date.")
-            return 0
-        diff = difflib.unified_diff(
-            original.splitlines(keepends=True),
-            updated.splitlines(keepends=True),
-            fromfile=str(args.workstation_file),
-            tofile=str(args.workstation_file) + " (updated)",
-        )
-        sys.stdout.writelines(diff)
-        if not args.dry_run:
-            args.workstation_file.write_text(updated, encoding="utf-8")
-            print(f"Updated {args.workstation_file}")
+        finish(path, original, updated, args.write)
         return 0
     except (OSError, SyntaxError, ValueError, TypeError, KeyError) as error:
         print(f"cosmic export: {error}", file=sys.stderr)
