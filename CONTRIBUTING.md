@@ -22,9 +22,9 @@ Activate the environment when running tools interactively:
 source .venv/bin/activate
 ```
 
-After changing dependencies, update the local environment with `uv lock`
-and `uv sync --dev`. When adding or changing a runtime dependency, also
-update `requirements.txt`, which is used to install deployment dependencies.
+After changing dependencies, run `uv sync --dev`. Keep exact dependency pins in
+`pyproject.toml`; the locally generated `uv.lock` is ignored by Git. Fresh
+environments can resolve different indirect dependency versions.
 
 ## Repository structure
 

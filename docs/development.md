@@ -17,12 +17,12 @@ This guide covers local development, validation and the conventions used when ex
 
 ## Development environment
 
-The project requires Python 3.12 or newer. Runtime dependencies are declared in `pyproject.toml` and mirrored in `requirements.txt`; development tools are in the `dev` dependency group. The tracked `uv.lock` pins the resolved runtime and development dependency graph, including distribution hashes.
+The project requires Python 3.12 or newer. Runtime dependencies and development tools are declared only in `pyproject.toml`, using exact version pins. uv generates a local `uv.lock`, which is ignored by Git. Fresh installations may resolve different indirect dependency versions; the project does not guarantee a fully reproducible transitive dependency graph.
 
 Install [uv](https://docs.astral.sh/uv/) if it is not already available, then synchronize the environment:
 
 ```bash
-uv sync --locked --dev
+uv sync --dev
 uv run pre-commit install
 ```
 
@@ -32,7 +32,7 @@ Activate the created virtual environment when running commands interactively:
 source .venv/bin/activate
 ```
 
-After changing dependencies in `pyproject.toml`, run `make lock` and `make sync` to refresh the lock, compatibility requirements files and local environment. Both compatibility requirements files are generated from the lock; do not edit them independently. `make lock-check` verifies that the lock and both exports are current. The legacy pip exports pin versions but do not enforce artifact hashes; prefer uv locked installations. Prefer `uv add PACKAGE` for runtime dependencies and `uv add --dev PACKAGE` for development dependencies.
+After changing dependencies in `pyproject.toml`, run `make sync` and `make check`. Use `uv add PACKAGE` for runtime dependencies and `uv add --dev PACKAGE` for development dependencies, retaining exact version pins. Existing pip-based setups can install runtime dependencies using `pip install .` instead of the removed requirements files; development setups should use uv.
 
 ## Makefile shortcuts
 
@@ -40,9 +40,7 @@ The repository root includes a `Makefile` for common development and deployment 
 
 | Target | Purpose |
 | --- | --- |
-| `make sync` | Run `uv sync --locked --dev`. |
-| `make lock` | Resolve dependencies and refresh compatibility requirements exports. |
-| `make lock-check` | Verify the lock and compare both requirements exports without rewriting tracked files. |
+| `make sync` | Run `uv sync --dev`. |
 | `make hooks` | Install the pre-commit Git hooks. |
 | `make lint` | Run required pre-commit hooks against tracked files. |
 | `make lint-advisory` | Report complexity findings without making them required merge checks. |
@@ -88,7 +86,7 @@ Run the mocked task regression tests in the synchronized development environment
 make test
 ```
 
-The tests stub pyinfra host, fact and operation APIs. They check task-module evaluation and selected helper behavior without connecting to or changing a real host. Run these checks locally before submitting a pull request. GitHub Actions invokes the same `make test`, `make lint` and `make docs` commands on pull requests and changes to `main`; the real deployment test is restricted to temporary fixture files, not personal or production systems. Required failures remain blocking. CI cancels superseded validation runs, caches uv dependencies and pins the development-tool versions. Locked installs fail if the manifest and lock disagree. Dependabot uses the uv ecosystem; regenerate the compatibility requirements exports in dependency-update PRs before merging.
+The tests stub pyinfra host, fact and operation APIs. They check task-module evaluation and selected helper behavior without connecting to or changing a real host. Run these checks locally before submitting a pull request. GitHub Actions invokes the same `make test`, `make lint` and `make docs` commands on pull requests and changes to `main`; the real deployment test is restricted to temporary fixture files, not personal or production systems. Required failures remain blocking. CI cancels superseded validation runs, caches uv dependencies and pins the development-tool versions. Dependabot uses the pip ecosystem to update the Python manifest; CI resolves dependencies from that manifest and checks the installed explicit versions.
 
 The website changelog is generated directly from the root `CHANGELOG.md` by a MkDocs hook. Edit only that source; no duplicate Markdown file is maintained under `docs/`.
 

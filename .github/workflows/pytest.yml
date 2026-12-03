@@ -34,11 +34,9 @@ jobs:
         with:
           path: ~/.cache/uv
           key: >-
-            ${{ runner.os }}-uv-3.12-${{ hashFiles('uv.lock') }}
+            ${{ runner.os }}-uv-3.12-${{ hashFiles('pyproject.toml') }}
       - name: Install development dependencies
-        run: uv sync --locked --dev
-      - name: Verify dependency lock and exports
-        run: make lock-check
+        run: uv sync --dev
       - name: Run pytest
         id: pytest
         run: make test

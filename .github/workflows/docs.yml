@@ -34,9 +34,9 @@ jobs:
         with:
           path: ~/.cache/uv
           key: >-
-            ${{ runner.os }}-uv-3.12-${{ hashFiles('uv.lock') }}
+            ${{ runner.os }}-uv-3.12-${{ hashFiles('pyproject.toml') }}
       - name: Install development dependencies
-        run: uv sync --locked --dev
+        run: uv sync --dev
       - name: Validate documentation
         id: docs
         run: make docs

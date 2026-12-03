@@ -1,23 +1,21 @@
 .DEFAULT_GOAL := help
 
 UV ?= uv
-PYTHON ?= $(UV) run --locked python
+PYTHON ?= $(UV) run python
 PYTEST ?= $(PYTHON) -m pytest
-PRE_COMMIT ?= $(UV) run --locked pre-commit
-PYINFRA ?= $(UV) run --locked pyinfra
-MKDOCS ?= $(UV) run --locked mkdocs
+PRE_COMMIT ?= $(UV) run pre-commit
+PYINFRA ?= $(UV) run pyinfra
+MKDOCS ?= $(UV) run mkdocs
 
 INVENTORY ?= inventory.py
 DEPLOY ?= deploy.py
 TARGET_ARGS ?= --limit @local
 
-.PHONY: help sync lock lock-check hooks lint lint-advisory test compile docs check dry-run deploy
+.PHONY: help sync hooks lint lint-advisory test compile docs check dry-run deploy
 
 help:
 	@echo "Available targets:"
-	@echo "  sync       Install locked runtime and development dependencies"
-	@echo "  lock       Refresh the dependency lockfile and requirements exports"
-	@echo "  lock-check Verify the lockfile and compatibility exports"
+	@echo "  sync       Install runtime and development dependencies"
 	@echo "  hooks      Install pre-commit Git hooks"
 	@echo "  lint       Run required pre-commit checks"
 	@echo "  lint-advisory  Report advisory Pylint complexity findings"
@@ -29,20 +27,7 @@ help:
 	@echo "  deploy     Apply deployment against selected targets"
 
 sync:
-	$(UV) sync --locked --dev
-
-lock:
-	$(UV) lock
-	$(UV) export --locked --no-dev --no-emit-project --no-hashes --no-annotate --no-header -o requirements.txt
-	$(UV) export --locked --no-emit-project --no-hashes --no-annotate --no-header -o requirements-dev.txt
-
-lock-check:
-	$(UV) lock --check
-	@set -eu; tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT; \
-		$(UV) export --locked --no-dev --no-emit-project --no-hashes --no-annotate --no-header -o "$tmp/requirements.txt"; \
-		$(UV) export --locked --no-emit-project --no-hashes --no-annotate --no-header -o "$tmp/requirements-dev.txt"; \
-		diff -u requirements.txt "$tmp/requirements.txt"; \
-		diff -u requirements-dev.txt "$tmp/requirements-dev.txt"
+	$(UV) sync --dev
 
 hooks:
 	$(PRE_COMMIT) install
@@ -67,7 +52,7 @@ compile:
 	find files/scripts -type f ! -name '*.py' ! -path '*/__pycache__/*' -print0 | \
 		xargs -0 -r -n1 bash -n
 
-check: lock-check lint test compile docs
+check: lint test compile docs
 	@$(MAKE) lint-advisory || printf '%s\n' 'Advisory Pylint findings: review the output above.'
 
 dry-run:
