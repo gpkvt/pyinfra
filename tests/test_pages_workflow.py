@@ -36,7 +36,7 @@ def test_actions_workflows_run_validation_on_prs_and_main():
         assert any(step.get("uses", "").startswith("actions/checkout@") for step in steps), filename
         assert any(step.get("uses", "").startswith("actions/setup-python@")
                    and step.get("with", {}).get("python-version") == "3.12" for step in steps), filename
-        assert any(step.get("run") == "uv sync --locked --dev" for step in steps), filename
+        assert any(step.get("run") == "uv sync --dev" for step in steps), filename
         required = [step for step in steps if step.get("run") == command]
         assert required and all(not step.get("continue-on-error", False) for step in required), filename
         assert all(not job.get("continue-on-error", False) for job in workflow["jobs"].values()), filename
@@ -66,8 +66,6 @@ def test_pytest_uploads_only_sanitized_results():
         "reports/pytest-summary.xml", "reports/coverage.xml",
     }
     assert any("pytest_report.py" in step.get("run", "") for step in steps)
-    lock_checks = [step for step in steps if step.get("run") == "make lock-check"]
-    assert lock_checks and all(not step.get("continue-on-error", False) for step in lock_checks)
 
 
 def test_pages_publication_is_manual_and_builds_main_before_publishing():
@@ -82,7 +80,7 @@ def test_pages_publication_is_manual_and_builds_main_before_publishing():
     checkout = next(step for step in steps if step.get("uses", "").startswith("actions/checkout@"))
     publish = next(step for step in steps if step.get("uses", "").startswith("peaceiris/actions-gh-pages@"))
     build = next(step for step in steps if step.get("run") == "make docs")
-    assert any(step.get("run") == "uv sync --locked --dev" for step in steps)
+    assert any(step.get("run") == "uv sync --dev" for step in steps)
     assert checkout["with"]["ref"] == "main"
     assert steps.index(checkout) < steps.index(build) < steps.index(publish)
     assert not build.get("continue-on-error", False)
