@@ -61,7 +61,7 @@ def test_collect_retains_available_packages_with_unrecognized_sources(tmp_path, 
     source = "apt_packages = ['previous']\n"
     inventory.write_text(source)
     monkeypatch.setitem(collect.__globals__, "discover_sources", lambda: [])
-    monkeypatch.setitem(collect.__globals__, "local_distribution_indexes", lambda: set())
+    monkeypatch.setitem(collect.__globals__, "local_distribution_indexes", set)
 
     def command(*args):
         if args[0] == "dpkg-query":
@@ -141,3 +141,38 @@ def test_public_key_rejects_non_key(tmp_path):
     path = tmp_path / "vendor.gpg"
     path.write_bytes(b"not an OpenPGP key")
     assert apt_sources_sync.public_key_material(str(path)) is None
+
+
+def test_multiple_keyrings_and_selectors(monkeypatch):
+    """All keyrings and exact fingerprint selectors must survive synchronization."""
+    fingerprint = "A" * 40 + "!"
+    definitions = list(apt_sources_sync.list_sources(
+        "deb [signed-by=/etc/apt/keyrings/one.gpg,/usr/share/keyrings/two.asc,"
+        + fingerprint + "] https://vendor.example/deb stable main\n"
+    ))
+    monkeypatch.setattr(apt_sources_sync, "public_key_material",
+                        lambda path: {"public_data": "abcdef"} if path.endswith(".gpg") else None)
+    assert not source_plan("", definitions, sync=True)[0]
+    urls = key_urls(["/usr/share/keyrings/two.asc=https://vendor.example/key.asc"])
+    added, usable = source_plan("", definitions, sync=True, urls=urls)
+    entry = next(iter(added.values()))
+    assert len(entry["keys"]) == 2
+    assert entry["signed_by_fingerprints"] == [fingerprint]
+    assert usable == {("https://vendor.example/deb", "stable/main")}
+    assert source_plan(merge_additions("", "apt_sources", added), definitions, sync=True,
+                       urls=urls) == ({}, usable)
+
+
+def test_inline_deb822_key_preserves_armor(monkeypatch):
+    """Decode Deb822 dot-escaped blank lines and retain the original inline trust."""
+    armor = "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nYWJj\n-----END PGP PUBLIC KEY BLOCK-----\n"
+    text = ("Types: deb\nURIs: https://vendor.example/deb\nSuites: stable\nComponents: main\n"
+            "Signed-By:\n" + "".join(" " + (line or ".") + "\n" for line in armor.splitlines()))
+    definitions = list(apt_sources_sync.deb822_sources(text))
+    assert definitions[0]["inline_key"] == armor
+    monkeypatch.setattr(apt_sources_sync, "validate_public_key",
+                        lambda data, suffix: {"fingerprints": ["A" * 40]}
+                        if data == armor.encode() and suffix == ".asc" else None)
+    added, usable = source_plan("", definitions, sync=True)
+    assert next(iter(added.values()))["inline_key"] == armor
+    assert source_plan(merge_additions("", "apt_sources", added), definitions, sync=True) == ({}, usable)

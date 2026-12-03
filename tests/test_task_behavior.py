@@ -1161,3 +1161,40 @@ def test_apt_imported_key_deployed_before_refresh(pyinfra_task_harness):
     assert not update[2]["_if"]()
     key[3].changed = True
     assert update[2]["_if"]()
+
+
+def test_apt_multiple_signing_keyrings(pyinfra_task_harness):
+    """Preserve fingerprint restrictions and install all keyrings before refresh."""
+    harness = pyinfra_task_harness
+    selector = "A" * 40 + "!"
+    harness.load("apt.py", {"apt_sources": {"vendor": {
+        "keys": [{"path": "/etc/apt/keyrings/one.gpg", "public_data": "abcd"},
+                 {"path": "/etc/apt/keyrings/two.asc", "url": "https://vendor.example/key.asc"}],
+        "signed_by_fingerprints": [selector],
+        "repository": {"url": "https://vendor.example/deb", "distribution": "stable",
+                       "components": ["main"]},
+    }}})
+    operations = harness.operation_results
+    repo = next(item for item in operations if item[:2] == ("files", "template"))
+    assert "signed-by=/etc/apt/keyrings/one.gpg,/etc/apt/keyrings/two.asc," + selector in repo[2]["repo_lines"][0]
+    assert sum(item[:2] == ("files", "put") for item in operations) == 1
+    assert sum(item[:2] == ("apt", "key") for item in operations) == 1
+
+
+def test_apt_inline_signing_key(pyinfra_task_harness):
+    """Retain Deb822 inline armor and count repository changes for index refresh."""
+    harness = pyinfra_task_harness
+    armor = "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nYWJj\n-----END PGP PUBLIC KEY BLOCK-----\n"
+    harness.load("apt.py", {"apt_sources": {"vendor": {
+        "inline_key": armor, "inline_fingerprints": ["A" * 40],
+        "repository": {"url": "https://vendor.example/deb", "distribution": "stable",
+                       "components": ["main"]},
+    }}})
+    operations = harness.operation_results
+    repo = next(item for item in operations if item[:2] == ("files", "put"))
+    update = next(item for item in operations if item[:2] == ("apt", "update"))
+    assert repo[2]["dest"].endswith("/vendor.sources")
+    assert "Signed-By:\n -----BEGIN PGP PUBLIC KEY BLOCK-----\n .\n YWJj\n" in repo[2]["src"].getvalue()
+    assert not update[2]["_if"]()
+    repo[3].changed = True
+    assert update[2]["_if"]()

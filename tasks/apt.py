@@ -21,7 +21,7 @@ Execution:
 """
 
 import re
-from io import BytesIO
+from io import BytesIO, StringIO
 
 from pyinfra import host
 from pyinfra.operations import apt, files
@@ -55,40 +55,8 @@ def upgrade_apt_packages(update_operations):
     )
 
 
-apt_sources = host.data.get("apt_sources", {})
-if not isinstance(apt_sources, dict):
-    raise ValueError("apt_sources must be a mapping")
-
-# Repository names become filenames under /etc/apt/sources.list.d. Reject
-# path separators and traversal components before scheduling any operations.
-for name, repo in apt_sources.items():
-    if (
-        not isinstance(name, str)
-        or not re.fullmatch(r"[A-Za-z0-9_.-]+", name)
-        or name in {".", ".."}
-    ):
-        raise ValueError(f"Invalid APT repository name: {name!r}")
-    if not isinstance(repo, dict):
-        raise ValueError(f"APT repository {name!r} configuration must be a mapping")
-
-files.directory(
-    name="Ensure APT keyrings directory exists",
-    path="/etc/apt/keyrings",
-    mode="0755",
-)
-
-apt_repository_operations = []
-
-for name, repo in apt_sources.items():
-    if repo.get("enabled", True) is False:
-        continue
-
-    key = repo.get("key")
-    repository = repo.get("repository")
-    if not isinstance(key, dict) or not isinstance(repository, dict):
-        raise ValueError(
-            f"APT repository {name!r} requires key and repository mappings"
-        )
+def install_signing_key(name, key):
+    """Deploy a single public keyring using the existing native operations."""
     key_path = key["path"]
     if not isinstance(key_path, str) or not key_path.endswith((".gpg", ".asc", ".key")):
         raise ValueError(
@@ -118,13 +86,100 @@ for name, repo in apt_sources.items():
             dest=key_path,
             keyid=key.get("keyid"),
         )
-    # A changed signing key must invalidate the APT index cache just like a
-    # changed repository definition.
-    apt_repository_operations.append(key_operation)
+    return key_operation
 
+
+def signing_options(name, repo, operations, installed_keys):
+    """Preserve separate keyrings and fingerprint selectors, deduplicating installations."""
+    keys = repo.get("keys", [repo["key"]] if "key" in repo else [])
+    selectors = repo.get("signed_by_fingerprints", [])
+    if not isinstance(keys, list) or not keys or not all(isinstance(key, dict) for key in keys):
+        raise ValueError(f"APT repository {name!r} requires key and repository mappings")
+    if not isinstance(selectors, list) or not all(
+        isinstance(value, str) and re.fullmatch(r"[A-Fa-f0-9]{40}!?", value) for value in selectors
+    ):
+        raise ValueError("Invalid APT signing fingerprint selectors")
+    paths = []
+    for key in keys:
+        path = key["path"]
+        if not isinstance(path, str) or not re.fullmatch(
+            r"/(?:etc/apt/keyrings|usr/share/keyrings)/[A-Za-z0-9_.-]+\.(?:gpg|asc|key)", path
+        ):
+            raise ValueError("Invalid APT signing keyring path")
+        if path in installed_keys:
+            if installed_keys[path] != key:
+                raise ValueError("Conflicting APT signing key definitions")
+        else:
+            operations.append(install_signing_key(name, key))
+            installed_keys[path] = key
+        paths.append(path)
+    return [f"signed-by={','.join(paths + selectors)}"]
+
+
+def inline_repository(name, repo):
+    """Render a Deb822 source retaining its inline public key."""
+    repository = repo["repository"]
+    armor = repo["inline_key"]
+    if not isinstance(armor, str) or not armor.startswith("-----BEGIN PGP PUBLIC KEY BLOCK-----\n") or not armor.rstrip().endswith("-----END PGP PUBLIC KEY BLOCK-----"):
+        raise ValueError("Invalid inline APT signing key")
+    fields = [
+        "Types: " + " ".join(repository.get("types", ["deb"])),
+        "URIs: " + repository["url"],
+        "Suites: " + repository["distribution"],
+        "Components: " + " ".join(repository.get("components", [])),
+    ]
+    if repository.get("architectures"):
+        fields.append("Architectures: " + " ".join(repository["architectures"]))
+    fields.append("Signed-By:")
+    fields.extend(" " + (line or ".") for line in armor.rstrip().splitlines())
+    return files.put(
+        name=f"Configure {name} inline APT repository",
+        src=StringIO("\n".join(fields) + "\n"),
+        dest=f"/etc/apt/sources.list.d/{name}.sources",
+        user="root", group="root", mode="0644",
+    )
+
+
+apt_sources = host.data.get("apt_sources", {})
+if not isinstance(apt_sources, dict):
+    raise ValueError("apt_sources must be a mapping")
+
+# Repository names become filenames under /etc/apt/sources.list.d. Reject
+# path separators and traversal components before scheduling any operations.
+for name, repo in apt_sources.items():
+    if (
+        not isinstance(name, str)
+        or not re.fullmatch(r"[A-Za-z0-9_.-]+", name)
+        or name in {".", ".."}
+    ):
+        raise ValueError(f"Invalid APT repository name: {name!r}")
+    if not isinstance(repo, dict):
+        raise ValueError(f"APT repository {name!r} configuration must be a mapping")
+
+files.directory(
+    name="Ensure APT keyrings directory exists",
+    path="/etc/apt/keyrings",
+    mode="0755",
+)
+
+apt_repository_operations = []
+installed_keys = {}
+
+for name, repo in apt_sources.items():
+    if repo.get("enabled", True) is False:
+        continue
+
+    repository = repo.get("repository")
+    if not isinstance(repository, dict):
+        raise ValueError(f"APT repository {name!r} requires key and repository mappings")
+    if "inline_key" in repo:
+        if "key" in repo or "keys" in repo or repo.get("signed_by_fingerprints"):
+            raise ValueError("Inline signing key cannot be combined with external keyrings")
+        apt_repository_operations.append(inline_repository(name, repo))
+        continue
+    options = signing_options(name, repo, apt_repository_operations, installed_keys)
     architectures = repository.get("architectures", [])
     components = repository.get("components", [])
-    options = [f"signed-by={key_path}"]
 
     if architectures:
         options.append(f"arch={','.join(architectures)}")

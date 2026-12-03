@@ -8,6 +8,8 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ### Fixed
 
+- Preserve Deb822 inline public signing keys and multiple explicit APT keyring references, including fingerprint restrictions.
+
 - Recognize distribution APT indexes using release metadata and local OS identity, and import existing public signing keys during source sync without requiring download URLs.
 
 - Install Zsh before configuring it as the login shell so fresh deployments do not depend on a preinstalled shell; exclude its package from APT reverse sync.

@@ -410,3 +410,7 @@ ufw = {}  # UFW rules; preview manual rules with scripts/sync-ufw.py; verify SSH
 # }  # UFW opens both TCP and UDP port 53 from Anywhere.
 # Public DNS exposure can create an open resolver; restrict AdGuard's client
 # access and recursion policy before enabling this rule.
+
+# Multiple APT signing keys: use "keys" (list of key mappings) instead of "key".
+# Optional "signed_by_fingerprints" (list of full fingerprints) restricts accepted signers.
+# Deb822 imports can use "inline_key" (ASCII public key armor) and "inline_fingerprints" (validated fingerprints).

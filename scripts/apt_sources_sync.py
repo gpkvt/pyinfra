@@ -2,6 +2,7 @@
 
 import re
 import os
+import platform
 import subprocess
 import tempfile
 import stat
@@ -13,6 +14,7 @@ from sync_common import contains_secret
 from sync_inventory import assignment, read_command
 
 KEYRING = re.compile(r"/(?:etc/apt/keyrings|usr/share/keyrings)/[A-Za-z0-9_.-]+\.(?:gpg|asc|key)")
+FINGERPRINT = re.compile(r"[A-Fa-f0-9]{40}!?")
 TOKEN = re.compile(r"[A-Za-z0-9_.+/-]+")
 DISTRO_ORIGINS = {
     "debian": {"Debian", "Debian-Security"},
@@ -30,6 +32,28 @@ def public_url(value, *, https_only=False):
     return (not https_only or parsed.scheme == "https") and not contains_secret(value)
 
 
+def signing_definition(value):
+    """Preserve every keyring and explicit fingerprint restriction."""
+    if value.startswith("-----BEGIN PGP PUBLIC KEY BLOCK-----"):
+        if not value.rstrip().endswith("-----END PGP PUBLIC KEY BLOCK-----"):
+            return None
+        return {"inline_key": value.rstrip() + "\n"}
+    tokens = re.split(r"[\s,]+", value.strip())
+    paths = sorted({item for item in tokens if KEYRING.fullmatch(item)})
+    selectors = sorted({item.upper() for item in tokens if FINGERPRINT.fullmatch(item)})
+    if not paths or any(not (KEYRING.fullmatch(item) or FINGERPRINT.fullmatch(item))
+                        for item in tokens):
+        return None
+    if len(paths) == 1 and not selectors:
+        return {"key": {"path": paths[0]}}
+    return {"keys": [{"path": path} for path in paths], "signed_by_fingerprints": selectors}
+
+
+def signing_keys(definition):
+    """Return all key mappings without weakening legacy single-key configuration."""
+    return definition.get("keys", [definition["key"]] if "key" in definition else [])
+
+
 def source_definition(url, suite, components, architectures, types, key):
     """Represent only options supported without weakening APT verification."""
     if not public_url(url) or not TOKEN.fullmatch(suite):
@@ -38,10 +62,11 @@ def source_definition(url, suite, components, architectures, types, key):
         return None
     if not types or not set(types) <= {"deb", "deb-src"}:
         return None
-    if not KEYRING.fullmatch(key):
+    signing = signing_definition(key)
+    if signing is None:
         return None
     return {
-        "key": {"path": key},
+        **signing,
         "repository": {
             "url": url.rstrip("/"), "distribution": suite,
             "components": components, "architectures": architectures, "types": types,
@@ -78,12 +103,19 @@ def deb822_sources(text):
     allowed = {"types", "uris", "suites", "components", "architectures", "signed-by", "enabled"}
     for paragraph in re.split(r"\n\s*\n", text):
         fields = {}
+        key = None
         for line in paragraph.splitlines():
             if not line.strip() or line.lstrip().startswith("#"):
                 continue
+            if line[0].isspace():
+                if key != "signed-by":
+                    break
+                continuation = line.strip()
+                fields[key] += "\n" + ("" if continuation == "." else continuation)
+                continue
             key, separator, value = line.partition(":")
             key = key.lower()
-            if line[0].isspace() or not separator or key not in allowed or key in fields:
+            if not separator or key not in allowed or key in fields:
                 break
             fields[key] = value.strip()
         else:
@@ -96,7 +128,7 @@ def deb822_sources(text):
                     definition = source_definition(
                         url, suite, fields.get("components", "").split(),
                         fields.get("architectures", "").split(),
-                        fields.get("types", "").split(), fields.get("signed-by", ""),
+                        fields.get("types", "").split(), fields.get("signed-by", "").strip(),
                     )
                     if definition:
                         yield definition
@@ -140,7 +172,7 @@ def local_distribution_indexes():
     """Use the host's OS identity and release codename without executing shell files."""
     policy = read_command("env", "LC_ALL=C", "apt-cache", "-o", "Dir::Cache::pkgcache=",
                           "-o", "Dir::Cache::srcpkgcache=", "policy")
-    release = os.freedesktop_os_release()
+    release = platform.freedesktop_os_release()
     return distribution_indexes(policy, release.get("ID", ""),
                                 release.get("VERSION_CODENAME", release.get("UBUNTU_CODENAME", "")))
 
@@ -148,10 +180,18 @@ def local_distribution_indexes():
 def public_key_material(path):
     """Read a bounded keyring and validate public OpenPGP packets using isolated GnuPG."""
     try:
-        with Path(path).open("rb") as stream:
+        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NONBLOCK), "rb") as stream:
             if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
                 return None
             data = stream.read(1024 * 1024 + 1)
+        return validate_public_key(data, Path(path).suffix)
+    except OSError:
+        return None
+
+
+def validate_public_key(data, suffix):
+    """Validate public packets without importing into the user keyring."""
+    try:
         if not data or len(data) > 1024 * 1024:
             return None
         # Reject keybox files, secret packets and non-public packet types. GPG
@@ -180,7 +220,7 @@ def public_key_material(path):
         # ASCII armor is stored directly; binary keys are represented by hex
         # so the existing literal inventory writer can commit both atomically.
         armored = data.startswith(b"-----BEGIN PGP PUBLIC KEY BLOCK-----")
-        if (path.endswith(".asc") and not armored) or (path.endswith(".gpg") and armored):
+        if (suffix == ".asc" and not armored) or (suffix == ".gpg" and armored):
             return None
         return {"public_data": data.hex(), "fingerprints": fingerprints}
     except (OSError, ValueError, UnicodeError, subprocess.SubprocessError):
@@ -193,7 +233,9 @@ def source_id(definition):
     return (repo["url"].rstrip("/"), repo["distribution"],
             tuple(sorted(repo.get("components", []))),
             tuple(sorted(repo.get("architectures", []))),
-            definition["key"]["path"])
+            tuple(sorted(key["path"] for key in signing_keys(definition))),
+            tuple(sorted(definition.get("signed_by_fingerprints", []))),
+            sha256(definition["inline_key"].encode()).hexdigest() if "inline_key" in definition else None)
 
 
 def repository_indexes(definition):
@@ -219,6 +261,38 @@ def key_urls(values):
     return urls
 
 
+def configured_signing(definition):
+    """Check that every referenced key has a deployment source."""
+    if "inline_key" in definition:
+        return bool(definition.get("inline_fingerprints"))
+    keys = signing_keys(definition)
+    return bool(keys) and all(key.get("url") or key.get("public_data") for key in keys)
+
+
+def import_signing(definition, urls, cached_keys):
+    """Import all keyrings atomically; never omit one of the signing restrictions."""
+    if "inline_key" in definition:
+        try:
+            data = definition["inline_key"].encode("ascii")
+        except UnicodeError:
+            return None
+        material = validate_public_key(data, ".asc")
+        if not material:
+            return None
+        return {"inline_fingerprints": material["fingerprints"]}
+    keys = []
+    for key in signing_keys(definition):
+        path = key["path"]
+        if path not in cached_keys:
+            cached_keys[path] = {"url": urls[path]} if path in urls else public_key_material(path)
+        if not cached_keys[path]:
+            return None
+        keys.append({**key, **cached_keys[path]})
+    if not keys:
+        return None
+    return {"key": keys[0]} if "key" in definition else {"keys": keys}
+
+
 def source_plan(source, definitions, *, sync=False, urls=None, distro_indexes=()):
     """Preserve existing entries and return additions and reproducible index pairs."""
     existing, _ = assignment(source, "apt_sources")
@@ -240,26 +314,19 @@ def source_plan(source, definitions, *, sync=False, urls=None, distro_indexes=()
         identity = source_id(definition)
         if identity in known:
             for _, current in known[identity]:
-                if current.get("enabled", True) and (current["key"].get("url") or current["key"].get("public_data")):
+                if current.get("enabled", True) and configured_signing(current):
                     usable.update(repository_indexes(current))
             continue
         missing += 1
-        url = (urls or {}).get(definition["key"]["path"])
         if not sync:
-            continue
-        path = definition["key"]["path"]
-        if url:
-            material = {"url": url}
-        else:
-            if path not in cached_keys:
-                cached_keys[path] = public_key_material(path)
-            material = cached_keys[path]
-        if not material:
             continue
         name = "imported-" + sha256(repr(identity).encode()).hexdigest()[:16]
         if name in existing or name in additions:
             continue
-        definition = {**definition, "key": {**definition["key"], **material}, "enabled": True}
+        signing = import_signing(definition, urls or {}, cached_keys)
+        if signing is None:
+            continue
+        definition = {**definition, **signing, "enabled": True}
         additions[name] = definition
         known[identity] = [(name, definition)]
         usable.update(repository_indexes(definition))
