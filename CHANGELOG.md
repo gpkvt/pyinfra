@@ -24,6 +24,8 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ### Changed
 
+- Exercise real pyinfra dry runs, first deployment, convergence and drift repair against an isolated COSMIC configuration fixture.
+
 - Make regression assertions focus on batched extension checks, package compatibility ranges, actual APT imports and unique synthetic credential values rather than incidental counts or wording.
 
 - Unify local and CI checks through Makefile targets, pin development tools, cache dependencies, report sanitized pytest failure summaries, and separate advisory complexity findings from required lint checks.

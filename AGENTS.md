@@ -71,7 +71,7 @@ These requirements apply throughout the repository. This project uses Python 3.1
 - Test fixtures must be deterministic and explicitly represent relevant external state; distinguish unexpected fact requests from intentionally empty results.
 - CI summaries and artifacts must exclude secret values, raw captured test output and sensitive parameter IDs. Report the failing test or rule and a reproduction command. Distinguish application bugs, test defects, tooling failures and advisory findings.
 - Never weaken, skip or remove tests merely to make CI pass. Report checks that could not be run or verified.
-- Do not run real deployments against production or personal systems merely to test a change.
+- Do not run real deployments against production or personal systems merely to test a change. Integration tests must use an explicitly isolated temporary target or disposable container, without personal inventory, secrets or unnecessary privileges.
 
 ## Documentation
 
