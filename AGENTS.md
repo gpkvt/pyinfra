@@ -1,0 +1,78 @@
+# Repository instructions
+
+These requirements apply throughout the repository. This project uses Python 3.12+ and pyinfra to manage Debian and Ubuntu systems. Prioritize reliability, security, idempotency, maintainability and deployment performance.
+
+## Repository workflow
+
+- Inspect the current default branch, relevant implementation, existing helpers, tests and open pull requests before making changes.
+- Make focused changes through pull requests; never commit directly to the default branch. Avoid duplicate PRs and unrelated changes.
+- Verify required checks before merging. Fix failures rather than bypassing checks or weakening branch protection.
+- Distinguish proposed, committed, tested and merged changes; report only verified results.
+
+## Idempotency and dry runs
+
+- Every deployment task must be idempotent. Repeated deployments with unchanged configuration and external state must report zero changes.
+- Compare actual and desired state before scheduling or executing mutations. Prefer native idempotent pyinfra operations and use `_if` where appropriate.
+- Avoid unconditional `server.shell` operations. Custom commands must determine whether a mutation is needed and report actual changes accurately.
+- Account for stale facts and state changes caused by earlier operations in the same deployment.
+- Dry runs must not mutate the target, including during fact gathering or operation preparation. Do not pull images, write files, restart services or alter configuration during a dry run.
+- Avoid unnecessary file rewrites, service reloads and restarts, package operations and container recreation.
+
+## Performance
+
+- Minimize redundant facts, subprocesses, SSH calls and network requests. Batch related read-only checks and reuse facts when safe.
+- Prefer inexpensive reliable checks, native pyinfra operations and existing repository helpers.
+- Never sacrifice correctness, security or idempotency for speed.
+
+## Docker and Sablier
+
+- Store persistent application data in host-directory bind mounts under `{{ homedir }}/.docker/<service>/`. Never use Docker-managed named or anonymous volumes for persistent data.
+- Never automatically delete persistent application data, including existing legacy volumes. Do not use volume-removal or pruning commands as part of service cleanup.
+- When a service is removed from configuration, stop and remove only its obsolete pyinfra-managed containers. Establish ownership reliably; never remove unrelated or manually managed containers. Report the names of containers actually removed.
+- Respect Sablier-managed lifecycle states, including paused and intentionally stopped containers. Do not treat these states as deployment failures or wake containers unnecessarily. Preserve the intended lifecycle during updates.
+- Prefer official upstream images and the latest stable versions wherever practical. Allow version overrides for compatibility and reproducibility.
+- Prefer upstream images and maintainable runtime configuration over custom images.
+- Recreate or restart containers only when necessary.
+
+## Configuration and synchronization
+
+- Follow existing configuration structures, naming conventions and helpers. Use host data and encrypted secrets rather than hardcoded usernames, home directories, hostnames, credentials or machine-specific values.
+- Provide sensible defaults and preserve backward compatibility where practical. Document breaking changes and migrations explicitly.
+- Every configuration option in example `group_data` files must have an inline explanatory comment.
+- Synchronization scripts must preserve unrelated configuration, exclude volatile, transient and machine-generated values that do not represent meaningful user configuration, and avoid unnecessary rewrites.
+- Use authoritative supported interfaces when practical to read current settings; warn when live application state makes synchronization unreliable.
+
+## Security and data protection
+
+- Never expose decrypted secrets in logs, diffs, documentation, tests or commits.
+- Preserve appropriate permissions, ownership, existing user data and unrelated configuration.
+- Use least privilege. Never disable security mechanisms merely to work around an implementation problem.
+- Do not perform destructive actions beyond explicitly authorized scope. Report security implications and unavoidable risks.
+
+## Error handling and reporting
+
+- Distinguish recoverable errors from critical failures. Continue after recoverable failures only when safe.
+- Report warnings and failures clearly; never silently suppress unexpected errors or report misleading success.
+- Fail explicitly when continuing could corrupt data, compromise security or leave the system inconsistent.
+
+## Testing and quality assurance
+
+- Add or update tests for implementation changes where applicable, including regression tests for fixed bugs.
+- Test both changed and unchanged states; verify no-op behavior explicitly. Cover relevant edge cases, optional configuration and failure conditions.
+- For Docker lifecycle changes, cover paused, stopped, running and absent containers as relevant, and verify persistent data is preserved.
+- Keep tests isolated from execution order, real credentials and machine-specific state.
+- Run the existing checks, especially pytest and pre-commit. Follow repository formatting, linting and coding conventions.
+- Never weaken, skip or remove tests merely to make CI pass. Report checks that could not be run or verified.
+- Do not run real deployments against production or personal systems merely to test a change.
+
+## Documentation
+
+- Keep README.md, relevant files under docs/, configuration examples, task/function docstrings, changelog and GitHub Pages sources synchronized with implementation changes where applicable.
+- Document supported options, defaults, prerequisites, limitations and migrations.
+- Verify examples, commands and internal links against the actual implementation.
+- Keep documentation concise, technically accurate and free of marketing language.
+- Documentation-only changes do not require artificial implementation or test changes.
+
+## Change summaries
+
+Explain the cause of the issue, what changed, how idempotency and data protection are ensured, which tests were updated, which checks passed, and any unresolved blockers. Include links to relevant PRs, commits and CI results when available.
