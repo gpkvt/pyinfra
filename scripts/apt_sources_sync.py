@@ -41,11 +41,13 @@ def signing_definition(value):
     tokens = re.split(r"[\s,]+", value.strip())
     paths = sorted({item for item in tokens if KEYRING.fullmatch(item)})
     selectors = sorted({item.upper() for item in tokens if FINGERPRINT.fullmatch(item)})
-    if not paths or any(not (KEYRING.fullmatch(item) or FINGERPRINT.fullmatch(item))
+    if not (paths or selectors) or any(not (KEYRING.fullmatch(item) or FINGERPRINT.fullmatch(item))
                         for item in tokens):
         return None
     if len(paths) == 1 and not selectors:
         return {"key": {"path": paths[0]}}
+    if not paths:
+        return {"keys": [], "signed_by_fingerprints": selectors, "global_fingerprint_source": True}
     return {"keys": [{"path": path} for path in paths], "signed_by_fingerprints": selectors}
 
 
@@ -74,6 +76,50 @@ def source_definition(url, suite, components, architectures, types, key):
     }
 
 
+# Map traditional one-line names to their equivalent Deb822 fields.
+OPTION_NAMES = {
+    "arch+": "Architectures-Add", "arch-": "Architectures-Remove",
+    "lang": "Languages", "lang+": "Languages-Add", "lang-": "Languages-Remove",
+    "target": "Targets", "target+": "Targets-Add", "target-": "Targets-Remove",
+}
+CORE_FIELDS = {"types", "uris", "suites", "components", "architectures", "signed-by", "enabled"}
+SAFE_FALSE = {"trusted", "allow-insecure", "allow-weak", "allow-downgrade-to-insecure"}
+SAFE_TRUE = {"check-valid-until", "check-date"}
+
+
+def repository_options(fields):
+    """Preserve syntactically valid fields but reject unsafe authentication overrides."""
+    options = {}
+    for name, value in fields.items():
+        name = OPTION_NAMES.get(name.lower(), name.title())
+        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9-]*", name):
+            print("Warning: skipped APT source with invalid option name.")
+            return None
+        value = " ".join(value.split())
+        lower = name.lower()
+        if (not value or contains_secret(value)
+                or not re.fullmatch(r"[A-Za-z0-9_.,:/+@!% =~-]+", value)
+                or (lower in SAFE_FALSE and value.lower() != "no")
+                or (lower in SAFE_TRUE and value.lower() != "yes")
+                or lower in CORE_FIELDS):
+            print(f"Warning: skipped APT source with unsafe or unsupported option {name}.")
+            return None
+        if lower in {"valid-until-min", "valid-until-max", "date-max-future"} and not value.isdecimal():
+            print(f"Warning: skipped APT source with invalid numeric option {name}.")
+            return None
+        options[name] = value
+    return options
+
+
+def add_source_options(definition, options, enabled=True):
+    """Attach canonical source options without changing the legacy schema."""
+    if options:
+        definition["repository"]["options"] = options
+    if not enabled:
+        definition["enabled"] = False
+    return definition
+
+
 def list_sources(text):
     """Yield supported traditional definitions; do not broaden unknown options."""
     for line in text.splitlines():
@@ -85,7 +131,7 @@ def list_sources(text):
         options = {}
         for item in raw_options.split():
             key, separator, value = item.partition("=")
-            if not separator or key in options or key not in {"signed-by", "arch"}:
+            if not separator or key in options:
                 break
             options[key] = value
         else:
@@ -94,13 +140,14 @@ def list_sources(text):
                 options["arch"].split(",") if options.get("arch") else [],
                 [kind], options.get("signed-by", ""),
             )
-            if definition:
-                yield definition
+            extra = repository_options({key: value.replace(",", " ") if key in OPTION_NAMES else value
+                                        for key, value in options.items() if key not in {"arch", "signed-by"}})
+            if definition and extra is not None:
+                yield add_source_options(definition, extra)
 
 
 def deb822_sources(text):
     """Read simple enabled Deb822 stanzas, refusing unrepresentable fields."""
-    allowed = {"types", "uris", "suites", "components", "architectures", "signed-by", "enabled"}
     for paragraph in re.split(r"\n\s*\n", text):
         fields = {}
         key = None
@@ -108,18 +155,22 @@ def deb822_sources(text):
             if not line.strip() or line.lstrip().startswith("#"):
                 continue
             if line[0].isspace():
-                if key != "signed-by":
+                if key is None:
                     break
                 continuation = line.strip()
                 fields[key] += "\n" + ("" if continuation == "." else continuation)
                 continue
             key, separator, value = line.partition(":")
             key = key.lower()
-            if not separator or key not in allowed or key in fields:
+            if not separator or not re.fullmatch(r"[a-z][a-z0-9-]*", key) or key in fields:
                 break
             fields[key] = value.strip()
         else:
-            if fields.get("enabled", "yes").lower() != "yes":
+            enabled = fields.get("enabled", "yes").lower()
+            if enabled not in {"yes", "no"}:
+                continue
+            extra = repository_options({key: value for key, value in fields.items() if key not in CORE_FIELDS})
+            if extra is None:
                 continue
             urls = fields.get("uris", "").split()
             suites = fields.get("suites", "").split()
@@ -131,7 +182,7 @@ def deb822_sources(text):
                         fields.get("types", "").split(), fields.get("signed-by", "").strip(),
                     )
                     if definition:
-                        yield definition
+                        yield add_source_options(definition, extra, enabled == "yes")
 
 
 def discover_sources(apt_dir=Path("/etc/apt")):
@@ -233,7 +284,9 @@ def source_id(definition):
     return (repo["url"].rstrip("/"), repo["distribution"],
             tuple(sorted(repo.get("components", []))),
             tuple(sorted(repo.get("architectures", []))),
-            tuple(sorted(key["path"] for key in signing_keys(definition))),
+            tuple(sorted(repo.get("options", {}).items())),
+            tuple(sorted(repo.get("types", ["deb"]))),
+            tuple(sorted(key["path"] for key in signing_keys(definition))) if not definition.get("global_fingerprint_source") else (),
             tuple(sorted(definition.get("signed_by_fingerprints", []))),
             sha256(definition["inline_key"].encode()).hexdigest() if "inline_key" in definition else None)
 
@@ -269,6 +322,38 @@ def configured_signing(definition):
     return bool(keys) and all(key.get("url") or key.get("public_data") for key in keys)
 
 
+def export_selected_keys(selectors):
+    """Export only specified public keys from the conventional global APT trust files."""
+    try:
+        paths = [Path("/etc/apt/trusted.gpg"), *sorted(Path("/etc/apt/trusted.gpg.d").glob("*.gpg")),
+                 *sorted(Path("/etc/apt/trusted.gpg.d").glob("*.asc"))]
+        with tempfile.TemporaryDirectory(prefix="pyinfra-apt-trust-") as home:
+            command = ["gpg", "--no-options", "--homedir", home, "--batch", "--no-tty"]
+            for path in paths:
+                if not path.is_file():
+                    continue
+                material = public_key_material(str(path))
+                if material:
+                    subprocess.run([*command, "--import"], input=bytes.fromhex(material["public_data"]),
+                                   capture_output=True, check=True, timeout=15)
+            exported = []
+            for selector in selectors:
+                fingerprint = selector.rstrip("!")
+                data = subprocess.run([*command, "--export", fingerprint], capture_output=True,
+                                      check=True, timeout=15).stdout
+                material = validate_public_key(data, ".gpg")
+                if not material or fingerprint not in material["fingerprints"]:
+                    return None
+                exported.append(data)
+        material = validate_public_key(b"".join(exported), ".gpg")
+        if material:
+            path = "/etc/apt/keyrings/pyinfra-selected-" + sha256(repr(selectors).encode()).hexdigest()[:20] + ".gpg"
+            return {"keys": [{"path": path, **material}]}
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    return None
+
+
 def import_signing(definition, urls, cached_keys):
     """Import all keyrings atomically; never omit one of the signing restrictions."""
     if "inline_key" in definition:
@@ -280,6 +365,8 @@ def import_signing(definition, urls, cached_keys):
         if not material:
             return None
         return {"inline_fingerprints": material["fingerprints"]}
+    if definition.get("global_fingerprint_source"):
+        return export_selected_keys(definition["signed_by_fingerprints"])
     keys = []
     for key in signing_keys(definition):
         path = key["path"]
@@ -309,7 +396,7 @@ def source_plan(source, definitions, *, sync=False, urls=None, distro_indexes=()
     cached_keys = {}
     for definition in definitions:
         indexes = repository_indexes(definition)
-        if indexes and indexes <= set(distro_indexes):
+        if definition.get("enabled", True) and indexes and indexes <= set(distro_indexes):
             continue
         identity = source_id(definition)
         if identity in known:
@@ -326,10 +413,11 @@ def source_plan(source, definitions, *, sync=False, urls=None, distro_indexes=()
         signing = import_signing(definition, urls or {}, cached_keys)
         if signing is None:
             continue
-        definition = {**definition, **signing, "enabled": True}
+        definition = {**definition, **signing, "enabled": definition.get("enabled", True)}
         additions[name] = definition
         known[identity] = [(name, definition)]
-        usable.update(repository_indexes(definition))
+        if definition["enabled"]:
+            usable.update(repository_indexes(definition))
     print(f"APT sources: {missing} missing, {len(additions)} proposed.")
     if missing > len(additions):
         print("Warning: some sources were not imported; use --sync-sources, or review unsupported or unreadable public keys.")

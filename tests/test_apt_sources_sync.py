@@ -28,7 +28,7 @@ def test_discovery_and_explicit_key_mapping(tmp_path, monkeypatch):
         "Signed-By: /etc/apt/keyrings/disabled.gpg\nEnabled: no\n"
     )
     definitions = list(discover_sources(tmp_path))
-    assert len(definitions) == 2
+    assert len(definitions) == 3
     assert not source_plan("", definitions)[0]
     urls = key_urls(["/etc/apt/keyrings/vendor.asc=https://vendor.example/key.asc"])
     added, usable = source_plan("", definitions, sync=True, urls=urls)
@@ -175,4 +175,38 @@ def test_inline_deb822_key_preserves_armor(monkeypatch):
                         if data == armor.encode() and suffix == ".asc" else None)
     added, usable = source_plan("", definitions, sync=True)
     assert next(iter(added.values()))["inline_key"] == armor
+    assert source_plan(merge_additions("", "apt_sources", added), definitions, sync=True) == ({}, usable)
+
+
+def test_repository_options_and_disabled_sources(monkeypatch, capsys):
+    """Retain ordinary fields, including multiline options, without weakening checks."""
+    text = ("Types: deb\nURIs: https://vendor.example/deb\nSuites: stable\nComponents: main\n"
+            "Signed-By: /etc/apt/keyrings/vendor.gpg\nArchitectures-Remove: i386\n"
+            "Languages: en\n de\nBy-Hash: yes\nPDiffs: no\nEnabled: no\n")
+    definitions = list(apt_sources_sync.deb822_sources(text))
+    assert definitions[0]["enabled"] is False
+    assert definitions[0]["repository"]["options"] == {
+        "Architectures-Remove": "i386", "Languages": "en de", "By-Hash": "yes", "Pdiffs": "no",
+    }
+    monkeypatch.setattr(apt_sources_sync, "public_key_material", lambda _path: {"public_data": "abcdef"})
+    additions, usable = source_plan("", definitions, sync=True)
+    assert not usable
+    assert next(iter(additions.values()))["enabled"] is False
+    assert not list(apt_sources_sync.deb822_sources(text + "Trusted: yes\n"))
+    assert "Trusted" in capsys.readouterr().out
+    assert not list(apt_sources_sync.deb822_sources(text + "Check-Date: no\n"))
+
+
+def test_fingerprint_only_source_import(monkeypatch):
+    """Require a scoped export rather than copying all global APT trust."""
+    selector = "A" * 40 + "!"
+    definitions = list(apt_sources_sync.list_sources(
+        "deb [signed-by=" + selector + "] https://vendor.example/deb stable main\n"
+    ))
+    monkeypatch.setattr(apt_sources_sync, "export_selected_keys",
+                        lambda selectors: {"keys": [{"path": "/etc/apt/keyrings/selected.gpg",
+                                                     "public_data": "abcd"}]}
+                        if selectors == [selector] else None)
+    added, usable = source_plan("", definitions, sync=True)
+    assert next(iter(added.values()))["signed_by_fingerprints"] == [selector]
     assert source_plan(merge_additions("", "apt_sources", added), definitions, sync=True) == ({}, usable)

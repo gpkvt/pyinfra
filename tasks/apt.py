@@ -105,7 +105,7 @@ def signing_options(name, repo, operations, installed_keys):
         if not isinstance(path, str) or not re.fullmatch(
             r"/(?:etc/apt/keyrings|usr/share/keyrings)/[A-Za-z0-9_.-]+\.(?:gpg|asc|key)", path
         ):
-            raise ValueError("Invalid APT signing keyring path")
+            raise ValueError("APT signing keyring path must end in .gpg, .asc, or .key and use an allowed directory")
         if path in installed_keys:
             if installed_keys[path] != key:
                 raise ValueError("Conflicting APT signing key definitions")
@@ -116,11 +116,11 @@ def signing_options(name, repo, operations, installed_keys):
     return [f"signed-by={','.join(paths + selectors)}"]
 
 
-def inline_repository(name, repo):
+def deb822_repository(name, repo, signed_by=None):
     """Render a Deb822 source retaining its inline public key."""
     repository = repo["repository"]
-    armor = repo["inline_key"]
-    if not isinstance(armor, str) or not armor.startswith("-----BEGIN PGP PUBLIC KEY BLOCK-----\n") or not armor.rstrip().endswith("-----END PGP PUBLIC KEY BLOCK-----"):
+    armor = repo.get("inline_key")
+    if armor is not None and (not isinstance(armor, str) or not armor.startswith("-----BEGIN PGP PUBLIC KEY BLOCK-----\n") or not armor.rstrip().endswith("-----END PGP PUBLIC KEY BLOCK-----")):
         raise ValueError("Invalid inline APT signing key")
     fields = [
         "Types: " + " ".join(repository.get("types", ["deb"])),
@@ -130,8 +130,24 @@ def inline_repository(name, repo):
     ]
     if repository.get("architectures"):
         fields.append("Architectures: " + " ".join(repository["architectures"]))
-    fields.append("Signed-By:")
-    fields.extend(" " + (line or ".") for line in armor.rstrip().splitlines())
+    extra = repository.get("options", {})
+    if not isinstance(extra, dict):
+        raise ValueError("APT repository options must be a mapping")
+    for field, value in extra.items():
+        if isinstance(value, list):
+            value = " ".join(value)
+        if (not re.fullmatch(r"[A-Za-z][A-Za-z0-9-]*", field) or not isinstance(value, str)
+                or not re.fullmatch(r"[A-Za-z0-9_.,:/+@!% =~-]+", value)
+                or field.lower() in {"types", "uris", "suites", "components", "architectures", "signed-by", "enabled"}
+                or (field.lower() in {"trusted", "allow-insecure", "allow-weak", "allow-downgrade-to-insecure"} and value.lower() != "no")
+                or (field.lower() in {"check-date", "check-valid-until"} and value.lower() != "yes")):
+            raise ValueError("Unsafe or invalid APT repository option")
+        fields.append(f"{field}: {value}")
+    if armor is not None:
+        fields.append("Signed-By:")
+        fields.extend(" " + (line or ".") for line in armor.rstrip().splitlines())
+    else:
+        fields.append("Signed-By: " + signed_by.replace(",", " "))
     return files.put(
         name=f"Configure {name} inline APT repository",
         src=StringIO("\n".join(fields) + "\n"),
@@ -140,77 +156,85 @@ def inline_repository(name, repo):
     )
 
 
-apt_sources = host.data.get("apt_sources", {})
-if not isinstance(apt_sources, dict):
-    raise ValueError("apt_sources must be a mapping")
+def deploy_apt():
+    """Schedule repository, key and package operations in dependency order."""
+    apt_sources = host.data.get("apt_sources", {})
+    if not isinstance(apt_sources, dict):
+        raise ValueError("apt_sources must be a mapping")
 
-# Repository names become filenames under /etc/apt/sources.list.d. Reject
-# path separators and traversal components before scheduling any operations.
-for name, repo in apt_sources.items():
-    if (
-        not isinstance(name, str)
-        or not re.fullmatch(r"[A-Za-z0-9_.-]+", name)
-        or name in {".", ".."}
-    ):
-        raise ValueError(f"Invalid APT repository name: {name!r}")
-    if not isinstance(repo, dict):
-        raise ValueError(f"APT repository {name!r} configuration must be a mapping")
+    # Repository names become filenames under /etc/apt/sources.list.d. Reject
+    # path separators and traversal components before scheduling any operations.
+    for name, repo in apt_sources.items():
+        if (
+            not isinstance(name, str)
+            or not re.fullmatch(r"[A-Za-z0-9_.-]+", name)
+            or name in {".", ".."}
+        ):
+            raise ValueError(f"Invalid APT repository name: {name!r}")
+        if not isinstance(repo, dict):
+            raise ValueError(f"APT repository {name!r} configuration must be a mapping")
 
-files.directory(
-    name="Ensure APT keyrings directory exists",
-    path="/etc/apt/keyrings",
-    mode="0755",
-)
+    files.directory(
+        name="Ensure APT keyrings directory exists",
+        path="/etc/apt/keyrings",
+        mode="0755",
+    )
 
-apt_repository_operations = []
-installed_keys = {}
+    apt_repository_operations = []
+    installed_keys = {}
 
-for name, repo in apt_sources.items():
-    if repo.get("enabled", True) is False:
-        continue
+    for name, repo in apt_sources.items():
+        if repo.get("enabled", True) is False:
+            continue
 
-    repository = repo.get("repository")
-    if not isinstance(repository, dict):
-        raise ValueError(f"APT repository {name!r} requires key and repository mappings")
-    if "inline_key" in repo:
-        if "key" in repo or "keys" in repo or repo.get("signed_by_fingerprints"):
-            raise ValueError("Inline signing key cannot be combined with external keyrings")
-        apt_repository_operations.append(inline_repository(name, repo))
-        continue
-    options = signing_options(name, repo, apt_repository_operations, installed_keys)
-    architectures = repository.get("architectures", [])
-    components = repository.get("components", [])
+        repository = repo.get("repository")
+        if not isinstance(repository, dict):
+            raise ValueError(f"APT repository {name!r} requires key and repository mappings")
+        if "inline_key" in repo:
+            if "key" in repo or "keys" in repo or repo.get("signed_by_fingerprints"):
+                raise ValueError("Inline signing key cannot be combined with external keyrings")
+            apt_repository_operations.append(deb822_repository(name, repo))
+            continue
+        options = signing_options(name, repo, apt_repository_operations, installed_keys)
+        if repository.get("options"):
+            apt_repository_operations.append(deb822_repository(name, repo, options[0].partition("=")[2]))
+            continue
+        architectures = repository.get("architectures", [])
+        components = repository.get("components", [])
 
-    if architectures:
-        options.append(f"arch={','.join(architectures)}")
+        if architectures:
+            options.append(f"arch={','.join(architectures)}")
 
-    source_lines = []
-    for repo_type in repository.get("types", ["deb"]):
-        source = (
-            f"{repo_type} "
-            f"[{' '.join(options)}] "
-            f"{repository['url']} "
-            f"{repository['distribution']}"
+        source_lines = []
+        for repo_type in repository.get("types", ["deb"]):
+            source = (
+                f"{repo_type} "
+                f"[{' '.join(options)}] "
+                f"{repository['url']} "
+                f"{repository['distribution']}"
+            )
+            if components:
+                source += " " + " ".join(components)
+            source_lines.append(source)
+
+        repository_operation = files.template(
+            name=f"Configure {name} APT repository",
+            src="templates/apt_repository.list.j2",
+            dest=f"/etc/apt/sources.list.d/{name}.list",
+            mode="0644",
+            repo_lines=source_lines,
         )
-        if components:
-            source += " " + " ".join(components)
-        source_lines.append(source)
+        apt_repository_operations.append(repository_operation)
 
-    repository_operation = files.template(
-        name=f"Configure {name} APT repository",
-        src="templates/apt_repository.list.j2",
-        dest=f"/etc/apt/sources.list.d/{name}.list",
-        mode="0644",
-        repo_lines=source_lines,
-    )
-    apt_repository_operations.append(repository_operation)
+    apt_packages = host.data.get("apt_packages", [])
+    apt_update = update_apt_sources(apt_repository_operations)
+    upgrade_apt_packages(apt_update)
 
-apt_packages = host.data.get("apt_packages", [])
-apt_update = update_apt_sources(apt_repository_operations)
-upgrade_apt_packages(apt_update)
+    if apt_packages:
+        apt.packages(
+            name="Install APT packages",
+            packages=apt_packages,
+        )
 
-if apt_packages:
-    apt.packages(
-        name="Install APT packages",
-        packages=apt_packages,
-    )
+
+deploy_apt()

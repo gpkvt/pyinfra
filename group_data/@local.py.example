@@ -414,3 +414,5 @@ ufw = {}  # UFW rules; preview manual rules with scripts/sync-ufw.py; verify SSH
 # Multiple APT signing keys: use "keys" (list of key mappings) instead of "key".
 # Optional "signed_by_fingerprints" (list of full fingerprints) restricts accepted signers.
 # Deb822 imports can use "inline_key" (ASCII public key armor) and "inline_fingerprints" (validated fingerprints).
+
+# Optional repository "options" mapping: additional Deb822 fields, e.g. {"By-Hash": "yes", "Architectures-Remove": ["i386"]}.

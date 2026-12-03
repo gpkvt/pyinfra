@@ -1198,3 +1198,17 @@ def test_apt_inline_signing_key(pyinfra_task_harness):
     assert not update[2]["_if"]()
     repo[3].changed = True
     assert update[2]["_if"]()
+
+
+def test_apt_repository_extended_options(pyinfra_task_harness):
+    """Render extended options as Deb822 while preserving scoped signing keys."""
+    harness = pyinfra_task_harness
+    harness.load("apt.py", {"apt_sources": {"vendor": {
+        "key": {"path": "/etc/apt/keyrings/vendor.gpg", "public_data": "abcd"},
+        "repository": {"url": "https://vendor.example/deb", "distribution": "stable",
+                       "components": ["main"], "options": {"Architectures-Remove": ["i386"], "By-Hash": "yes"}},
+    }}})
+    operation = next(item for item in harness.operation_results
+                     if item[:2] == ("files", "put") and item[2]["dest"].endswith(".sources"))
+    assert "Architectures-Remove: i386\nBy-Hash: yes\n" in operation[2]["src"].getvalue()
+    assert "Signed-By: /etc/apt/keyrings/vendor.gpg\n" in operation[2]["src"].getvalue()
