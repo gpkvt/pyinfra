@@ -60,9 +60,15 @@ def test_sync_package_collectors(tmp_path, monkeypatch):
     tasks.mkdir()
     (tasks / "example.py").write_text("packages = ['managed']\n")
     apt = load("apt")
-    monkeypatch.setitem(apt["collect"].__globals__, "read_command",
-                        lambda *args: "base\tno\timportant\n" if args[0] == "dpkg-query"
-                        else "base managed old extra")
+    def apt_command(*args):
+        if args[0] == "dpkg-query":
+            return "base\tno\timportant\n"
+        if args[0] == "apt-mark":
+            return "base managed old extra"
+        assert args[:3] == ("env", "LC_ALL=C", "apt-cache")
+        return "extra:\n  Candidate: 1.0\nold:\n  Candidate: 1.0\n"
+
+    monkeypatch.setitem(apt["collect"].__globals__, "read_command", apt_command)
     result = apt["collect"](tmp_path, inventory, source, argparse.Namespace(baseline=[]))
     assert assignment(result, "apt_packages")[0] == ["old", "extra"]
     assert "managed" in apt["task_packages"](tmp_path)
@@ -149,3 +155,49 @@ def test_sync_options(name):
     parser = argparse.ArgumentParser()
     load(name)["options"](parser)
     assert parser.parse_args([]) is not None
+
+
+def test_sync_apt_excludes_packages_without_repository_candidates(tmp_path, monkeypatch, capsys):
+    """Installed-only versions, unavailable architectures and negative pins are excluded."""
+    apt = load("apt")
+    group = tmp_path / "group_data"
+    group.mkdir()
+    inventory = group / "@local.py"
+    source = "apt_packages = ['previous-local']\n"
+    inventory.write_text(source)
+    calls = []
+
+    def apt_command(*args):
+        calls.append(args)
+        if args[0] == "dpkg-query":
+            return ""
+        if args[0] == "apt-mark":
+            return "available local-only pinned native:amd64 foreign:i386 wrong:i386 previous-local"
+        if args == ("dpkg", "--print-architecture"):
+            return "amd64\n"
+        assert args[:3] == ("env", "LC_ALL=C", "apt-cache")
+        assert "Dir::State::status=/dev/null" in args
+        assert "Dir::Cache::pkgcache=" in args
+        assert "Dir::Cache::srcpkgcache=" in args
+        return (
+            "available:\n  Installed: (none)\n  Candidate: 1.0\n"
+            "pinned:\n  Installed: (none)\n  Candidate: (none)\n"
+            "native:\n  Installed: (none)\n  Candidate: 2.0\n"
+            "foreign:i386:\n  Installed: (none)\n  Candidate: 3.0\n"
+            "wrong:\n  Installed: (none)\n  Candidate: 4.0\n"
+        )
+
+    monkeypatch.setitem(apt["collect"].__globals__, "read_command", apt_command)
+    result = apt["collect"](tmp_path, inventory, source, argparse.Namespace(baseline=[]))
+    assert assignment(result, "apt_packages")[0] == [
+        "previous-local", "available", "foreign:i386", "native:amd64",
+    ]
+    assert len([call for call in calls if call[0] == "env"]) == 1
+    output = capsys.readouterr().out
+    assert "3 unavailable" in output
+    assert "Skip unavailable: local-only" in output
+    assert "Skip unavailable: pinned" in output
+    assert "Skip unavailable: wrong:i386" in output
+    assert "Already configured, unavailable (preserved): previous-local" in output
+    assert apt["collect"](tmp_path, inventory, result, argparse.Namespace(baseline=[])) == result
+    assert apt["repository_candidates"](set()) == set()

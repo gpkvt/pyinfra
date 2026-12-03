@@ -20,10 +20,18 @@
     "test_changelog_page_is_generated_from_repository_changelog"
   ],
   "scripts/sync-apt.py:collect": [
-    "test_sync_package_collectors"
+    "test_sync_package_collectors",
+    "test_sync_apt_excludes_packages_without_repository_candidates"
+  ],
+  "scripts/sync-apt.py:excluded_packages": [
+    "test_sync_package_collectors",
+    "test_sync_apt_excludes_packages_without_repository_candidates"
   ],
   "scripts/sync-apt.py:options": [
     "test_sync_options"
+  ],
+  "scripts/sync-apt.py:repository_candidates": [
+    "test_sync_apt_excludes_packages_without_repository_candidates"
   ],
   "scripts/sync-apt.py:task_packages": [
     "test_sync_package_collectors"
