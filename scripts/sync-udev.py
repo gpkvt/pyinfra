@@ -46,8 +46,6 @@ Examples:
             continue
         additions[path.name] = content
     print(f"Udev: {len(additions)} selected files to import.")
-    for name in sorted(additions):
-        print(f"  Add: {name}")
     return merge_additions(source, "udev", additions)
 
 
