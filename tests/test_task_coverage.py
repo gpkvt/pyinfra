@@ -32,6 +32,7 @@ def test_every_task_and_utility_has_an_explicit_coverage_entry():
 
     discovered = _discovered_files("tasks", {".py"})
     discovered |= _discovered_files("files/scripts")
+    discovered |= _discovered_files("scripts")
 
     missing = discovered - coverage.keys()
     stale = coverage.keys() - discovered
@@ -70,7 +71,7 @@ def test_coverage_entries_use_supported_execution_kinds():
     assert all(
         kind == "utility"
         for path, kind in coverage.items()
-        if path.startswith("files/scripts/")
+        if path.startswith(("files/scripts/", "scripts/"))
         or path == "tasks/docker/linkwarden_bookmarks.py"
     )
 

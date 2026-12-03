@@ -36,6 +36,9 @@ These requirements apply throughout the repository. This project uses Python 3.1
 
 ## Configuration and synchronization
 
+- Keep repository maintenance and inventory synchronization tools under `scripts/`; reserve `files/scripts/` for deployed system utilities.
+- Sync commands default to read-only preview; require `--write`, support `--dry-run`, `--target` and `--inventory`, and use shared safe inventory helpers.
+
 - Follow existing configuration structures, naming conventions and helpers. Use host data and encrypted secrets rather than hardcoded usernames, home directories, hostnames, credentials or machine-specific values.
 - Provide sensible defaults and preserve backward compatibility where practical. Document breaking changes and migrations explicitly.
 - Every configuration option in example `group_data` files must have an inline explanatory comment.

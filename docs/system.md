@@ -186,8 +186,8 @@ For normal provisioning, use `deploy.py` so shared initialization and task selec
 From the repository, as your normal user:
 
 ```bash
-python3 files/scripts/sync-usbguard.py
-python3 files/scripts/sync-usbguard.py --write
+python3 scripts/sync-usbguard.py
+python3 scripts/sync-usbguard.py --write
 ```
 
-The first command previews the changes. The second updates only `usbguard` in `group_data/@local.py`; after deployment the utility is also available as `sync-usbguard.py`. It reads active rules using `sudo usbguard list-rules`, strips the transient numeric IDs, and retains their order. The daemon must be running; command failures or empty rule lists abort without writing. Review the active policy carefully: runtime-only rules may be made persistent by a subsequent deployment. Temporary device authorizations that are not rules are not imported. The daemon configuration file supplies `ImplicitPolicyTarget` and `PresentDevicePolicy`; the script uses `sudo cat` only if that file is unreadable. It never starts/restarts USBGuard and retains the inventory's existing `enabled` flag (defaults to false if missing). Use `--inventory` or `--daemon-config` to override paths. Review the diff before deployment, especially rules for input devices. Unchanged inventory is not rewritten.
+The first command previews the changes. The second updates only `usbguard` in `group_data/@local.py`; run the utility from the repository checkout. It reads active rules using `sudo usbguard list-rules`, strips the transient numeric IDs, and retains their order. The daemon must be running; command failures or empty rule lists abort without writing. Review the active policy carefully: runtime-only rules may be made persistent by a subsequent deployment. Temporary device authorizations that are not rules are not imported. The daemon configuration file supplies `ImplicitPolicyTarget` and `PresentDevicePolicy`; the script uses `sudo cat` only if that file is unreadable. It never starts/restarts USBGuard and retains the inventory's existing `enabled` flag (defaults to false if missing). Use `--inventory` or `--daemon-config` to override paths. Review the inventory before deployment, especially rules for input devices. Unchanged inventory is not rewritten.

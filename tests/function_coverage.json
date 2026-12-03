@@ -1,134 +1,4 @@
 {
-  "files/scripts/export_cosmic_config.py:convert_value": [
-    "test_export_supported_reads_only_managed_keys"
-  ],
-  "files/scripts/export_cosmic_config.py:export_supported": [
-    "test_export_supported_reads_only_managed_keys",
-    "test_export_supported_preserves_raw_ron_and_applet_layout"
-  ],
-  "files/scripts/export_cosmic_config.py:find_cosmic_expression": [
-    "test_update_local_config_preserves_other_sections_and_management_flags",
-    "test_update_local_config_requires_unambiguous_literal_target"
-  ],
-  "files/scripts/export_cosmic_config.py:main": [
-    "test_main_dry_run_does_not_write"
-  ],
-  "files/scripts/export_cosmic_config.py:parse_applets": [
-    "test_export_supported_preserves_raw_ron_and_applet_layout",
-    "test_parse_applets_rejects_other_ron_syntax"
-  ],
-  "files/scripts/export_cosmic_config.py:parse_bool": [
-    "test_export_supported_reads_only_managed_keys"
-  ],
-  "files/scripts/export_cosmic_config.py:parse_center": [
-    "test_export_supported_preserves_raw_ron_and_applet_layout"
-  ],
-  "files/scripts/export_cosmic_config.py:parse_string_list": [
-    "test_parse_applets_accepts_cosmic_ron_trailing_commas"
-  ],
-  "files/scripts/export_cosmic_config.py:read_value": [
-    "test_export_supported_reads_only_managed_keys"
-  ],
-  "files/scripts/export_cosmic_config.py:update_local_config": [
-    "test_update_local_config_preserves_other_sections_and_management_flags",
-    "test_update_local_config_is_idempotent"
-  ],
-  "files/scripts/sync-mullvad-browser.py:addon_sources": [
-    "test_browser_extensions_and_metadata"
-  ],
-  "files/scripts/sync-mullvad-browser.py:browser_extensions": [
-    "test_browser_extensions_and_metadata"
-  ],
-  "files/scripts/sync-mullvad-browser.py:browser_preferences": [
-    "test_browser_preferences_skip_sensitive_and_unknown_values",
-    "test_default_profile_sync_warns_and_exports_about_config"
-  ],
-  "files/scripts/sync-mullvad-browser.py:browser_running": [
-    "test_browser_running_detects_mullvad_not_firefox_or_sync_script"
-  ],
-  "files/scripts/sync-mullvad-browser.py:discover_profile": [
-    "test_discover_profile_respects_defaults_and_refuses_ambiguity"
-  ],
-  "files/scripts/sync-mullvad-browser.py:find_repository_root": [
-    "test_main_is_preview_only_until_write"
-  ],
-  "files/scripts/sync-mullvad-browser.py:literal_assignments": [
-    "test_literal_assignments_do_not_evaluate_python"
-  ],
-  "files/scripts/sync-mullvad-browser.py:main": [
-    "test_main_is_preview_only_until_write",
-    "test_profile_sync_keeps_other_explicit_preferences",
-    "test_default_profile_sync_warns_and_exports_about_config"
-  ],
-  "files/scripts/sync-mullvad-browser.py:replace_assignments": [
-    "test_replace_assignments_preserves_other_top_level_configuration"
-  ],
-  "files/scripts/sync-mullvad-browser.py:synchronize": [
-    "test_synchronize_preserves_known_urls_and_reports_unknown"
-  ],
-  "files/scripts/sync-mullvad-browser.py:valid_url": [
-    "test_valid_url_rejects_http_and_credentials"
-  ],
-  "files/scripts/sync-usbguard.py:find_repository_root": [
-    "test_usbguard_sync_preview_write_and_idempotency"
-  ],
-  "files/scripts/sync-usbguard.py:list_rules": [
-    "test_usbguard_list_rules_uses_read_only_cli"
-  ],
-  "files/scripts/sync-usbguard.py:main": [
-    "test_usbguard_sync_preview_write_and_idempotency"
-  ],
-  "files/scripts/sync-usbguard.py:parse_daemon_config": [
-    "test_usbguard_sync_preview_write_and_idempotency",
-    "test_usbguard_sync_refuses_unsupported_daemon_config"
-  ],
-  "files/scripts/sync-usbguard.py:parse_rules": [
-    "test_usbguard_sync_preview_write_and_idempotency",
-    "test_usbguard_sync_refuses_invalid_or_empty_rules"
-  ],
-  "files/scripts/sync-usbguard.py:read_policy_file": [
-    "test_usbguard_sync_reads_protected_policy_using_sudo_only"
-  ],
-  "files/scripts/sync-usbguard.py:update_inventory": [
-    "test_usbguard_sync_preserves_disabled_and_unrelated_settings"
-  ],
-  "files/scripts/sync-usbguard.py:write_inventory": [
-    "test_usbguard_sync_preview_write_and_idempotency",
-    "test_usbguard_sync_refuses_concurrent_inventory_edit"
-  ],
-  "files/scripts/sync-vscodium.py:atomic_write": [
-    "test_vscodium_inventory_preview_write_and_noop"
-  ],
-  "files/scripts/sync-vscodium.py:editor_running": [
-    "test_vscodium_inventory_preview_write_and_noop"
-  ],
-  "files/scripts/sync-vscodium.py:installed_extensions": [
-    "test_vscodium_inventory_preview_write_and_noop"
-  ],
-  "files/scripts/sync-vscodium.py:main": [
-    "test_vscodium_inventory_preview_write_and_noop"
-  ],
-  "files/scripts/sync-vscodium.py:parse_settings": [
-    "test_vscodium_jsonc_filter_and_reconcile"
-  ],
-  "files/scripts/sync-vscodium.py:portable_settings": [
-    "test_vscodium_jsonc_filter_and_reconcile"
-  ],
-  "files/scripts/sync-vscodium.py:portable_value": [
-    "test_vscodium_jsonc_filter_and_reconcile"
-  ],
-  "files/scripts/sync-vscodium.py:reconcile": [
-    "test_vscodium_jsonc_filter_and_reconcile"
-  ],
-  "files/scripts/sync-vscodium.py:repository_root": [
-    "test_vscodium_inventory_preview_write_and_noop"
-  ],
-  "files/scripts/sync-vscodium.py:unique_object": [
-    "test_vscodium_refuses_invalid_settings"
-  ],
-  "files/scripts/sync-vscodium.py:update_inventory": [
-    "test_vscodium_inventory_preview_write_and_noop"
-  ],
   "files/scripts/translate.py:is_audio_descriptor": [
     "test_is_audio_descriptor_respects_configuration"
   ],
@@ -145,6 +15,142 @@
   "files/scripts/translate.py:wrap_sub_line": [
     "test_wrap_sub_line_handles_empty_short_and_overflow_text",
     "test_wrap_sub_line_never_splits_an_overlong_word"
+  ],
+  "scripts/mkdocs_changelog.py:on_files": [
+    "test_changelog_page_is_generated_from_repository_changelog"
+  ],
+  "scripts/sync-cosmic.py:convert_value": [
+    "test_export_supported_reads_only_managed_keys"
+  ],
+  "scripts/sync-cosmic.py:export_supported": [
+    "test_export_supported_reads_only_managed_keys",
+    "test_export_supported_preserves_raw_ron_and_applet_layout"
+  ],
+  "scripts/sync-cosmic.py:find_cosmic_expression": [
+    "test_update_local_config_preserves_other_sections_and_management_flags",
+    "test_update_local_config_requires_unambiguous_literal_target"
+  ],
+  "scripts/sync-cosmic.py:main": [
+    "test_main_dry_run_does_not_write"
+  ],
+  "scripts/sync-cosmic.py:parse_applets": [
+    "test_export_supported_preserves_raw_ron_and_applet_layout",
+    "test_parse_applets_rejects_other_ron_syntax"
+  ],
+  "scripts/sync-cosmic.py:parse_bool": [
+    "test_export_supported_reads_only_managed_keys"
+  ],
+  "scripts/sync-cosmic.py:parse_center": [
+    "test_export_supported_preserves_raw_ron_and_applet_layout"
+  ],
+  "scripts/sync-cosmic.py:parse_string_list": [
+    "test_parse_applets_accepts_cosmic_ron_trailing_commas"
+  ],
+  "scripts/sync-cosmic.py:read_value": [
+    "test_export_supported_reads_only_managed_keys"
+  ],
+  "scripts/sync-cosmic.py:update_local_config": [
+    "test_update_local_config_preserves_other_sections_and_management_flags",
+    "test_update_local_config_is_idempotent"
+  ],
+  "scripts/sync-mullvad-browser.py:addon_sources": [
+    "test_browser_extensions_and_metadata"
+  ],
+  "scripts/sync-mullvad-browser.py:browser_extensions": [
+    "test_browser_extensions_and_metadata"
+  ],
+  "scripts/sync-mullvad-browser.py:browser_preferences": [
+    "test_browser_preferences_skip_sensitive_and_unknown_values",
+    "test_default_profile_sync_warns_and_exports_about_config"
+  ],
+  "scripts/sync-mullvad-browser.py:browser_running": [
+    "test_browser_running_detects_mullvad_not_firefox_or_sync_script"
+  ],
+  "scripts/sync-mullvad-browser.py:discover_profile": [
+    "test_discover_profile_respects_defaults_and_refuses_ambiguity"
+  ],
+  "scripts/sync-mullvad-browser.py:literal_assignments": [
+    "test_literal_assignments_do_not_evaluate_python"
+  ],
+  "scripts/sync-mullvad-browser.py:main": [
+    "test_main_is_preview_only_until_write",
+    "test_profile_sync_keeps_other_explicit_preferences",
+    "test_default_profile_sync_warns_and_exports_about_config"
+  ],
+  "scripts/sync-mullvad-browser.py:replace_assignments": [
+    "test_replace_assignments_preserves_other_top_level_configuration"
+  ],
+  "scripts/sync-mullvad-browser.py:synchronize": [
+    "test_synchronize_preserves_known_urls_and_reports_unknown"
+  ],
+  "scripts/sync-mullvad-browser.py:valid_url": [
+    "test_valid_url_rejects_http_and_credentials"
+  ],
+  "scripts/sync-usbguard.py:list_rules": [
+    "test_usbguard_list_rules_uses_read_only_cli"
+  ],
+  "scripts/sync-usbguard.py:main": [
+    "test_usbguard_sync_preview_write_and_idempotency"
+  ],
+  "scripts/sync-usbguard.py:parse_daemon_config": [
+    "test_usbguard_sync_preview_write_and_idempotency",
+    "test_usbguard_sync_refuses_unsupported_daemon_config"
+  ],
+  "scripts/sync-usbguard.py:parse_rules": [
+    "test_usbguard_sync_preview_write_and_idempotency",
+    "test_usbguard_sync_refuses_invalid_or_empty_rules"
+  ],
+  "scripts/sync-usbguard.py:read_policy_file": [
+    "test_usbguard_sync_reads_protected_policy_using_sudo_only"
+  ],
+  "scripts/sync-usbguard.py:update_inventory": [
+    "test_usbguard_sync_preserves_disabled_and_unrelated_settings"
+  ],
+  "scripts/sync-usbguard.py:write_inventory": [
+    "test_usbguard_sync_preview_write_and_idempotency",
+    "test_usbguard_sync_refuses_concurrent_inventory_edit"
+  ],
+  "scripts/sync-vscodium.py:editor_running": [
+    "test_vscodium_inventory_preview_write_and_noop"
+  ],
+  "scripts/sync-vscodium.py:installed_extensions": [
+    "test_vscodium_inventory_preview_write_and_noop"
+  ],
+  "scripts/sync-vscodium.py:main": [
+    "test_vscodium_inventory_preview_write_and_noop"
+  ],
+  "scripts/sync-vscodium.py:parse_settings": [
+    "test_vscodium_jsonc_filter_and_reconcile"
+  ],
+  "scripts/sync-vscodium.py:portable_settings": [
+    "test_vscodium_jsonc_filter_and_reconcile"
+  ],
+  "scripts/sync-vscodium.py:portable_value": [
+    "test_vscodium_jsonc_filter_and_reconcile"
+  ],
+  "scripts/sync-vscodium.py:reconcile": [
+    "test_vscodium_jsonc_filter_and_reconcile"
+  ],
+  "scripts/sync-vscodium.py:unique_object": [
+    "test_vscodium_refuses_invalid_settings"
+  ],
+  "scripts/sync-vscodium.py:update_inventory": [
+    "test_vscodium_inventory_preview_write_and_noop"
+  ],
+  "scripts/sync_common.py:add_sync_arguments": [
+    "test_sync_common_cli_and_atomic_write"
+  ],
+  "scripts/sync_common.py:atomic_write": [
+    "test_vscodium_inventory_preview_write_and_noop"
+  ],
+  "scripts/sync_common.py:destination": [
+    "test_sync_common_cli_and_atomic_write"
+  ],
+  "scripts/sync_common.py:finish": [
+    "test_sync_common_cli_and_atomic_write"
+  ],
+  "scripts/sync_common.py:repository_root": [
+    "test_usbguard_sync_preview_write_and_idempotency"
   ],
   "tasks/apparmor.py:AppArmorStatus.process": [
     "test_apparmor_fact_parses_json_profiles"

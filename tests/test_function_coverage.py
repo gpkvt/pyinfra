@@ -31,7 +31,7 @@ def test_every_task_and_python_utility_function_has_behavioral_test_mapping():
     coverage = json.loads(COVERAGE.read_text(encoding="utf-8"))
     discovered = set()
 
-    for directory in ("tasks", "files/scripts"):
+    for directory in ("tasks", "files/scripts", "scripts"):
         for path in (ROOT / directory).rglob("*.py"):
             if "__pycache__" in path.parts:
                 continue

@@ -231,7 +231,7 @@ whose writable layer must be retained.
 | [Releasing](docs/releasing.md) | Version tags and GitHub Releases |
 | [VS Code GPG Vault](vscode/gpg-vault/README.md) | Extension setup and usage |
 
-Use `sync-vscodium.py` to preview importing portable editor settings and installed extensions into local inventory; add `--write` to apply. See [VSCodium reverse sync](docs/configuration.md#vscodium-reverse-sync).
+Use `./scripts/sync-vscodium.py` to preview importing portable editor settings and installed extensions into local inventory; add `--write` to apply. See [VSCodium reverse sync](docs/configuration.md#vscodium-reverse-sync).
 
 ## Development and checks
 

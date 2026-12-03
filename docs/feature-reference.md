@@ -93,7 +93,7 @@ All subfeatures are nested below workstation.cosmic and have their own enabled f
 | workspaces | tasks/workstation/cosmic/workspaces.py | Custom workspace RON configuration. |
 | config_files | tasks/workstation/cosmic/config_files.py | Named directory mappings with repository-relative src and home-relative dest. |
 
-The live COSMIC exporter is files/scripts/export_cosmic_config.py. Use --dry-run to preview supported settings before updating host data. It preserves management flags and unrelated values and leaves unsupported settings unchanged.
+The live COSMIC exporter is scripts/sync-cosmic.py. Use --dry-run to preview supported settings before updating host data. It preserves management flags and unrelated values and leaves unsupported settings unchanged.
 
 ## Docker application catalog
 
