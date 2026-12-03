@@ -176,15 +176,19 @@ def collect(root, inventory, source, args):
     )
     actual = set()
     reproducible = repository_candidates(candidates | configured_names, usable, actual_candidates=actual)
-    additions = sorted(candidates & actual)
+    strict = getattr(args, 'exclude_unverified', False)
+    additions = sorted(candidates & (reproducible if strict else actual))
     unavailable = candidates - actual
     unverified = actual - reproducible
+    skipped_unverified = candidates & unverified if strict else set()
     print(f"APT: {len(additions)} to import, {len(installed) - len(candidates) - len(versioned) - len(custom)} excluded "
           f"(managed/baseline), {len(versioned)} release-specific excluded, "
-          f"{len(custom)} explicitly excluded, {len(unavailable)} unavailable.")
+          f"{len(custom)} explicitly excluded, {len(skipped_unverified)} portability excluded, "
+          f"{len(unavailable)} unavailable.")
     report_selection((
         ("Add", additions), ("Skip release-specific", versioned),
         ("Skip excluded", custom), ("Skip unavailable", unavailable),
+        ("Skip repository portability unverified", skipped_unverified),
         ("Warning: repository portability unverified", set(additions) & unverified),
         ("Already configured, repository portability unverified (preserved)", configured_names & unverified),
         ("Already configured, unavailable (preserved)", configured_names - actual),
@@ -200,6 +204,8 @@ def collect(root, inventory, source, args):
 
 def options(parser):
     """Accept an optional administrator-provided baseline of package names."""
+    parser.add_argument("--exclude-unverified", action="store_true",
+                        help="Exclude new packages whose repository portability cannot be verified")
     parser.add_argument("--sync-sources", action="store_true",
                         help="Import missing supported repository definitions into inventory")
     parser.add_argument("--key-url", action="append", default=[], metavar="KEYRING=HTTPS_URL",

@@ -24,7 +24,7 @@ zplug_plugins (list[str]): Zsh plugins to configure through zplug.
 
 Operations:
 1. Synchronize Zsh dotfiles from `files/dotfiles/zsh/` to `~/.dotfiles/zsh/`.
-2. Install playerctl for Hyfetch's MPRIS-based now-playing information.
+2. Install Zsh and playerctl for Hyfetch's MPRIS-based now-playing information.
 3. Deploy the LiMusic now-playing helper to `~/.local/bin/hyfetch-song`.
 4. Deploy the Hyfetch configuration to `~/.config/neowofetch/config.conf`.
 5. Generate `.zshrc` and the zplug configuration from Jinja2 templates.
@@ -38,7 +38,7 @@ File permissions:
 Notes:
 - File deployment runs without sudo.
 - Existing dotfiles not present in the source directory are preserved.
-- APT manages playerctl idempotently; the helper displays only a playing LiMusic MPRIS session and exits silently otherwise.
+- APT manages Zsh and playerctl idempotently; the helper displays only a playing LiMusic MPRIS session and exits silently otherwise.
 """
 
 from pyinfra import host
@@ -61,8 +61,8 @@ files.sync(
 )
 
 apt.packages(
-    name="Ensure playerctl is installed for Hyfetch music metadata",
-    packages=["playerctl"],
+    name="Install Zsh and playerctl",
+    packages=["zsh", "playerctl"],
 )
 
 files.directory(
