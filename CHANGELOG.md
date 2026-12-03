@@ -24,6 +24,8 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ### Changed
 
+- Make regression assertions focus on batched extension checks, package compatibility ranges, actual APT imports and unique synthetic credential values rather than incidental counts or wording.
+
 - Explain synchronization CLI destinations, source options and preview defaults; include udev usage examples and report selected/skipped rule filenames.
 
 - List proposed IP addresses and hostname aliases in hosts synchronization summaries.

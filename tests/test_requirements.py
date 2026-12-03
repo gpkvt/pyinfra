@@ -2,6 +2,9 @@
 
 from pathlib import Path
 
+from packaging.requirements import Requirement
+from packaging.specifiers import SpecifierSet
+
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -15,7 +18,10 @@ def test_cyclopts_pin_matches_pyinfra_dependency_range():
         if requirement.startswith("cyclopts==")
     )
 
-    assert cyclopts == "cyclopts==4.25.3"
+    requirement = Requirement(cyclopts)
+    pins = list(requirement.specifier)
+    assert len(pins) == 1 and pins[0].operator == "=="
+    assert pins[0].version in SpecifierSet(">=4,<5")
 
 
 def test_python_dateutil_pin_matches_pyinfra_dependency_range():
@@ -27,4 +33,7 @@ def test_python_dateutil_pin_matches_pyinfra_dependency_range():
         if requirement.startswith("python-dateutil==")
     )
 
-    assert dateutil == "python-dateutil==2.9.0.post0"
+    requirement = Requirement(dateutil)
+    pins = list(requirement.specifier)
+    assert len(pins) == 1 and pins[0].operator == "=="
+    assert pins[0].version in SpecifierSet(">2,<3")

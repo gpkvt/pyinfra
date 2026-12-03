@@ -17,7 +17,7 @@ PYINFRA_REQUIREMENTS = {
 
 
 def test_python_dependency_versions_are_consistent_and_pyinfra_compatible():
-    """All pinned versions agree and satisfy pyinfra 3.11.2 requirements."""
+    """All pinned versions agree and satisfy the reviewed pyinfra compatibility ranges."""
     versions_by_manifest = {}
     for filename in MANIFESTS:
         content = (ROOT / filename).read_text(encoding="utf-8")
@@ -32,7 +32,6 @@ def test_python_dependency_versions_are_consistent_and_pyinfra_compatible():
         versions_by_manifest[filename] = pins
 
     reference = versions_by_manifest["pyproject.toml"]
-    assert reference["pyinfra"] == Version("3.11.2")
     for filename, pins in versions_by_manifest.items():
         assert pins == reference, f"{filename}: dependency pins differ"
         for package, supported in PYINFRA_REQUIREMENTS.items():
