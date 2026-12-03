@@ -198,7 +198,7 @@ For detailed validation, file paths and safety considerations, see [System confi
 
 ### Inventory synchronization
 
-Run repository-local tools from the checkout using `./scripts/sync-cosmic.py`, `./scripts/sync-mullvad-browser.py`, `./scripts/sync-usbguard.py`, or `./scripts/sync-vscodium.py`. All report the resolved inventory path and summarize changes without printing configuration values; they default to a read-only preview and accept `--dry-run`, `--write`, `--target local|workstation` and `--inventory PATH`. COSMIC defaults to workstation; other tools default to local. The old `scripts/export_cosmic_config.py` command remains a compatibility wrapper, but now requires `--write` to update inventory. These tools are no longer installed system-wide. Existing deployed copies matching the last shipped content and managed symlink are retired; modified or older copies are preserved for manual review.
+Run repository-local tools from the checkout using `./scripts/sync-cosmic.py`, `./scripts/sync-mullvad-browser.py`, `./scripts/sync-usbguard.py`, `./scripts/sync-ufw.py`, or `./scripts/sync-vscodium.py`. All report the resolved inventory path and summarize changes without printing configuration values; they default to a read-only preview and accept `--dry-run`, `--write`, `--target local|workstation` and `--inventory PATH`. COSMIC defaults to workstation; other tools default to local. The old `scripts/export_cosmic_config.py` command remains a compatibility wrapper, but now requires `--write` to update inventory. These tools are no longer installed system-wide. Existing deployed copies matching the last shipped content and managed symlink are retired; modified or older copies are preserved for manual review.
 
 ### VSCodium reverse sync
 
@@ -402,7 +402,7 @@ The package creates the device identity and initial configuration on first start
 
 ### Firewall
 
-UFW supports the application/service keys `chromecast-dlna`, `kdeconnect`, `localsend` and `ssh` (TCP port 22), with `Allow` or `Deny` string values. It also accepts custom rules as dictionaries containing an `action` and a `rule` argument string. Custom rules are checked against `ufw show added` before they are applied, including normalization of UFW's optional `in` token, so repeated deployments do not add duplicate rules. Unsupported keys and invalid values are ignored.
+UFW supports the application/service keys `chromecast-dlna`, `kdeconnect`, `localsend` and `ssh` (TCP port 22), with `Allow` or `Deny` string values. It also accepts custom rules as dictionaries containing an `action` and a `rule` argument string. Custom rules are checked against `ufw show added` before they are applied, including normalization of UFW's optional `in` token, so repeated deployments do not add duplicate rules. Unsupported keys and invalid values raise an error.
 
 For example:
 
@@ -418,6 +418,10 @@ ufw = {
 ```
 
 The task sets default incoming policy to deny and outgoing policy to allow, applies configured rules, and enables UFW. Review the effective policy and ensure an independent recovery path before applying firewall changes remotely. Set firewall policy deliberately in the ignored local host configuration; the tracked example leaves UFW configuration empty.
+
+### UFW reverse sync
+
+Run `python3 scripts/sync-ufw.py` to preview and add `--write` to import additional manually configured allow/deny rules into the local inventory. The read-only command `sudo ufw show added` works with configured user rules, including when the firewall is inactive. The tool does not change the live firewall or default policies. It excludes matching literal rules from all actual `group_data/*.py` files (not examples), repository-managed UFW application profiles, and configured temporary Samba TCP 445 rules. This conservative scan can exclude a rule configured for another host. Dynamic firewall mappings cannot be safely evaluated and cause an error. Existing rules, comments and configuration are preserved; generated custom rule names are stable. Unsupported commands (including limit, reject and routed rules) are counted and skipped. No rules are removed from inventory. Review imported policy and group-data precedence before deployment: synchronization does not reproduce overall firewall rule priority on another host. Use the existing shared `--target`, `--inventory` and `--dry-run` options.
 
 ## Secrets-dependent configuration
 

@@ -1,0 +1,188 @@
+#!/usr/bin/env python3
+"""Preview or import unmanaged UFW rules into inventory without changing the firewall."""
+
+import argparse
+import ast
+import hashlib
+import ipaddress
+import re
+import shlex
+import subprocess
+from pathlib import Path
+
+from sync_common import add_sync_arguments, destination, finish, repository_root
+
+APPLICATIONS = {"chromecast-dlna": "cast", "kdeconnect": "kdeconnect",
+                "localsend": "localsend", "ssh": "22/tcp"}
+
+
+def read_rules():
+    """Read configured user commands even when UFW is inactive."""
+    return subprocess.run(
+        ["sudo", "--", "env", "LC_ALL=C", "ufw", "show", "added"],
+        check=True, capture_output=True, text=True, timeout=60,
+    ).stdout
+
+
+def rule_identity(action, arguments):
+    """Normalize direction, unrestricted source/destination and simple ports."""
+    tokens = shlex.split(arguments)
+    if "comment" in tokens:
+        tokens = tokens[:tokens.index("comment")]
+    if tokens and tokens[0] == "in":
+        tokens.pop(0)
+    if tokens[:2] == ["from", "any"]:
+        tokens = tokens[2:]
+    if tokens[:3] == ["to", "any", "port"]:
+        tokens = tokens[3:]
+    elif tokens[:3] == ["to", "any", "app"]:
+        tokens = tokens[3:]
+    if len(tokens) == 3 and tokens[1] == "proto" and tokens[2] in ("tcp", "udp"):
+        tokens = [tokens[0] + "/" + tokens[2]]
+    if len(tokens) == 1 and tokens[0].lower() in APPLICATIONS.values():
+        tokens[0] = tokens[0].lower()
+    return action.lower(), tuple(tokens)
+
+
+def literal_config(source, name):
+    """Reject ambiguous or computed managed mappings rather than execute inventory."""
+    tree = ast.parse(source)
+    nodes = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store) and node.id == name:
+            nodes.append(node)
+    matches = [
+        node for node in tree.body
+        if isinstance(node, ast.Assign) and len(node.targets) == 1
+        and isinstance(node.targets[0], ast.Name) and node.targets[0].id == name
+    ]
+    if not nodes:
+        return {}, None
+    if len(nodes) != 1 or len(matches) != 1:
+        raise ValueError(f"Cannot safely resolve {name} assignment")
+    value = ast.literal_eval(matches[0].value)
+    if not isinstance(value, dict):
+        raise ValueError(f"{name} must be a literal dictionary")
+    if any(isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Store)
+           and isinstance(node.value, ast.Name) and node.value.id == name
+           for node in ast.walk(tree)):
+        raise ValueError(f"Cannot safely resolve modified {name} mapping")
+    if any(isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+           and isinstance(node.func.value, ast.Name) and node.func.value.id == name
+           for node in ast.walk(tree)):
+        raise ValueError(f"Cannot safely resolve method calls on {name}")
+    return value, matches[0].value
+
+
+def managed_rules(root, inventory, original):
+    """Collect declared rules and transient Samba allowances conservatively."""
+    paths = sorted((root / "group_data").glob("*.py"))
+    sources = [original]
+    sources.extend(path.read_text(encoding="utf-8") for path in paths
+                   if path.resolve() != inventory.resolve())
+    managed = set()
+    for source in sources:
+        rules, _ = literal_config(source, "ufw")
+        for name, config in rules.items():
+            if name == "enabled" and isinstance(config, bool):
+                continue
+            if isinstance(config, dict):
+                managed.add(rule_identity(config["action"], config["rule"]))
+            elif name in APPLICATIONS and config in ("Allow", "Deny"):
+                managed.add(rule_identity(config, APPLICATIONS[name]))
+            else:
+                raise ValueError("Unsupported configured UFW rule")
+        samba, _ = literal_config(source, "samba")
+        for network in samba.get("allowed_networks", []):
+            cidr = str(ipaddress.ip_network(network, strict=False))
+            managed.add(rule_identity("allow", f"from {cidr} to any port 445 proto tcp"))
+    return managed
+
+
+def profile_names(root):
+    """Discover repository-managed application profile names."""
+    names = set()
+    for path in (root / "files/ufw").iterdir():
+        if path.is_file():
+            names.update(match.lower() for match in
+                         re.findall(r"^\[([^\]\n]+)\]\s*$", path.read_text(), re.MULTILINE))
+    return names
+
+
+def select_rules(source, managed, profiles):
+    """Return unique supported unmanaged rules in CLI order and exclusion counts."""
+    selected = {}
+    counts = {"managed": 0, "unsupported": 0, "duplicate": 0}
+    for line in source.splitlines():
+        line = line.strip()
+        if not line or line.startswith("Added user rules ("):
+            continue
+        try:
+            tokens = shlex.split(line)
+        except ValueError:
+            counts["unsupported"] += 1
+            continue
+        if (len(tokens) < 3 or tokens[0] != "ufw" or tokens[1] not in ("allow", "deny")
+                or any(token.startswith("-") or any(ord(char) < 32 for char in token)
+                       for token in tokens[2:])):
+            counts["unsupported"] += 1
+            continue
+        action, arguments = tokens[1], shlex.join(tokens[2:])
+        identity = rule_identity(action, arguments)
+        if identity in managed or any(token.lower() in profiles for token in identity[1]):
+            counts["managed"] += 1
+        elif identity in selected:
+            counts["duplicate"] += 1
+        elif not identity[1]:
+            counts["unsupported"] += 1
+        else:
+            selected[identity] = {"action": action.title(), "rule": arguments}
+    return list(selected.values()), counts
+
+
+def update_inventory(source, additions):
+    """Append custom entries without rewriting existing inventory text or comments."""
+    current, node = literal_config(source, "ufw")
+    if not additions:
+        return source
+    entries = {}
+    for config in additions:
+        digest = hashlib.sha256(repr(rule_identity(config["action"], config["rule"])).encode())
+        name = "manual-" + digest.hexdigest()[:16]
+        if name in current or name in entries:
+            raise ValueError("Generated UFW rule name conflicts with existing configuration")
+        entries[name] = config
+    lines = [f"    {name!r}: {config!r},\n" for name, config in entries.items()]
+    if node is None:
+        return source.rstrip("\n") + "\n\nufw = {\n" + "".join(lines) + "}\n"
+    # Insert after the opening brace; existing rule ordering and comments stay intact.
+    raw = source.encode("utf-8")
+    offset = sum(len(line) for line in raw.splitlines(keepends=True)[:node.lineno - 1])
+    offset += node.col_offset + 1
+    updated = raw[:offset] + ("\n" + "".join(lines)).encode() + raw[offset:]
+    return updated.decode("utf-8")
+
+
+def main(argv=None):
+    """Preview by default; never apply UFW commands."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    add_sync_arguments(parser)
+    args = parser.parse_args(argv)
+    try:
+        root = repository_root()
+        inventory = destination(args, root)
+        original = inventory.read_bytes().decode("utf-8")
+        managed = managed_rules(root, inventory, original)
+        additions, counts = select_rules(read_rules(), managed, profile_names(root))
+        updated = update_inventory(original, additions)
+        print(f"UFW rules: {len(additions)} to import, {counts['managed']} managed/excluded, "
+              f"{counts['duplicate']} duplicates, {counts['unsupported']} unsupported/skipped.")
+        if counts["unsupported"]:
+            print("Warning: unsupported rules were left untouched; review them using ufw show added.")
+        finish(inventory, original, updated, args.write)
+    except (OSError, ValueError, SyntaxError, KeyError, TypeError, subprocess.SubprocessError):
+        parser.exit(1, "UFW sync failed; check inventory mappings, permissions and UFW availability.\n")
+
+
+if __name__ == "__main__":
+    main()

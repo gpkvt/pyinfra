@@ -41,7 +41,7 @@ The repository is organized into reusable task modules. Optional components are 
 - sysctl, udev and system configuration
 - SSH client configuration and authorized keys
 - sudoers rules and AppArmor profiles
-- UFW firewall and USBGuard policies
+- UFW firewall and USBGuard policies (see [UFW reverse sync](docs/configuration.md#ufw-reverse-sync))
 
 </details>
 

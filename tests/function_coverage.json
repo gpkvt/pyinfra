@@ -86,6 +86,38 @@
   "scripts/sync-mullvad-browser.py:valid_url": [
     "test_valid_url_rejects_http_and_credentials"
   ],
+  "scripts/sync-ufw.py:literal_config": [
+    "test_ufw_sync_excludes_managed_and_transient_rules",
+    "test_ufw_sync_rejects_dynamic_inventory_and_preserves_noop"
+  ],
+  "scripts/sync-ufw.py:main": [
+    "test_ufw_sync_excludes_managed_and_transient_rules",
+    "test_ufw_sync_rejects_dynamic_inventory_and_preserves_noop"
+  ],
+  "scripts/sync-ufw.py:managed_rules": [
+    "test_ufw_sync_excludes_managed_and_transient_rules",
+    "test_ufw_sync_rejects_dynamic_inventory_and_preserves_noop"
+  ],
+  "scripts/sync-ufw.py:profile_names": [
+    "test_ufw_sync_excludes_managed_and_transient_rules",
+    "test_ufw_sync_rejects_dynamic_inventory_and_preserves_noop"
+  ],
+  "scripts/sync-ufw.py:read_rules": [
+    "test_ufw_sync_excludes_managed_and_transient_rules",
+    "test_ufw_sync_rejects_dynamic_inventory_and_preserves_noop"
+  ],
+  "scripts/sync-ufw.py:rule_identity": [
+    "test_ufw_sync_excludes_managed_and_transient_rules",
+    "test_ufw_sync_rejects_dynamic_inventory_and_preserves_noop"
+  ],
+  "scripts/sync-ufw.py:select_rules": [
+    "test_ufw_sync_excludes_managed_and_transient_rules",
+    "test_ufw_sync_rejects_dynamic_inventory_and_preserves_noop"
+  ],
+  "scripts/sync-ufw.py:update_inventory": [
+    "test_ufw_sync_excludes_managed_and_transient_rules",
+    "test_ufw_sync_rejects_dynamic_inventory_and_preserves_noop"
+  ],
   "scripts/sync-usbguard.py:list_rules": [
     "test_usbguard_list_rules_uses_read_only_cli"
   ],
