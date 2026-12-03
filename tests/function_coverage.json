@@ -110,9 +110,6 @@
     "test_usbguard_sync_preview_write_and_idempotency",
     "test_usbguard_sync_refuses_concurrent_inventory_edit"
   ],
-  "scripts/sync-vscodium.py:editor_running": [
-    "test_vscodium_inventory_preview_write_and_noop"
-  ],
   "scripts/sync-vscodium.py:installed_extensions": [
     "test_vscodium_inventory_preview_write_and_noop"
   ],
@@ -127,6 +124,10 @@
   ],
   "scripts/sync-vscodium.py:portable_value": [
     "test_vscodium_jsonc_filter_and_reconcile"
+  ],
+  "scripts/sync-vscodium.py:read_saved_settings": [
+    "test_vscodium_saved_settings_retries_concurrent_save",
+    "test_vscodium_unreadable_snapshot_preserves_inventory"
   ],
   "scripts/sync-vscodium.py:reconcile": [
     "test_vscodium_jsonc_filter_and_reconcile"
