@@ -16,6 +16,7 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ### Added
 
+- Add `sync-vscodium.py` to preview or import portable user settings and installed extensions; deploy configured settings without removing unmanaged values.
 - Add `sync-usbguard.py` to preview and import active USBGuard policy using the USBGuard CLI into local inventory, retaining rule order and the management flag without modifying the running daemon.
 
 ## [02.12.2026]

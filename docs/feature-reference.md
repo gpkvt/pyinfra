@@ -59,7 +59,7 @@ These are the inclusion conditions currently evaluated by deploy.py. “Truthy�
 | Caddy/Dehydrated — tasks/caddy.py, tasks/dehydrated.py | Docker, caddy_config and caddy_enabled (default true). | Docker Caddy reverse proxy and DNS-01 certificate support. Hetzner API token required for that DNS challenge. |
 | AppArmor — tasks/apparmor.py | apparmor_profiles is truthy and apparmor_enabled (default true). | Loads/enforces configured profiles. |
 | Mullvad extensions — tasks/mullvad_extensions.py | mullvad_extensions or mullvad_browser_prefs is truthy and mullvad_browser_enabled (default true). | Installs configured extensions and reconciles managed browser/about:config preferences in user.js. |
-| VSCodium extensions — tasks/vscodium.py | vscodium is truthy and vscodium_enabled (default true). | Installs configured extension IDs that are not already installed. |
+| VSCodium settings and extensions — tasks/vscodium.py | vscodium is truthy and vscodium_enabled (default true). | Installs missing extension IDs and merges configured user settings. |
 | Proton — tasks/proton.py | proton is truthy. | Selects Proton applications and installation sources. Drive CLI follows the latest stable release by default; optional drive_cli_version pins a release. |
 
 ## Workstation role features
@@ -192,7 +192,7 @@ This list includes implementation, nested feature, helper and test-fixture modul
 | tasks/tmux.py | tmux configuration. |
 | tasks/ufw.py | UFW firewall. |
 | tasks/vpn.py | Conditional WireGuard activation. |
-| tasks/vscodium.py | VSCodium extensions. |
+| tasks/vscodium.py | VSCodium settings and extensions. |
 | tasks/wireguard.py | WireGuard installation/configuration. |
 | tasks/workstation/backup.py | Workstation backup tools. |
 | tasks/workstation/cosmic/appearance.py | COSMIC theme appearance. |
@@ -238,7 +238,7 @@ The host schema is group_data/@local.py.example; the workstation schema is group
 | dehydrated_auto_domains, dehydrated_zones, dehydrated_blacklist, dehydrated_wildcards | Certificate discovery/enrollment policy. | [Caddy/Sablier](configuration.md#caddy-and-sablier) |
 | apparmor_profiles, apparmor_enabled | AppArmor profiles and master gate. | [System](system.md) |
 | mullvad_extensions, mullvad_browser_dir, mullvad_browser_enabled | Browser extensions and policy location. | [Optional user features](configuration.md#optional-user-and-desktop-features) |
-| vscodium, vscodium_enabled | VSCodium extensions and master gate. | [Optional user features](configuration.md#optional-user-and-desktop-features) |
+| vscodium, vscodium_enabled | VSCodium user settings, extensions and master gate. | [Optional user features](configuration.md#optional-user-and-desktop-features) |
 | proton | Proton components and Drive CLI version. | [Optional user features](configuration.md#optional-user-and-desktop-features) |
 | workstation | Opt-in workstation features and COSMIC subfeatures. | [Workstation role](configuration.md#workstation-role) |
 | secrets.json.gpg | Host-scoped/shared credentials and private keys. | [Secrets](secrets.md) |

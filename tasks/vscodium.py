@@ -1,10 +1,12 @@
 # pylint: disable=C0116
 """
-Manage VSCodium extensions.
+Manage VSCodium extensions and user settings.
 
 Configuration:
     vscodium:
         extensions: List of extension IDs to install.
+        settings: Optional JSON-compatible user settings to merge.
+        settings_path: Optional absolute path to the user settings file.
 
 Features:
     - Detect installed extensions for the configured user.
@@ -13,12 +15,16 @@ Features:
     - Preserve manually installed extensions.
 """
 
+import json
 import re
 import shlex
+from pathlib import Path
 
 from pyinfra import host
 from pyinfra.api import FactBase
 from pyinfra.operations import server
+
+from common import command_output
 
 class VSCodiumExtensions(FactBase):
     """
@@ -112,4 +118,33 @@ if vscodium_config:
                 ],
                 _sudo=True,
                 _sudo_user=username,
+            )
+
+
+    settings = vscodium_config.get("settings", {})
+    if not isinstance(settings, dict) or not all(isinstance(key, str) for key in settings):
+        raise ValueError("VSCodium settings must be a dictionary with string keys")
+    if settings:
+        home = host.data.get("homedir")
+        path = vscodium_config.get("settings_path") or (
+            f"{home}/.config/VSCodium/User/settings.json" if home else None
+        )
+        if not isinstance(path, str) or not Path(path).is_absolute():
+            raise ValueError("VSCodium requires an absolute settings path or homedir")
+        # Use the same parser and reconciliation code on the target, without
+        # fetching or printing private existing settings. No remote writes in check mode.
+        source = (Path(__file__).resolve().parents[1]
+                  / "files/scripts/sync-vscodium.py").read_text(encoding="utf-8")
+        args = ["python3", "-c", source, "--settings-file", path,
+                "--desired", json.dumps(settings, allow_nan=False), "--reconcile"]
+        status = command_output(
+            host, shlex.join([*args, "check"]), _sudo=True, _sudo_user=username,
+        ).strip()
+        if status not in ("drift", "unchanged"):
+            raise RuntimeError("Unable to determine VSCodium settings state")
+        if status == "drift":
+            server.shell(
+                name="Merge managed VSCodium user settings",
+                commands=[shlex.join([*args, "apply"])],
+                _sudo=True, _sudo_user=username,
             )
