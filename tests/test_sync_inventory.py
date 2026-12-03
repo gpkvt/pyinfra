@@ -369,7 +369,7 @@ def test_sync_apt_excludes_configured_task_packages(tmp_path, monkeypatch, capsy
 def test_apt_sync_excludes_actual_zsh_task_dependencies():
     """Packages required by the Zsh task are not imported as manual extras."""
     apt = load("apt")
-    assert {"zsh", "playerctl", "tmux"} <= apt["task_packages"](ROOT)
+    assert {"zsh", "playerctl", "zplug", "tmux"} <= apt["task_packages"](ROOT)
 
 
 def test_apt_source_report_public_metadata(capsys):

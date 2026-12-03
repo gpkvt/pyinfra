@@ -17,7 +17,7 @@ Execution:
     1. Ensure the APT keyrings directory exists.
     2. Install downloaded or imported public signing keys and configure repositories.
     3. Update APT sources and upgrade packages when appropriate.
-    4. Install all configured packages in a single operation.
+    4. Install configured packages and enabled Zsh dependencies in a single operation.
 """
 
 import re
@@ -233,7 +233,10 @@ def deploy_apt():
         )
         apt_repository_operations.append(repository_operation)
 
-    apt_packages = host.data.get("apt_packages", [])
+    apt_packages = list(host.data.get("apt_packages", []))
+    if host.data.get("zsh"):
+        apt_packages.extend(["zsh", "playerctl", "zplug"])
+    apt_packages = list(dict.fromkeys(apt_packages))
     apt_update = update_apt_sources(apt_repository_operations)
     upgrade_apt_packages(apt_update)
 
