@@ -140,7 +140,7 @@ def test_sync_cron_and_ssh_parsers(tmp_path, monkeypatch):
         ssh["parse_hosts"]("Include other\n")
 
 
-def test_sync_udev_selected_files(tmp_path):
+def test_sync_udev_selected_files(tmp_path, capsys):
     """Import selected regular rules; ignore generated or sensitive content."""
     udev = load("udev")
     path = tmp_path / "90-custom.rules"
@@ -152,6 +152,17 @@ def test_sync_udev_selected_files(tmp_path):
     result = udev["collect"](tmp_path, inventory, "",
                              argparse.Namespace(rule_file=[path, generated], rules_dir=tmp_path, dpkg_info=tmp_path))
     assert set(assignment(result, "udev")[0]) == {"90-custom.rules"}
+    output = capsys.readouterr().out
+    assert "Add: 90-custom.rules" in output
+    assert "Skip generated or potentially sensitive: 91-generated.rules" in output
+    assert udev["collect"](tmp_path, inventory, result,
+                           argparse.Namespace(rule_file=[])) == result
+    assert "No rule files selected" in capsys.readouterr().out
+    parser = argparse.ArgumentParser()
+    udev["options"](parser)
+    help_text = parser.format_help()
+    assert "reviewed regular .rules file" in help_text
+    assert "dpkg package file lists" in help_text
 
 
 @pytest.mark.parametrize("name", ["apt", "hosts", "system", "udev", "cron", "ssh"])

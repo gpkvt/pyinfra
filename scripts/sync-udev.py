@@ -8,7 +8,19 @@ from sync_inventory import configured, merge_additions, run_sync
 
 
 def collect(root, inventory, source, args):
-    """Only import reviewed regular files that are not owned by installed packages."""
+    """Import selected administrator udev rules into the inventory udev mapping.
+
+Select each file explicitly with --rule-file. No files are imported by default.
+Package-owned, generated, potentially sensitive and already configured rules
+are skipped. Symlinks and files outside --rules-dir are rejected.
+
+Examples:
+  python scripts/sync-udev.py --rule-file /etc/udev/rules.d/90-custom.rules
+  python scripts/sync-udev.py --rule-file /etc/udev/rules.d/90-custom.rules --write
+"""
+    if not args.rule_file:
+        print("No rule files selected. Use --rule-file PATH (repeatable); see --help.")
+        return source
     managed = {key for mapping in configured(root, inventory, source, "udev") for key in mapping}
     owned = set()
     for listing in args.dpkg_info.glob("*.list"):
@@ -20,21 +32,27 @@ def collect(root, inventory, source, args):
                 or not re.fullmatch(r"[A-Za-z0-9_.-]+\.rules", path.name)):
             raise ValueError("Expected a regular administrator udev rule file")
         if path.name in managed or str(path.resolve()) in owned:
+            print(f"  Skip managed/package-owned: {path.name}")
             continue
         content = path.read_text(encoding="utf-8")
         if re.search(r"(?i)generated|do not edit|pyinfra|password|secret|token|credential", content):
-            print("  Skipped generated or potentially sensitive rule file.")
+            print(f"  Skip generated or potentially sensitive: {path.name}")
             continue
         additions[path.name] = content
     print(f"Udev: {len(additions)} selected files to import.")
+    for name in sorted(additions):
+        print(f"  Add: {name}")
     return merge_additions(source, "udev", additions)
 
 
 def options(parser):
     """Require explicit file selection because udev rules can execute commands."""
-    parser.add_argument("--rules-dir", type=Path, default=Path("/etc/udev/rules.d"))
-    parser.add_argument("--dpkg-info", type=Path, default=Path("/var/lib/dpkg/info"))
-    parser.add_argument("--rule-file", action="append", type=Path, default=[])
+    parser.add_argument("--rules-dir", type=Path, default=Path("/etc/udev/rules.d"), metavar="DIR",
+                        help="Allowed directory for selected rule files (default: %(default)s)")
+    parser.add_argument("--dpkg-info", type=Path, default=Path("/var/lib/dpkg/info"), metavar="DIR",
+                        help="dpkg package file lists used to exclude owned rules (default: %(default)s)")
+    parser.add_argument("--rule-file", action="append", type=Path, default=[], metavar="PATH",
+                        help="Import this reviewed regular .rules file; repeat to select multiple files")
 
 
 if __name__ == "__main__":

@@ -45,7 +45,9 @@ def collect(root, inventory, source, args):
 
 def options(parser):
     """Require explicit absolute command paths; arguments and root jobs are excluded."""
-    parser.add_argument("--include-command", action="append", default=[])
+    parser.add_argument("--include-command", action="append", default=[], metavar="PATH",
+                        help="Import jobs running this exact absolute executable path without arguments "
+                             "(repeatable; none by default)")
 
 
 if __name__ == "__main__":

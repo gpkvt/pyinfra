@@ -49,7 +49,7 @@ def collect(root, inventory, source, args):
 
 def options(parser):
     """Choose an SSH client configuration file."""
-    parser.add_argument("--config", type=Path, default=Path.home() / ".ssh/config")
+    parser.add_argument("--config", type=Path, default=Path.home() / ".ssh/config", help="Read client Host blocks from this file (default: %(default)s)")
 
 
 if __name__ == "__main__":
