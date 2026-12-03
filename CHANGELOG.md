@@ -24,6 +24,8 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ### Changed
 
+- Require positive Docker image inspection evidence before treating Sablier-managed containers as current; cover missing containers and inspection failures without starting idle containers.
+
 - Exercise real pyinfra dry runs, first deployment, convergence and drift repair against an isolated COSMIC configuration fixture.
 
 - Replace manual function-to-test mappings with measured line and branch coverage; strengthen the shared harness with independent operation results and explicit strict fact fixtures.
