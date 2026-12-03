@@ -18,7 +18,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 
-from sync_common import add_sync_arguments, destination as select_inventory, finish, contains_secret, SECRET_KEY, report_extensions, report_mapping, repository_root as find_repository_root
+from sync_common import add_sync_arguments, destination as select_inventory, finish, contains_secret, SECRET_KEY, repository_root as find_repository_root
 
 DEFAULT_DISTRIBUTION = Path("/usr/lib/mullvad-browser/distribution")
 PREF = re.compile(r'^\s*user_pref\(\s*("(?:\\.|[^"\\])*")\s*,\s*(.+?)\s*\);\s*$')
@@ -344,15 +344,7 @@ def main(argv=None):  # pylint: disable=R0912,R0914,R0915
         )
         for addon_id in unresolved:
             print(f"Skipping {addon_id}: no existing HTTPS XPI URL or sourceURI", file=sys.stderr)
-        before = literal_assignments(original)
-        after = literal_assignments(updated)
-        report_extensions(
-            [item["id"] for item in before.get("mullvad_extensions", {}).values()],
-            [item["id"] for item in after.get("mullvad_extensions", {}).values()],
-        )
         print(f"Extensions skipped (missing source URL): {len(unresolved)}")
-        report_mapping("Browser preferences", before.get("mullvad_browser_prefs", {}),
-                       after.get("mullvad_browser_prefs", {}), show_keys=True)
         finish(inventory, original, updated, args.write, diff=args.diff,
                show_secrets=args.show_secrets, withheld=withheld)
     except (OSError, ValueError, SyntaxError, configparser.Error):
