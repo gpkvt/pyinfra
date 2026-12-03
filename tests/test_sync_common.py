@@ -81,16 +81,19 @@ def test_sync_semantic_report_redacts_and_lists_changes(tmp_path, capsys):
     path.write_text(original)
     report_inventory_changes(original, updated)
     output = capsys.readouterr().out
-    assert "browser.tabs.minWidth = 90 -> 110" in output
-    assert "editor.fontSize = 12 -> 14" in output
-    assert "usbguard.rules.[1]" in output or "usbguard.rules.[2]" in output
-    assert "[redacted]" in output
+    assert "mullvad_browser_prefs: 2 changed" in output
+    assert "vscodium: 1 changed" in output
+    assert "usbguard:" in output
+    assert "90 -> 110" not in output
     assert "secret-" not in output and "secret_function" not in output
     assert path.read_text() == original
     report_inventory_changes(original, updated, diff=True)
     output = capsys.readouterr().out
-    assert "- mullvad_browser_prefs.browser.tabs.minWidth = 90" in output
-    assert "+ mullvad_browser_prefs.browser.tabs.minWidth = 110" in output
+    assert "browser.tabs.minWidth: 90 -> 110" in output
+    assert "editor.fontSize: 12 -> 14" in output
+    assert "rules.[1]" in output or "rules.[2]" in output
+    assert "browser.private.token: changed (value hidden)" in output
+    assert "[redacted] -> [redacted]" not in output
     assert "secret-" not in output
     assert path.read_text() == original
     finish(path, original, original, True, diff=True)
@@ -123,3 +126,12 @@ def test_sync_sensitive_values_never_written(tmp_path, capsys, monkeypatch):
     monkeypatch.setattr("builtins.input", lambda _prompt: "yes")
     report_sensitive({"example": "test-credential-123"})
     assert "test-credential-123" in capsys.readouterr().out
+
+
+def test_grouped_diff_ignores_package_and_mapping_order(capsys):
+    original = "apt_packages = ['zsh', 'curl']\nkeyboard = {'layout': 'us', 'model': 'pc105'}\n"
+    updated = "apt_packages = ['curl', 'zsh', 'zplug']\nkeyboard = {'model': 'pc105', 'layout': 'us'}\n"
+    report_inventory_changes(original, updated, diff=True)
+    assert capsys.readouterr().out == "apt_packages:\n  + 'zplug'\n"
+    report_inventory_changes(original, updated)
+    assert capsys.readouterr().out == "apt_packages: 1 added\n"
