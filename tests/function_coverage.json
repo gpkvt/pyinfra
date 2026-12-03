@@ -69,6 +69,33 @@
   "files/scripts/sync-mullvad-browser.py:valid_url": [
     "test_valid_url_rejects_http_and_credentials"
   ],
+  "files/scripts/sync-usbguard.py:find_repository_root": [
+    "test_usbguard_sync_preview_write_and_idempotency"
+  ],
+  "files/scripts/sync-usbguard.py:list_rules": [
+    "test_usbguard_list_rules_uses_read_only_cli"
+  ],
+  "files/scripts/sync-usbguard.py:main": [
+    "test_usbguard_sync_preview_write_and_idempotency"
+  ],
+  "files/scripts/sync-usbguard.py:parse_daemon_config": [
+    "test_usbguard_sync_preview_write_and_idempotency",
+    "test_usbguard_sync_refuses_unsupported_daemon_config"
+  ],
+  "files/scripts/sync-usbguard.py:parse_rules": [
+    "test_usbguard_sync_preview_write_and_idempotency",
+    "test_usbguard_sync_refuses_invalid_or_empty_rules"
+  ],
+  "files/scripts/sync-usbguard.py:read_policy_file": [
+    "test_usbguard_sync_reads_protected_policy_using_sudo_only"
+  ],
+  "files/scripts/sync-usbguard.py:update_inventory": [
+    "test_usbguard_sync_preserves_disabled_and_unrelated_settings"
+  ],
+  "files/scripts/sync-usbguard.py:write_inventory": [
+    "test_usbguard_sync_preview_write_and_idempotency",
+    "test_usbguard_sync_refuses_concurrent_inventory_edit"
+  ],
   "files/scripts/translate.py:is_audio_descriptor": [
     "test_is_audio_descriptor_respects_configuration"
   ],
