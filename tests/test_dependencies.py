@@ -66,3 +66,9 @@ def test_lock_records_runtime_and_development_dependencies():
         artifacts = [*package.get("wheels", []), *([package["sdist"]] if "sdist" in package else [])]
         assert artifacts, name
         assert all(re.fullmatch(r"sha256:[0-9a-f]{64}", artifact["hash"]) for artifact in artifacts), name
+
+
+def test_dependency_resolution_is_limited_to_linux():
+    """Keep the lock aligned with the Linux deployment platform."""
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    assert project["tool"]["uv"]["environments"] == ["sys_platform == 'linux'"]

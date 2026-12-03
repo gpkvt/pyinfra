@@ -17,7 +17,7 @@ This guide covers local development, validation and the conventions used when ex
 
 ## Development environment
 
-The project requires Python 3.12 or newer. Runtime dependencies are declared in `pyproject.toml` and mirrored in `requirements.txt`; development tools are in the `dev` dependency group. The tracked `uv.lock` pins the resolved runtime and development dependency graph, including distribution hashes.
+The project requires Python 3.12 or newer. Runtime dependencies are declared in `pyproject.toml` and mirrored in `requirements.txt`; development tools are in the `dev` dependency group. The tracked `uv.lock` pins the resolved runtime and development dependency graph, including distribution hashes. Dependency resolution is restricted to Linux, without narrowing CPU architectures or Python versions. uv may retain some distribution metadata beyond the supported environments; do not prune generated wheel entries manually.
 
 Install [uv](https://docs.astral.sh/uv/) if it is not already available, then synchronize the environment:
 

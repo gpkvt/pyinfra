@@ -53,6 +53,9 @@ dev = [
     "pyyaml==6.0.4",
 ]
 
+[tool.uv]
+environments = ["sys_platform == 'linux'"]
+
 [tool.pylint.main]
 # pre-commit can lint subdirectory files in separate batches.
 init-hook = "import os, sys; sys.path[:0] = [os.getcwd(), os.path.join(os.getcwd(), 'scripts')]"
