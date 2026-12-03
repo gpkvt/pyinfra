@@ -321,3 +321,38 @@ def test_sync_apt_custom_exclusions(tmp_path, monkeypatch, capsys):
     extra.unlink()
     with pytest.raises(FileNotFoundError):
         apt["exclusion_patterns"](tmp_path, args)
+
+
+def test_sync_apt_excludes_configured_task_packages(tmp_path, monkeypatch, capsys):
+    """Custom desktop packages are managed by the task, not the general APT list."""
+    apt = load("apt")
+    group = tmp_path / "group_data"
+    group.mkdir()
+    inventory = group / "@local.py"
+    source = "apt_packages = ['previous']\nworkstation = {'desktop': {'packages': ['local-desktop']}}\n"
+    inventory.write_text(source)
+    (group / "workstation.py").write_text(
+        "workstation = {'desktop': {'enabled': True, 'packages': ['shared-desktop:amd64']}}\n"
+    )
+    tasks = tmp_path / "tasks"
+    tasks.mkdir()
+    (tasks / "example.py").write_text("packages = ['task-dependency']\n")
+
+    def apt_command(*args):
+        if args[0] == "dpkg-query":
+            return ""
+        if args[0] == "apt-mark":
+            return "local-desktop shared-desktop task-dependency previous extra"
+        assert args[:3] == ("env", "LC_ALL=C", "apt-cache")
+        assert args[-2:] == ("extra", "previous")
+        return "extra:\n  Candidate: 1\nprevious:\n  Candidate: 1\n"
+
+    monkeypatch.setitem(apt["collect"].__globals__, "read_command", apt_command)
+    args = argparse.Namespace(baseline=[], exclude=[], exclude_file=[])
+    assert apt["configured_task_packages"](tmp_path, inventory, source) == {"local-desktop", "shared-desktop"}
+    result = apt["collect"](tmp_path, inventory, source, args)
+    assert assignment(result, "apt_packages")[0] == ["previous", "extra"]
+    assert "4 excluded (managed/baseline)" in capsys.readouterr().out
+    assert apt["collect"](tmp_path, inventory, result, args) == result
+    with pytest.raises(ValueError):
+        apt["configured_task_packages"](tmp_path, inventory, "workstation = {'desktop': {'packages': 'bad'}}")
