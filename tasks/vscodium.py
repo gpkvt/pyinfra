@@ -17,10 +17,11 @@ Features:
 
 import json
 import re
+import runpy
 import shlex
 from pathlib import Path
 
-from pyinfra import host
+from pyinfra import host, logger
 from pyinfra.api import FactBase
 from pyinfra.operations import server
 
@@ -93,6 +94,16 @@ if vscodium_config:
 
     # Remove duplicate entries
     extension_list = list(dict.fromkeys(extension_list))
+    if extension_list:
+        repo_root = Path(__file__).resolve().parents[1]
+        helper = runpy.run_path(str(repo_root / "scripts/sync_common.py"))
+        local_ids = helper["repository_extension_ids"](repo_root)
+        excluded = sorted({item.split("@", 1)[0].lower() for item in extension_list}
+                          & local_ids)
+        for identifier in excluded:
+            logger.warning("Skipping repository-owned extension %s; install from the repository", identifier)
+        extension_list = [item for item in extension_list
+                          if item.split("@", 1)[0].lower() not in local_ids]
 
     # Avoid querying the target when there is nothing configured to install.
     if extension_list:
