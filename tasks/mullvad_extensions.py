@@ -208,36 +208,35 @@ for name, extension_id, url, extension_path, source_marker, source_hash in exten
         continue
     temporary_path = f"{extension_path}.download"
     temporary_marker = f"{source_marker}.tmp"
-    download_command = (
-        f"rm -f {shlex.quote(temporary_path)} "
-        f"{shlex.quote(temporary_marker)}; "
-        f"if curl --fail --location --silent --show-error "
-        f"--retry 3 --retry-all-errors --retry-delay 2 "
-        f"--connect-timeout 20 --max-time 300 "
-        f"--output {shlex.quote(temporary_path)} "
-        f"{shlex.quote(url)} "
-        f"&& test -s {shlex.quote(temporary_path)} "
-        f"&& chown {shlex.quote(f'{user}:{group}')} "
-        f"{shlex.quote(temporary_path)} "
-        f"&& chmod 0600 {shlex.quote(temporary_path)} "
-        f"&& mv {shlex.quote(temporary_path)} {shlex.quote(extension_path)} "
-        f"&& echo {shlex.quote(source_hash)} "
-        f"> {shlex.quote(temporary_marker)} "
-        f"&& chown {shlex.quote(f'{user}:{group}')} "
-        f"{shlex.quote(temporary_marker)} "
-        f"&& chmod 0600 {shlex.quote(temporary_marker)} "
-        f"&& mv {shlex.quote(temporary_marker)} {shlex.quote(source_marker)}; "
-        f"then echo 'Downloaded {name}'; "
-        f"else rm -f {shlex.quote(temporary_path)} "
-        f"{shlex.quote(temporary_marker)}; "
-        f"echo 'WARNING: Could not download {name}; keeping the existing extension and retrying on the next deployment' >&2; "
-        f"false; fi"
-    )
-    server.shell(
+    download = files.download(
         name=f"Download {name}",
-        commands=[download_command],
+        src=url,
+        dest=temporary_path,
+        user=user,
+        group=group,
+        mode="0600",
+        force=True,
+        _sudo=True,
+        _retries=3,
+        _retry_delay=2,
+        _timeout=300,
+        _ignore_errors=True,
+    )
+    # Promote only a successful download. The old XPI and marker survive
+    # network failures and empty responses.
+    server.shell(
+        name=f"Promote Mullvad extension {name}",
+        commands=[
+            f"test -s {shlex.quote(temporary_path)} "
+            f"&& mv {shlex.quote(temporary_path)} {shlex.quote(extension_path)} "
+            f"&& printf '%s\\n' {shlex.quote(source_hash)} > {shlex.quote(temporary_marker)} "
+            f"&& chown {shlex.quote(f'{user}:{group}')} {shlex.quote(temporary_marker)} "
+            f"&& chmod 0600 {shlex.quote(temporary_marker)} "
+            f"&& mv {shlex.quote(temporary_marker)} {shlex.quote(source_marker)}"
+        ],
         _sudo=True,
         _ignore_errors=True,
+        _if=download.did_change,
     )
 
 # Prefer explicit inventory-managed preferences when present. The default
