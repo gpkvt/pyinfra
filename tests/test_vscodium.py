@@ -1,5 +1,8 @@
 """VSCodium task regression tests."""
 
+import shlex
+import subprocess
+
 def test_vscodium_skips_installed_extension_query_for_empty_list(
     pyinfra_task_harness, monkeypatch,
 ):
@@ -24,7 +27,7 @@ def test_vscodium_skips_installed_extension_query_for_empty_list(
 
 
 
-def test_vscodium_settings_schedule_only_drift(pyinfra_task_harness, monkeypatch):
+def test_vscodium_settings_schedule_only_drift(pyinfra_task_harness, monkeypatch, tmp_path):
     """Read-only check controls scheduling; unchanged settings schedule nothing."""
     harness = pyinfra_task_harness
     config = {"username": "tester", "homedir": "/home/tester",
@@ -39,3 +42,10 @@ def test_vscodium_settings_schedule_only_drift(pyinfra_task_harness, monkeypatch
     assert (namespace, name) == ("server", "shell")
     assert kwargs["_sudo_user"] == "tester"
     assert kwargs["commands"][0].endswith("--reconcile apply")
+    command = shlex.split(kwargs["commands"][0])
+    settings_path = tmp_path / "settings.json"
+    command[command.index("--settings-file") + 1] = str(settings_path)
+    assert subprocess.check_output(command, cwd=tmp_path, text=True).strip() == "drift"
+    assert settings_path.is_file()
+    command[-1] = "check"
+    assert subprocess.check_output(command, cwd=tmp_path, text=True).strip() == "unchanged"

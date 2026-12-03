@@ -18,11 +18,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 
-# Direct execution sets sys.path to scripts/, not the repository root.
-if __package__ in (None, "") and "__file__" in globals():
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-
-from scripts.sync_common import add_sync_arguments, destination, finish, repository_root as find_repository_root
+from sync_common import add_sync_arguments, destination as select_inventory, finish, repository_root as find_repository_root
 
 DEFAULT_DISTRIBUTION = Path("/usr/lib/mullvad-browser/distribution")
 PREF = re.compile(r'^\s*user_pref\(\s*("(?:\\.|[^"\\])*")\s*,\s*(.+?)\s*\);\s*$')
@@ -317,7 +313,7 @@ def main(argv=None):  # pylint: disable=R0912,R0915
     parser.add_argument("--prune", action="store_true", help="Remove absent extensions with known URLs")
     args = parser.parse_args(argv)
     try:
-        inventory = destination(args, find_repository_root())
+        inventory = select_inventory(args, find_repository_root())
         if browser_running():
             print("WARNING: Mullvad Browser is still running. Settings may not be saved; "
                   "close it and run the sync again.", file=sys.stderr)

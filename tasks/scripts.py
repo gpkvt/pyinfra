@@ -31,19 +31,19 @@ Notes:
 - Script deployment runs without sudo.
 - System-wide symbolic links are created with sudo.
 - Symlink names use the original filename.
-- Existing destination files are not automatically deleted.
+- Existing destination files are preserved except verified obsolete sync utilities.
 
 """
 
 import shlex
 from pathlib import Path
 
-from common import command_output
-from pyinfra.operations import files, server
 from pyinfra import host, logger
+from pyinfra.operations import files, server
+
+from common import command_output, initialize
 
 if not hasattr(__import__('builtins'), 'homedir'):
-    from common import initialize
     initialize(host)
 
 src = Path("files/scripts/")
@@ -85,7 +85,7 @@ elif path.is_symlink() or not path.is_file():
     print("preserve")
 else:
     data = path.read_bytes()
-    digest = hashlib.sha1(b"blob " + str(len(data)).encode() + b"\\0" + data).hexdigest()
+    digest = hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest()
     if digest != expected:
         print("preserve")
     elif mode == "check":

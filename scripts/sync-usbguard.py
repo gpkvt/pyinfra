@@ -6,15 +6,10 @@ import ast
 import pprint
 import re
 import subprocess
-import sys
 from pathlib import Path
 
 
-# Direct execution sets sys.path to scripts/, not the repository root.
-if __package__ in (None, "") and "__file__" in globals():
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-
-from scripts.sync_common import add_sync_arguments, atomic_write, destination, finish, repository_root as find_repository_root
+from sync_common import add_sync_arguments, atomic_write, destination, finish, repository_root as find_repository_root
 
 
 def read_policy_file(path):

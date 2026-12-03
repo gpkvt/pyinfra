@@ -9,11 +9,7 @@ import sys
 from pathlib import Path
 from pprint import pformat
 
-# Direct execution sets sys.path to scripts/, not the repository root.
-if __package__ in (None, "") and "__file__" in globals():
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-
-from scripts.sync_common import add_sync_arguments, destination, finish, repository_root
+from sync_common import add_sync_arguments, destination, finish, repository_root
 
 
 COMPONENTS = {

@@ -138,10 +138,7 @@ if vscodium_config:
         utility = (scripts_dir / "sync-vscodium.py").read_text(encoding="utf-8")
         source = (
             "import sys, types\n"
-            "package = types.ModuleType('scripts')\n"
-            "package.__path__ = []\n"
-            "sys.modules['scripts'] = package\n"
-            "module = types.ModuleType('scripts.sync_common')\n"
+            "module = types.ModuleType('sync_common')\n"
             "sys.modules[module.__name__] = module\n"
             f"exec({shared!r}, module.__dict__)\n"
             f"exec({utility!r})\n"

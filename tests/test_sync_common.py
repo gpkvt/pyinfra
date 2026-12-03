@@ -4,7 +4,7 @@ import argparse
 
 import pytest
 
-from scripts.sync_common import add_sync_arguments, destination, finish
+from sync_common import add_sync_arguments, destination, finish
 
 
 def test_sync_common_cli_and_atomic_write(tmp_path, capsys):
