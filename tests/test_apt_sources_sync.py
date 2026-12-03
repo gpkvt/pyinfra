@@ -23,7 +23,7 @@ def test_discovery_and_explicit_key_mapping(tmp_path):
     )
     definitions = list(discover_sources(tmp_path))
     assert len(definitions) == 2
-    assert source_plan("", definitions)[0] == {}
+    assert not source_plan("", definitions)[0]
     urls = key_urls(["/etc/apt/keyrings/vendor.asc=https://vendor.example/key.asc"])
     added, usable = source_plan("", definitions, sync=True, urls=urls)
     assert len(added) == 1
