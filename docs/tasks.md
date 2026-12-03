@@ -100,7 +100,7 @@ These task modules are included on every full deployment.
 
 Use `python files/scripts/export_cosmic_config.py --dry-run` to preview supported live COSMIC settings before updating `group_data/@local.py`; omit `--dry-run` to apply the update. The exporter reads only settings managed by the COSMIC tasks, preserves management flags and unrelated host data, and leaves settings it cannot reliably reconstruct unchanged (including the numeric `anchor_gap` value).
 | `tasks/mullvad_extensions.py` | `mullvad_extensions` | Downloads configured browser extensions and reconciles managed `user.js` preferences in the distribution and existing default profile. |
-| `tasks/vscodium.py` | `vscodium` | Installs configured VSCodium extensions that are not already installed. |
+| `tasks/vscodium.py` | `vscodium` | Installs missing VSCodium extensions and merges configured user settings. |
 | `tasks/proton.py` | `proton` | Installs/configures selected Proton applications using the configured distribution sources. |
 | `tasks/cron.py` | Non-empty `cron_jobs` | Installs the cron package, ensures the daemon is enabled/running, and manages named user/root crontab entries. |
 
@@ -191,7 +191,7 @@ All persistent service data uses direct host-directory bind mounts below `~/.doc
 
 ### Browser and editor extensions
 
-Mullvad extension downloads are defined by extension IDs and URLs. The supplied local configuration includes Wallabagger for connecting the browser to the self-hosted Wallabag instance. VSCodium extension installation is additive: already-installed extensions are detected and left in place. Review external download sources before enabling either task.
+Mullvad extension downloads are defined by extension IDs and URLs. The supplied local configuration includes Wallabagger for connecting the browser to the self-hosted Wallabag instance. VSCodium extension installation is additive: already-installed extensions are detected and left in place. VSCodium user settings are optionally merged without replacing unmanaged keys; see [VSCodium reverse sync](configuration.md#vscodium-reverse-sync). Review external download sources before enabling either task.
 
 ### Proton
 

@@ -96,6 +96,39 @@
     "test_usbguard_sync_preview_write_and_idempotency",
     "test_usbguard_sync_refuses_concurrent_inventory_edit"
   ],
+  "files/scripts/sync-vscodium.py:atomic_write": [
+    "test_vscodium_inventory_preview_write_and_noop"
+  ],
+  "files/scripts/sync-vscodium.py:editor_running": [
+    "test_vscodium_inventory_preview_write_and_noop"
+  ],
+  "files/scripts/sync-vscodium.py:installed_extensions": [
+    "test_vscodium_inventory_preview_write_and_noop"
+  ],
+  "files/scripts/sync-vscodium.py:main": [
+    "test_vscodium_inventory_preview_write_and_noop"
+  ],
+  "files/scripts/sync-vscodium.py:parse_settings": [
+    "test_vscodium_jsonc_filter_and_reconcile"
+  ],
+  "files/scripts/sync-vscodium.py:portable_settings": [
+    "test_vscodium_jsonc_filter_and_reconcile"
+  ],
+  "files/scripts/sync-vscodium.py:portable_value": [
+    "test_vscodium_jsonc_filter_and_reconcile"
+  ],
+  "files/scripts/sync-vscodium.py:reconcile": [
+    "test_vscodium_jsonc_filter_and_reconcile"
+  ],
+  "files/scripts/sync-vscodium.py:repository_root": [
+    "test_vscodium_inventory_preview_write_and_noop"
+  ],
+  "files/scripts/sync-vscodium.py:unique_object": [
+    "test_vscodium_refuses_invalid_settings"
+  ],
+  "files/scripts/sync-vscodium.py:update_inventory": [
+    "test_vscodium_inventory_preview_write_and_noop"
+  ],
   "files/scripts/translate.py:is_audio_descriptor": [
     "test_is_audio_descriptor_respects_configuration"
   ],

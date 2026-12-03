@@ -60,7 +60,7 @@ The repository is organized into reusable task modules. Optional components are 
 <summary><strong>Desktop and workstation</strong></summary>
 
 - Flatpak applications and COSMIC desktop settings
-- Fonts, VSCodium extensions and Proton applications
+- Fonts, VSCodium settings and extensions, and Proton applications
 - Optional desktop utilities, printer/scanner support and maintenance tools
 - Power management, firmware/microcode tools and storage health utilities
 
@@ -230,6 +230,8 @@ whose writable layer must be retained.
 | [Pyinfra Manager](docs/pyinfra-manager.md) | Native COSMIC desktop application, settings and deployment safety |
 | [Releasing](docs/releasing.md) | Version tags and GitHub Releases |
 | [VS Code GPG Vault](vscode/gpg-vault/README.md) | Extension setup and usage |
+
+Use `sync-vscodium.py` to preview importing portable editor settings and installed extensions into local inventory; add `--write` to apply. See [VSCodium reverse sync](docs/configuration.md#vscodium-reverse-sync).
 
 ## Development and checks
 

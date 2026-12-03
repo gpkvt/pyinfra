@@ -167,8 +167,10 @@ ssh_keys = []  # SSH keypairs to generate; existing private keys are never overw
 # }.
 
 # Optional desktop applications and browser customization.
-vscodium = {  # VSCodium extension configuration.
+vscodium = {  # VSCodium user settings and extension configuration.
     "extensions": [],  # Marketplace extension IDs to install for the configured user.
+    "settings": {},  # JSON-compatible user settings to merge; empty leaves settings untouched.
+    # "settings_path": "/home/YOUR_USERNAME/.config/VSCodium/User/settings.json",  # Optional absolute path override.
 }
 proton = {  # Proton application configuration; defining this mapping enables the Proton task.
     # All application switches default to True when this mapping is enabled.
@@ -362,7 +364,7 @@ docker_power_save = []  # Docker container names (not Compose service names unle
 caddy_enabled = True  # Allow Caddy deployment for generated or manual sites.
 apparmor_enabled = True  # Master gate for loading apparmor_profiles.
 mullvad_browser_enabled = True  # Master gate for managing Mullvad extensions and preferences.
-vscodium_enabled = True  # Master gate for installing configured VSCodium extensions.
+vscodium_enabled = True  # Master gate for managing VSCodium extensions and settings.
 
 # Reverse proxy, certificates and background services.
 caddy_config = {}  # Manual non-Docker Caddy sites keyed by hostname.

@@ -1,0 +1,115 @@
+"""Regression tests for VSCodium synchronization and settings reconciliation."""
+
+import ast
+import runpy
+import subprocess
+
+import pytest
+
+from conftest import ROOT
+
+
+def load_sync():
+    """Load the standalone utility without invoking its CLI."""
+    return runpy.run_path(str(ROOT / "files/scripts/sync-vscodium.py"))
+
+
+def test_vscodium_jsonc_filter_and_reconcile(tmp_path):
+    sync = load_sync()
+    path = tmp_path / "User" / "settings.json"
+    path.parent.mkdir()
+    original = b'''{
+        // A comment
+        "editor.fontSize": 12,
+        "editor.fontFamily": "Mono",
+        "editor.example": "https://private.invalid",
+        "custom.apiKey": "private",
+        "[python]": {"editor.tabSize": 4,},
+    }'''
+    path.write_bytes(original)
+    path.chmod(0o640)
+    settings = sync["parse_settings"](original.decode())
+    assert sync["portable_settings"](settings) == {
+        "editor.fontSize": 12, "editor.fontFamily": "Mono",
+        "[python]": {"editor.tabSize": 4},
+    }
+    assert sync["portable_value"]({"token": "private"}) is False
+    assert sync["reconcile"](path, {"editor.fontSize": 12}) is False
+    assert sync["reconcile"](path, {"editor.fontSize": 14}) is True
+    assert path.read_bytes() == original
+    assert sync["reconcile"](path, {"editor.fontSize": 14}, apply=True) is True
+    assert sync["parse_settings"](path.read_text()) == {**settings, "editor.fontSize": 14}
+    assert path.stat().st_mode & 0o777 == 0o640
+    before = path.stat().st_mtime_ns
+    assert sync["reconcile"](path, {"editor.fontSize": 14}, apply=True) is False
+    assert path.stat().st_mtime_ns == before
+
+
+@pytest.mark.parametrize("source", ['{"a":1,"a":2}', '[]', '{"a":NaN}', '{broken'])
+def test_vscodium_refuses_invalid_settings(source):
+    with pytest.raises(ValueError):
+        load_sync()["parse_settings"](source)
+
+
+def test_vscodium_inventory_preview_write_and_noop(tmp_path, monkeypatch, capsys):
+    sync = load_sync()
+    (tmp_path / "group_data").mkdir()
+    (tmp_path / "deploy.py").touch()
+    monkeypatch.chdir(tmp_path)
+    assert sync["repository_root"]() == tmp_path
+    inventory = tmp_path / "group_data/@local.py"
+    original = 'other = undefined()\\nvscodium = {"custom": True}\\n'.replace("\\n", "\n")
+    inventory.write_text(original)
+    settings = tmp_path / "settings.json"
+    settings.write_text('{"editor.fontSize": 14, "custom.token": "private"}')
+    monkeypatch.setattr(sync["main"].__globals__["os"], "getuid", lambda: inventory.stat().st_uid or 1000)
+
+    def cli(command, **_kwargs):
+        if command[0] == "pgrep":
+            return subprocess.CompletedProcess(command, 0)
+        assert command == ["codium", "--list-extensions"]
+        return subprocess.CompletedProcess(command, 0, stdout="Vendor.Tool\nvendor.tool\n")
+
+    monkeypatch.setattr(sync["main"].__globals__["subprocess"], "run", cli)
+    # CI runs as an ordinary user; emulate nonroot only for preview in root environments.
+    args = ["--settings-file", str(settings)]
+    sync["main"](args)
+    captured = capsys.readouterr()
+    assert "Preview only" in captured.out
+    assert "running" in captured.err
+    assert "private" not in captured.out
+    assert inventory.read_text() == original
+    monkeypatch.setattr(sync["main"].__globals__["os"], "getuid", lambda: inventory.stat().st_uid)
+    updated = sync["update_inventory"](original, ["vendor.tool"], {"editor.fontSize": 14})
+    if inventory.stat().st_uid:
+        sync["main"]([*args, "--write"])
+        assert inventory.read_text() == updated
+        before = inventory.stat().st_mtime_ns
+        sync["main"]([*args, "--write"])
+        assert inventory.stat().st_mtime_ns == before
+    else:
+        sync["atomic_write"](inventory, original.encode(), updated.encode())
+    assert updated.startswith("other = undefined()\n")
+    mapping = ast.literal_eval(ast.parse(updated).body[1].value)
+    assert mapping == {"custom": True, "extensions": ["vendor.tool"],
+                       "settings": {"editor.fontSize": 14}}
+    assert sync["update_inventory"](updated, ["vendor.tool"], {"editor.fontSize": 14}) == updated
+    assert sync["installed_extensions"]() == ["vendor.tool"]
+    assert sync["editor_running"]() is True
+    with pytest.raises(ValueError):
+        sync["atomic_write"](inventory, b"stale", b"new")
+    with pytest.raises(ValueError):
+        sync["update_inventory"]("vscodium = {}\\nvscodium = {}\\n".replace("\\n", "\n"), [], {})
+
+
+def test_vscodium_reconcile_missing_and_symlink(tmp_path):
+    sync = load_sync()
+    path = tmp_path / "User/settings.json"
+    assert sync["reconcile"](path, {"editor.fontSize": 14})
+    assert not path.parent.exists()
+    assert sync["reconcile"](path, {"editor.fontSize": 14}, apply=True)
+    assert path.stat().st_mode & 0o777 == 0o600
+    link = tmp_path / "link.json"
+    link.symlink_to(path)
+    with pytest.raises(ValueError):
+        sync["reconcile"](link, {})
