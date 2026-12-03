@@ -47,7 +47,7 @@ dev = [
     "pytest",
     "pytest-cov",
     "pre-commit",
-    "pylint==3.3.7",
+    "pylint==4.0.9",
     "mkdocs>=1.6,<2",
 ]
 
