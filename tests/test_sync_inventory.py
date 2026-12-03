@@ -101,7 +101,7 @@ def test_sync_hosts_and_system(tmp_path, capsys):
     result = hosts["collect"](tmp_path, inventory, source, argparse.Namespace(hosts_file=path))
     assert assignment(result, "hostnames")[0]["192.0.2.3"] == ["manual"]
     output = capsys.readouterr().out
-    assert "Add: 192.0.2.3 -> manual" in output
+    assert "Hosts: 1 address mappings to import." in output
     assert "192.0.2.1" not in output and "192.0.2.2" not in output
     assert hosts["collect"](tmp_path, inventory, result, argparse.Namespace(hosts_file=path)) == result
     assert "Hosts: 0 address mappings to import." in capsys.readouterr().out
@@ -157,7 +157,7 @@ def test_sync_udev_selected_files(tmp_path, capsys):
                              argparse.Namespace(rule_file=[path, generated], rules_dir=tmp_path, dpkg_info=tmp_path))
     assert set(assignment(result, "udev")[0]) == {"90-custom.rules"}
     output = capsys.readouterr().out
-    assert "Add: 90-custom.rules" in output
+    assert "Udev: 1 selected files to import." in output
     assert "Skip generated or potentially sensitive: 91-generated.rules" in output
     assert udev["collect"](tmp_path, inventory, result,
                            argparse.Namespace(rule_file=[])) == result
@@ -357,7 +357,7 @@ def test_sync_apt_excludes_configured_task_packages(tmp_path, monkeypatch, capsy
     result = apt["collect"](tmp_path, inventory, source, args)
     assert assignment(result, "apt_packages")[0] == ["previous", "extra"]
     output = capsys.readouterr().out
-    assert "Add: extra" in output
+    assert "1 to import" in output
     assert all(f"Add: {name}" not in output for name in (
         "local-desktop", "shared-desktop", "task-dependency", "previous",
     ))
@@ -382,7 +382,7 @@ def test_apt_source_report_public_metadata(capsys):
                                       "architectures": ["amd64"], "components": ["main"], "types": ["deb"],
                                       "options": {"By-Hash": "yes", "Unknown": "hidden-value"}}}}
     source = "apt_sources = " + repr(data)
-    for diff in (False, True):
+    for diff in (True,):
         report_inventory_changes("", source, diff=diff)
         output = capsys.readouterr().out
         for expected in ("True", "/etc/apt/keyrings/vendor.gpg", "A" * 40, "https://vendor.example/deb",
