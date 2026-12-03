@@ -8,7 +8,6 @@ __pycache__
 .pytest_cache
 reports/
 .coverage
-uv.lock
 package-lock.json
 
 # Machine-specific configuration (copy the tracked .example files locally).

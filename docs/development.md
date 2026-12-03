@@ -17,12 +17,12 @@ This guide covers local development, validation and the conventions used when ex
 
 ## Development environment
 
-The project requires Python 3.12 or newer. Runtime dependencies are declared in `pyproject.toml` and mirrored in `requirements.txt`; development tools are in the `dev` dependency group. `uv.lock` is intentionally ignored by Git and is generated locally by uv, so it is not a repository-pinned lockfile.
+The project requires Python 3.12 or newer. Runtime dependencies are declared in `pyproject.toml` and mirrored in `requirements.txt`; development tools are in the `dev` dependency group. The tracked `uv.lock` pins the resolved runtime and development dependency graph, including distribution hashes.
 
 Install [uv](https://docs.astral.sh/uv/) if it is not already available, then synchronize the environment:
 
 ```bash
-uv sync --dev
+uv sync --locked --dev
 uv run pre-commit install
 ```
 
@@ -32,7 +32,7 @@ Activate the created virtual environment when running commands interactively:
 source .venv/bin/activate
 ```
 
-After changing dependencies in `pyproject.toml`, run `uv lock` and `uv sync --dev` to refresh the local environment. When adding or changing runtime dependencies, also update `requirements.txt`, because deployment environments install from that file. Prefer `uv add PACKAGE` for runtime dependencies and `uv add --dev PACKAGE` for development dependencies.
+After changing dependencies in `pyproject.toml`, run `make lock` and `make sync` to refresh the lock, compatibility requirements files and local environment. When adding or changing runtime dependencies, also update `requirements.txt`, because deployment environments install from that file. Prefer `uv add PACKAGE` for runtime dependencies and `uv add --dev PACKAGE` for development dependencies.
 
 ## Makefile shortcuts
 
@@ -40,7 +40,8 @@ The repository root includes a `Makefile` for common development and deployment 
 
 | Target | Purpose |
 | --- | --- |
-| `make sync` | Run `uv sync --dev`. |
+| `make sync` | Run `uv sync --locked --dev`. |
+| `make lock` | Resolve dependencies and refresh compatibility requirements exports. |
 | `make hooks` | Install the pre-commit Git hooks. |
 | `make lint` | Run required pre-commit hooks against tracked files. |
 | `make lint-advisory` | Report complexity findings without making them required merge checks. |
@@ -86,7 +87,7 @@ Run the mocked task regression tests in the synchronized development environment
 make test
 ```
 
-The tests stub pyinfra host, fact and operation APIs. They check task-module evaluation and selected helper behavior without connecting to or changing a real host. Run these checks locally before submitting a pull request. GitHub Actions invokes the same `make test`, `make lint` and `make docs` commands on pull requests and changes to `main`; the real deployment test is restricted to temporary fixture files, not personal or production systems. Required failures remain blocking. CI cancels superseded validation runs, caches uv dependencies and pins the development-tool versions. Direct tool pins reduce version drift; transitive dependencies are not fully locked until a verified `uv.lock` is committed.
+The tests stub pyinfra host, fact and operation APIs. They check task-module evaluation and selected helper behavior without connecting to or changing a real host. Run these checks locally before submitting a pull request. GitHub Actions invokes the same `make test`, `make lint` and `make docs` commands on pull requests and changes to `main`; the real deployment test is restricted to temporary fixture files, not personal or production systems. Required failures remain blocking. CI cancels superseded validation runs, caches uv dependencies and pins the development-tool versions. Locked installs fail if the manifest and lock disagree. Dependabot uses the uv ecosystem; regenerate the compatibility requirements exports in dependency-update PRs before merging.
 
 The website changelog is generated directly from the root `CHANGELOG.md` by a MkDocs hook. Edit only that source; no duplicate Markdown file is maintained under `docs/`.
 
@@ -106,7 +107,7 @@ Run `make check` before pushing. Distinguish application regressions from assert
 
 ## Deployment validation
 
-The pytest suite includes a real pyinfra integration test for COSMIC appearance, using only an isolated temporary home and a generated inventory without sudo. It checks dry-run safety, first deployment, permissions, zero-change repeat deployment and repair of drift. Run it separately with `uv run pytest tests/test_real_deployment.py -q`. Other tasks continue to use mocked regression tests; full service and Docker lifecycle integration coverage remains a separate goal. For infrastructure changes, review a pyinfra dry run against a disposable or otherwise recoverable target before applying changes. A second deployment against an already-converged target should report no changes. Do not use production hosts as test targets.
+The pytest suite includes a real pyinfra integration test for COSMIC appearance, using only an isolated temporary home and a generated inventory without sudo. It checks dry-run safety, first deployment, permissions, zero-change repeat deployment and repair of drift. Run it separately with `uv run pytest tests/test_real_deployment.py -q`. Docker image inspection regression tests execute the generated shell against controlled Docker responses, including missing containers, stale images and inspection failures. They do not start containers. Other tasks continue to use mocked regression tests; full service and Docker lifecycle integration coverage remains a separate goal. For infrastructure changes, review a pyinfra dry run against a disposable or otherwise recoverable target before applying changes. A second deployment against an already-converged target should report no changes. Do not use production hosts as test targets.
 
 ## Configured checks
 

@@ -3,7 +3,7 @@ version: 2
 
 updates:
   # Python dependencies
-  - package-ecosystem: pip
+  - package-ecosystem: uv
     directory: "/"
     schedule:
       interval: weekly
@@ -11,7 +11,7 @@ updates:
       time: "08:00"
       timezone: Europe/Amsterdam
     open-pull-requests-limit: 5
-    # pyinfra 3.11.1 requires cyclopts 4.x and python-dateutil 2.x.
+    # pyinfra currently requires cyclopts 4.x and python-dateutil 2.x.
     ignore:
       - dependency-name: cyclopts
         update-types:

@@ -34,15 +34,17 @@ jobs:
         with:
           path: ~/.cache/uv
           key: >-
-            ${{ runner.os }}-uv-3.12-${{ hashFiles('pyproject.toml') }}
-      - name: Generate initial dependency lock
-        run: |
-          uv lock --default-index https://pypi.org/simple
-          uv lock --check
-          sha256sum uv.lock
-          sed 's/^/LOCKFILE:/' uv.lock
+            ${{ runner.os }}-uv-3.12-${{ hashFiles('uv.lock') }}
       - name: Install development dependencies
-        run: uv sync --dev
+        run: uv sync --locked --dev
+      - name: Export initial compatibility requirements
+        run: |
+          echo 'Expected lock SHA-256:'
+          sha256sum uv.lock
+          uv export --locked --no-dev --no-emit-project --no-hashes \
+            --no-annotate --no-header | sed 's/^/RUNTIME:/'
+          uv export --locked --no-emit-project --no-hashes \
+            --no-annotate --no-header | sed 's/^/DEVELOPMENT:/'
       - name: Run pytest
         id: pytest
         run: make test
