@@ -2,6 +2,7 @@
 
 import ast
 import difflib
+from hashlib import sha256
 import json
 import os
 import re
@@ -217,10 +218,80 @@ def display_string(path, value):
     return repr(value) if pattern and re.fullmatch(pattern, value) else "[redacted]"
 
 
+def display_apt_key(parts, value):
+    """Show public key identifiers and summarize key material, never dump it."""
+    if parts == ("path",) and re.fullmatch(
+        r"/(?:etc/apt/keyrings|usr/share/keyrings)/[A-Za-z0-9_.-]+\.(?:gpg|asc|key)", value
+    ):
+        return repr(value)
+    if parts == ("url",) and safe_apt_url(value):
+        return repr(value)
+    if len(parts) == 2 and parts[0] == "fingerprints" and re.fullmatch(r"[A-Fa-f0-9]{40}|[A-Fa-f0-9]{64}", value):
+        return repr(value)
+    if parts == ("public_data",) and len(value) <= 2 * 1024 * 1024 and re.fullmatch(r"(?:[A-Fa-f0-9]{2})+", value):
+        data = bytes.fromhex(value)
+        return f"[public key data: {len(data)} bytes, SHA-256 {sha256(data).hexdigest()}]"
+    return "[redacted]"
+
+
+def safe_apt_url(value):
+    """Allow only public HTTP(S) repository URLs without authentication or queries."""
+    return bool(re.fullmatch(r"https?://[A-Za-z0-9.-]+(?::[0-9]+)?/[A-Za-z0-9._~+/-]*", value))
+
+
+def display_apt_source(path, value):
+    """Render explicitly recognized APT fields before the generic privacy filter."""
+    parts = path[2:]
+    if parts == ("enabled",) and isinstance(value, bool):
+        return repr(value)
+    if not isinstance(value, str):
+        return "[redacted]"
+    if parts[:1] == ("key",):
+        return display_apt_key(parts[1:], value)
+    if parts[:1] == ("keys",) and len(parts) >= 3 and re.fullmatch(r"\[\d+\]", parts[1]):
+        return display_apt_key(parts[2:], value)
+    if len(parts) == 2 and parts[0] in {"inline_fingerprints", "signed_by_fingerprints"}:
+        if re.fullmatch(r"(?:[A-Fa-f0-9]{40}|[A-Fa-f0-9]{64})!?", value):
+            return repr(value)
+    if parts == ("inline_key",):
+        if value.startswith("-----BEGIN PGP PUBLIC KEY BLOCK-----\n") and value.rstrip().endswith("-----END PGP PUBLIC KEY BLOCK-----"):
+            data = value.encode("utf-8")
+            return f"[inline public key: {len(data)} bytes, SHA-256 {sha256(data).hexdigest()}]"
+    if parts[:1] == ("repository",):
+        return display_apt_repository(parts[1:], value)
+    return "[redacted]"
+
+
+def display_apt_repository(parts, value):
+    """Show ordinary source metadata and known non-sensitive APT option values."""
+    if parts == ("url",) and safe_apt_url(value):
+        return repr(value)
+    if parts == ("distribution",) and re.fullmatch(r"[A-Za-z0-9_.+/-]+", value):
+        return repr(value)
+    if len(parts) == 2 and re.fullmatch(r"\[\d+\]", parts[1]):
+        if parts[0] in {"architectures", "components", "types"} and re.fullmatch(r"[A-Za-z0-9_.+/-]+", value):
+            return repr(value)
+    if len(parts) >= 2 and parts[0] == "options":
+        option = parts[1].lower()
+        known = {
+            "architectures-add", "architectures-remove", "languages", "languages-add", "languages-remove",
+            "targets", "targets-add", "targets-remove", "pdiffs", "by-hash", "snapshot", "valid-until-min",
+            "valid-until-max", "check-valid-until", "check-date", "date-max-future", "trusted",
+            "allow-insecure", "allow-weak", "allow-downgrade-to-insecure",
+        }
+        if option in known and re.fullmatch(r"[A-Za-z0-9_.,:/+@!% =~-]+", value):
+            return repr(value)
+    return "[redacted]"
+
+
 def display_value(path, value):
     """Reveal only explicitly understood non-sensitive values."""
     root, key = path[0], path[-1]
-    if any(SENSITIVE.search(part) for part in path) or contains_secret(value):
+    if contains_secret(value):
+        return "[redacted]"
+    if root == "apt_sources":
+        return display_apt_source(path, value)
+    if any(SENSITIVE.search(part) for part in path):
         return "[redacted]"
     if root == "workstation" and path[:2] == ("workstation", "cosmic"):
         return display_cosmic_value(path, value)

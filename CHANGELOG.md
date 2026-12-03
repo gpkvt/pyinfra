@@ -8,6 +8,8 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ### Fixed
 
+- Show public APT repository metadata and signing-key fingerprints in synchronization reports; summarize key data without exposing credentials.
+
 - Preserve additional safe APT repository options, disabled definitions and fingerprint-only signing restrictions during reverse sync.
 
 - Preserve Deb822 inline public signing keys and multiple explicit APT keyring references, including fingerprint restrictions.
