@@ -2,7 +2,7 @@
 repos:
   # General file checks
   - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v5.0.0
+    rev: v6.0.0
     hooks:
       - id: check-added-large-files
         args: [--maxkb=2000]
@@ -21,8 +21,6 @@ repos:
         name: pylint
         entry: uv run python -m pylint
         language: system
-        args:
-          - --disable=C0301,W0105,C0116,R0903,R0801,C0115,C0103
         types: [python]
 
   # YAML linting
@@ -31,12 +29,3 @@ repos:
     hooks:
       - id: yamllint
         args: [-s]
-
-  # JSON linting
-  - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v6.0.0
-    hooks:
-      - id: pretty-format-json
-        name: jsonlint
-        args: [--autofix]
-        types: [json]

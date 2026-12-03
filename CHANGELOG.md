@@ -24,6 +24,8 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ### Changed
 
+- Unify local and CI checks through Makefile targets, pin development tools, cache dependencies, report sanitized pytest failure summaries, and separate advisory complexity findings from required lint checks.
+
 - Explain synchronization CLI destinations, source options and preview defaults; include udev usage examples and report selected/skipped rule filenames.
 
 - List proposed IP addresses and hostname aliases in hosts synchronization summaries.

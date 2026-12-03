@@ -3,6 +3,8 @@
 import ast
 from pathlib import Path
 
+import yaml
+
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
@@ -12,9 +14,9 @@ DEPLOY = ROOT / "deploy.py"
 
 
 CHECK_COMMANDS = {
-    "pytest.yml": "uv run pytest tests/ -v",
-    "pre-commit.yml": "pre-commit run --all-files",
-    "docs.yml": "mkdocs build --strict",
+    "pytest.yml": "make test",
+    "pre-commit.yml": "make lint",
+    "docs.yml": "make docs",
 }
 
 
@@ -25,35 +27,61 @@ def test_actions_workflows_run_validation_on_prs_and_main():
     assert found == set(CHECK_COMMANDS) | {"publish-pages.yml"}
 
     for filename, command in CHECK_COMMANDS.items():
-        workflow = (WORKFLOWS / filename).read_text(encoding="utf-8")
-        assert "'on':" in workflow
-        assert "  push:\n    branches:\n      - main" in workflow
-        assert "  pull_request:" in workflow
-        assert "  workflow_dispatch:" in workflow
-        assert "permissions:\n  contents: read" in workflow
-        assert "uses: actions/checkout@v7" in workflow
-        assert "uses: actions/setup-python@v7" in workflow
-        assert "python-version: '3.12'" in workflow
-        assert command in workflow
-        assert "peaceiris/actions-gh-pages" not in workflow
-        assert "pyinfra inventory.py deploy.py" not in workflow
+        workflow = yaml.safe_load((WORKFLOWS / filename).read_text(encoding="utf-8"))
+        assert "main" in workflow["on"]["push"]["branches"], filename
+        assert {"pull_request", "workflow_dispatch"} <= workflow["on"].keys(), filename
+        assert workflow["permissions"] == {"contents": "read"}, filename
+        assert workflow["concurrency"]["cancel-in-progress"] is True, filename
+        steps = [step for job in workflow["jobs"].values() for step in job["steps"]]
+        assert any(step.get("uses", "").startswith("actions/checkout@") for step in steps), filename
+        assert any(step.get("uses", "").startswith("actions/setup-python@")
+                   and step.get("with", {}).get("python-version") == "3.12" for step in steps), filename
+        required = [step for step in steps if step.get("run") == command]
+        assert required and all(not step.get("continue-on-error", False) for step in required), filename
+        assert all(not job.get("continue-on-error", False) for job in workflow["jobs"].values()), filename
+        assert all(job.get("permissions", {"contents": "read"}) == {"contents": "read"}
+                   for job in workflow["jobs"].values()), filename
+        assert all("peaceiris/actions-gh-pages" not in step.get("uses", "")
+                   and "pyinfra inventory.py deploy.py" not in step.get("run", "")
+                   and "make deploy" not in step.get("run", "") for step in steps), filename
+
+
+def test_only_complexity_is_an_advisory_ci_check():
+    """Functional validation cannot be masked by continue-on-error."""
+    for filename in CHECK_COMMANDS:
+        workflow = yaml.safe_load((WORKFLOWS / filename).read_text(encoding="utf-8"))
+        advisory = [step.get("run") for job in workflow["jobs"].values()
+                    for step in job["steps"] if step.get("continue-on-error", False)]
+        assert advisory == (["make lint-advisory"] if filename == "pre-commit.yml" else [])
+
+
+def test_pytest_uploads_only_sanitized_results():
+    """Keep raw failure messages out of retained artifacts."""
+    workflow = yaml.safe_load((WORKFLOWS / "pytest.yml").read_text(encoding="utf-8"))
+    steps = [step for job in workflow["jobs"].values() for step in job["steps"]]
+    uploads = [step for step in steps if step.get("uses", "").startswith("actions/upload-artifact@")]
+    assert uploads
+    assert all(step["with"]["path"] == "reports/pytest-summary.xml" for step in uploads)
+    assert any("pytest_report.py" in step.get("run", "") for step in steps)
 
 
 def test_pages_publication_is_manual_and_builds_main_before_publishing():
     """Publication requires explicit dispatch and a main-branch checkout."""
-    workflow = (WORKFLOWS / "publish-pages.yml").read_text(encoding="utf-8")
-    assert "'on':\n  workflow_dispatch:" in workflow
-    assert "  push:" not in workflow
-    assert "  pull_request:" not in workflow
-    assert "    permissions:\n      contents: write" in workflow
-    assert "  contents: read" in workflow
-    assert "ref: main" in workflow
-    assert "group: pages-publish" in workflow
-    assert "cancel-in-progress: false" in workflow
-    assert "run: mkdocs build --strict" in workflow
-    assert "uses: peaceiris/actions-gh-pages@v4" in workflow
-    assert "publish_branch: gh-pages" in workflow
-    assert "publish_dir: ./site" in workflow
+    workflow = yaml.safe_load((WORKFLOWS / "publish-pages.yml").read_text(encoding="utf-8"))
+    assert set(workflow["on"]) == {"workflow_dispatch"}
+    assert workflow["permissions"] == {"contents": "read"}
+    assert workflow["concurrency"] == {"group": "pages-publish", "cancel-in-progress": False}
+    job = workflow["jobs"]["publish"]
+    assert job["permissions"] == {"contents": "write"}
+    steps = job["steps"]
+    checkout = next(step for step in steps if step.get("uses", "").startswith("actions/checkout@"))
+    publish = next(step for step in steps if step.get("uses", "").startswith("peaceiris/actions-gh-pages@"))
+    build = next(step for step in steps if step.get("run") == "make docs")
+    assert checkout["with"]["ref"] == "main"
+    assert steps.index(checkout) < steps.index(build) < steps.index(publish)
+    assert not build.get("continue-on-error", False)
+    assert publish["with"]["publish_branch"] == "gh-pages"
+    assert publish["with"]["publish_dir"] == "./site"
 
 
 def test_readme_badges_link_to_main_branch_check_results():

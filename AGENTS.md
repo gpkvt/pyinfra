@@ -65,7 +65,11 @@ These requirements apply throughout the repository. This project uses Python 3.1
 - Test both changed and unchanged states; verify no-op behavior explicitly. Cover relevant edge cases, optional configuration and failure conditions.
 - For Docker lifecycle changes, cover paused, stopped, running and absent containers as relevant, and verify persistent data is preserved.
 - Keep tests isolated from execution order, real credentials and machine-specific state.
-- Run the existing checks, especially pytest and pre-commit. Follow repository formatting, linting and coding conventions.
+- Run the same required checks as CI through `make check`; follow repository formatting, linting and coding conventions. Review advisory complexity findings separately. Never reclassify a functional, security or correctness check as advisory merely to pass CI.
+- Assert behavior, resulting state and necessary/prohibited side effects. Exact operation counts, ordering or output text require a documented contract; do not make incidental implementation details merge blockers.
+- Use unique synthetic secret values in privacy tests; verify they are absent from output and persisted configuration. Avoid broad substring assertions that match harmless wording.
+- Test fixtures must be deterministic and explicitly represent relevant external state; distinguish unexpected fact requests from intentionally empty results.
+- CI summaries and artifacts must exclude secret values, raw captured test output and sensitive parameter IDs. Report the failing test or rule and a reproduction command. Distinguish application bugs, test defects, tooling failures and advisory findings.
 - Never weaken, skip or remove tests merely to make CI pass. Report checks that could not be run or verified.
 - Do not run real deployments against production or personal systems merely to test a change.
 

@@ -43,17 +43,26 @@ dependencies = [
 
 [dependency-groups]
 dev = [
-    "deptry",
-    "pytest",
-    "pytest-cov",
-    "pre-commit",
+    "deptry==0.25.1",
+    "pytest==9.2.0",
+    "pytest-cov==7.1.0",
+    "pre-commit==4.7.0",
     "pylint==4.0.9",
-    "mkdocs>=1.6,<2",
+    "mkdocs==1.6.1",
+    "mkdocs-material==9.8.2",
+    "pyyaml==6.0.4",
 ]
 
 [tool.pylint.main]
 # pre-commit can lint subdirectory files in separate batches.
 init-hook = "import os, sys; sys.path[:0] = [os.getcwd(), os.path.join(os.getcwd(), 'scripts')]"
+
+[tool.pylint.messages_control]
+# Complexity is checked separately by make lint-advisory, not a merge gate.
+disable = [
+    "C0301", "W0105", "C0116", "R0903", "R0801", "C0115", "C0103",
+    "R0911", "R0912", "R0913", "R0914", "R0915", "R0917",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

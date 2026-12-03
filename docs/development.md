@@ -42,10 +42,12 @@ The repository root includes a `Makefile` for common development and deployment 
 | --- | --- |
 | `make sync` | Run `uv sync --dev`. |
 | `make hooks` | Install the pre-commit Git hooks. |
-| `make lint` | Run all pre-commit hooks against tracked files. |
+| `make lint` | Run required pre-commit hooks against tracked files. |
+| `make lint-advisory` | Report complexity findings without making them required merge checks. |
+| `make docs` | Build documentation in strict mode. |
 | `make test` | Run the pytest suite. |
 | `make compile` | Check Python and shell syntax, to check syntax. |
-| `make check` | Run lint, tests and syntax checks. |
+| `make check` | Run required lint, tests, syntax and documentation checks, then report advisory complexity findings. |
 | `make dry-run` | Preview deployment with `--dry --diff`. |
 | `make deploy` | Apply the deployment with `--diff`. |
 
@@ -56,7 +58,7 @@ make dry-run TARGET_ARGS="--limit hostname"
 make deploy TARGET_ARGS="--limit hostname"
 ```
 
-You can also override `INVENTORY`, `DEPLOY`, `UV`, `PYTHON`, `PYTEST`, `PRE_COMMIT` or `PYINFRA` when using a different executable or deployment entry point. Review the preview before running `make deploy`; the Makefile does not replace the deployment safety checks described below.
+You can also override `INVENTORY`, `DEPLOY`, `UV`, `PYTHON`, `PYTEST`, `PRE_COMMIT`, `MKDOCS` or `PYINFRA` when using a different executable or deployment entry point. Review the preview before running `make deploy`; the Makefile does not replace the deployment safety checks described below.
 
 ## Run checks
 
@@ -74,23 +76,29 @@ uv run pre-commit run check-yaml --all-files
 uv run pre-commit run check-json --all-files
 ```
 
-Run Pylint directly with `uv run python -m pylint *.py` for the root Python files, or use the Pylint hook for all tracked Python files. The hook uses the project environment and repository root so runtime imports are checked. The standalone subtitle translator uses a separately documented environment; only its optional dependency imports are exempt from import-error checking. Narrow exceptions for pyinfra's decorated operation return values and custom fact signatures preserve static checks elsewhere. Pylint's version is declared in `pyproject.toml`; hook arguments and other hook versions are in `.pre-commit-config.yaml`.
+Run Pylint directly with `uv run python -m pylint *.py` for the root Python files, or use the Pylint hook for all tracked Python files. The hook uses the project environment and repository root so runtime imports are checked. The standalone subtitle translator uses a separately documented environment; only its optional dependency imports are exempt from import-error checking. Narrow exceptions for pyinfra's decorated operation return values and custom fact signatures preserve static checks elsewhere. Pylint's version and required-rule configuration are declared in `pyproject.toml`; hook definitions and other hook versions are in `.pre-commit-config.yaml`. The complexity thresholds for branches, returns, local variables, arguments and statements remain visible through `make lint-advisory`, but do not block merges. Import errors, undefined variables and other previously required checks remain required.
 
 ## Run the test suite
 
 Run the mocked task regression tests in the synchronized development environment:
 
 ```bash
-uv run pytest tests/ -v
+make test
 ```
 
-The tests stub pyinfra host, fact and operation APIs. They check task-module evaluation and selected helper behavior without connecting to or changing a real host. Run these checks locally before submitting a pull request. GitHub Actions also runs pytest, pre-commit and strict MkDocs validation on pull requests and changes to `main`; none of these checks deploy to a host.
+The tests stub pyinfra host, fact and operation APIs. They check task-module evaluation and selected helper behavior without connecting to or changing a real host. Run these checks locally before submitting a pull request. GitHub Actions invokes the same `make test`, `make lint` and `make docs` commands on pull requests and changes to `main`; none of these checks deploy to a host. Required failures remain blocking. CI cancels superseded validation runs, caches uv dependencies and pins the development-tool versions. Direct tool pins reduce version drift; transitive dependencies are not fully locked until a verified `uv.lock` is committed.
 
 The website changelog is generated directly from the root `CHANGELOG.md` by a MkDocs hook. Edit only that source; no duplicate Markdown file is maintained under `docs/`.
 
-Check the documentation site with `mkdocs build --strict` (after installing MkDocs Material). Publishing to GitHub Pages is **manual only**: open the repository's **Actions** tab, select **Publish GitHub Pages**, and click **Run workflow**. The publishing job checks out `main`, builds the site with `mkdocs build --strict`, and updates the `gh-pages` branch. There is no publication on push or pull request. For local desktop application builds, see [Pyinfra Manager](pyinfra-manager.md).
+Check the documentation site with `make docs` (MkDocs Material is included in the development dependency group). Publishing to GitHub Pages is **manual only**: open the repository's **Actions** tab, select **Publish GitHub Pages**, and click **Run workflow**. The publishing job checks out `main`, builds the site with `make docs` (strict MkDocs validation), and updates the `gh-pages` branch. There is no publication on push or pull request. For local desktop application builds, see [Pyinfra Manager](pyinfra-manager.md).
 
 The coverage inventory in `.github/ci/task_coverage.json` enumerates every Python task module and every file under `files/scripts/` and `scripts/`. The `tests/test_task_coverage.py` checks that the inventory cannot silently omit new or removed files, that every task module is explicitly classified, and that Python and shell utility sources pass syntax validation. It also evaluates every deployment module in a mocked pyinfra context with safe fixtures and requires each module to schedule at least one operation; dispatchers must include at least one child task. The `helper` classification is reserved for shared code that does not itself schedule pyinfra operations. These module smoke tests validate deployment preparation and operation scheduling, not changes on a live host. Use a disposable target for any real deployment validation. A separate behavioral coverage map in `tests/function_coverage.json` links every Python function in `tasks/`, `files/scripts/` and `scripts/` to one or more pytest cases. `tests/test_function_coverage.py` compares that map against the AST-discovered function inventory and verifies that mapped tests exist and assert results or expected exceptions. Keep the map synchronized when adding, removing or renaming functions. The mapping is an inventory guard, not a substitute for reviewing whether each test asserts the function's expected outputs, side effects and no-op behavior.
+
+## Diagnosing CI failures
+
+The Actions run summary identifies the result of each required check and the advisory complexity step. Pytest uses concise tracebacks and produces a JUnit report under the ignored `reports/` directory. CI uploads only a sanitized report with test identities and statuses; assertion values, captured output and parameter IDs are omitted. Use the full job log or reproduce a failing test locally with `uv run pytest -k TEST_NAME`. Test fixtures must use synthetic values only. If dependency setup or collection fails before pytest can write a report, the summary directs you to the setup and collection steps.
+
+Run `make check` before pushing. Distinguish application regressions from assertion defects, environment failures and advisory maintainability findings. Fix behavior rather than removing checks to obtain a passing result.
 
 ## Deployment validation
 
@@ -103,11 +111,12 @@ The project does not run automated deployment checks. For infrastructure changes
 | `check-added-large-files` | Rejects newly added files over the configured size limit (2000 KB). |
 | `check-yaml` | Validates YAML syntax. |
 | `check-json` | Validates JSON syntax. |
-| `pretty-format-json` / `jsonlint` | Formats JSON using the configured hook arguments. |
+| `pretty-format-json` | Formats JSON using the configured hook arguments. |
 | `trailing-whitespace` | Removes trailing whitespace. |
 | `end-of-file-fixer` | Ensures a final newline. |
 | `check-merge-conflict` | Detects unresolved merge markers. |
-| `pylint` | Lints Python files with the configured disabled-message list. |
+| `pylint` | Required Python lint checks with the configuration in `pyproject.toml`. |
+| `make lint-advisory` | Reports complexity thresholds separately; review findings for actual maintainability risks. |
 | `yamllint` | Lints YAML in strict mode. |
 
 Some hooks modify files automatically. Review the resulting diff after running them.
