@@ -24,6 +24,8 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ### Changed
 
+- Exercise real pyinfra dry runs, first deployment, convergence and drift repair against an isolated COSMIC configuration fixture.
+
 - Replace manual function-to-test mappings with measured line and branch coverage; strengthen the shared harness with independent operation results and explicit strict fact fixtures.
 
 - Make regression assertions focus on batched extension checks, package compatibility ranges, actual APT imports and unique synthetic credential values rather than incidental counts or wording.

@@ -86,7 +86,7 @@ Run the mocked task regression tests in the synchronized development environment
 make test
 ```
 
-The tests stub pyinfra host, fact and operation APIs. They check task-module evaluation and selected helper behavior without connecting to or changing a real host. Run these checks locally before submitting a pull request. GitHub Actions invokes the same `make test`, `make lint` and `make docs` commands on pull requests and changes to `main`; none of these checks deploy to a host. Required failures remain blocking. CI cancels superseded validation runs, caches uv dependencies and pins the development-tool versions. Direct tool pins reduce version drift; transitive dependencies are not fully locked until a verified `uv.lock` is committed.
+The tests stub pyinfra host, fact and operation APIs. They check task-module evaluation and selected helper behavior without connecting to or changing a real host. Run these checks locally before submitting a pull request. GitHub Actions invokes the same `make test`, `make lint` and `make docs` commands on pull requests and changes to `main`; the real deployment test is restricted to temporary fixture files, not personal or production systems. Required failures remain blocking. CI cancels superseded validation runs, caches uv dependencies and pins the development-tool versions. Direct tool pins reduce version drift; transitive dependencies are not fully locked until a verified `uv.lock` is committed.
 
 The website changelog is generated directly from the root `CHANGELOG.md` by a MkDocs hook. Edit only that source; no duplicate Markdown file is maintained under `docs/`.
 
@@ -106,7 +106,7 @@ Run `make check` before pushing. Distinguish application regressions from assert
 
 ## Deployment validation
 
-The project does not run automated deployment checks. For infrastructure changes, validate task behavior with the mocked pytest suite, then review a pyinfra dry run against a disposable or otherwise recoverable target before applying changes. A second deployment against an already-converged target should report no changes. Do not use production hosts as test targets.
+The pytest suite includes a real pyinfra integration test for COSMIC appearance, using only an isolated temporary home and a generated inventory without sudo. It checks dry-run safety, first deployment, permissions, zero-change repeat deployment and repair of drift. Run it separately with `uv run pytest tests/test_real_deployment.py -q`. Other tasks continue to use mocked regression tests; full service and Docker lifecycle integration coverage remains a separate goal. For infrastructure changes, review a pyinfra dry run against a disposable or otherwise recoverable target before applying changes. A second deployment against an already-converged target should report no changes. Do not use production hosts as test targets.
 
 ## Configured checks
 
