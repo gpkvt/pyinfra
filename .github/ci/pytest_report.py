@@ -16,7 +16,7 @@ def summarize(source, destination):
     """Export test identities and statuses only; never export failure text or logs."""
     root = ET.parse(source).getroot()
     suite = ET.Element("testsuite", name="pytest")
-    counts = dict(tests=0, failures=0, errors=0, skipped=0)
+    counts = {"tests": 0, "failures": 0, "errors": 0, "skipped": 0}
     failures = []
     for case in root.iter("testcase"):
         name = identifier(case.get("name", "unknown"))

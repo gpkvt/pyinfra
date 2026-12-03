@@ -33,7 +33,8 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/uv
-          key: ${{ runner.os }}-uv-3.12-${{ hashFiles('pyproject.toml', 'uv.lock') }}
+          key: >-
+            ${{ runner.os }}-uv-3.12-${{ hashFiles('pyproject.toml') }}
       - name: Install development dependencies
         run: uv sync --dev
       - name: Validate documentation
@@ -44,4 +45,6 @@ jobs:
         env:
           CHECK_OUTCOME: ${{ steps.docs.outcome }}
         run: |
-          printf '## Strict documentation build\n\n- Outcome: %s\n- Reproduce: `make docs`\n' "$CHECK_OUTCOME" >> "$GITHUB_STEP_SUMMARY"
+          printf '## %s\n\n- Outcome: %s\n- Reproduce: %s\n' \
+            'Strict documentation build' "$CHECK_OUTCOME" '`make docs`' \
+            >> "$GITHUB_STEP_SUMMARY"

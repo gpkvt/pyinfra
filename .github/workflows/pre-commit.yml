@@ -33,7 +33,8 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/uv
-          key: ${{ runner.os }}-uv-3.12-${{ hashFiles('pyproject.toml', 'uv.lock') }}
+          key: >-
+            ${{ runner.os }}-uv-3.12-${{ hashFiles('pyproject.toml') }}
       - name: Install development dependencies
         run: uv sync --dev
       - name: Run required pre-commit hooks
@@ -49,10 +50,14 @@ jobs:
         env:
           CHECK_OUTCOME: ${{ steps.lint.outcome }}
         run: |
-          printf '## Required lint\n\n- Outcome: %s\n- Reproduce: `make lint`\n' "$CHECK_OUTCOME" >> "$GITHUB_STEP_SUMMARY"
+          printf '## %s\n\n- Outcome: %s\n- Reproduce: %s\n' \
+            'Required lint' "$CHECK_OUTCOME" '`make lint`' \
+            >> "$GITHUB_STEP_SUMMARY"
       - name: Summarize Advisory complexity (not a merge gate)
         if: always()
         env:
           CHECK_OUTCOME: ${{ steps.complexity.outcome }}
         run: |
-          printf '## Advisory complexity (not a merge gate)\n\n- Outcome: %s\n- Reproduce: `make lint-advisory`\n' "$CHECK_OUTCOME" >> "$GITHUB_STEP_SUMMARY"
+          printf '## %s\n\n- Outcome: %s\n- Reproduce: %s\n' \
+            'Advisory complexity (not a merge gate)' "$CHECK_OUTCOME" '`make lint-advisory`' \
+            >> "$GITHUB_STEP_SUMMARY"
