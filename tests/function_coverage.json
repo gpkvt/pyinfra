@@ -72,6 +72,9 @@
   "files/scripts/sync-usbguard.py:find_repository_root": [
     "test_usbguard_sync_preview_write_and_idempotency"
   ],
+  "files/scripts/sync-usbguard.py:list_rules": [
+    "test_usbguard_list_rules_uses_read_only_cli"
+  ],
   "files/scripts/sync-usbguard.py:main": [
     "test_usbguard_sync_preview_write_and_idempotency"
   ],

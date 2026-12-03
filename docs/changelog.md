@@ -8,7 +8,7 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ### Added
 
-- Add `sync-usbguard.py` to preview and import persistent USBGuard policy into local inventory, retaining rule order and the management flag without modifying the running daemon.
+- Add `sync-usbguard.py` to preview and import active USBGuard policy using the USBGuard CLI into local inventory, retaining rule order and the management flag without modifying the running daemon.
 
 ## [02.12.2026]
 

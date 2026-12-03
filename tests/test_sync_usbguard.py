@@ -29,12 +29,11 @@ def test_usbguard_sync_preview_write_and_idempotency(tmp_path, capsys, monkeypat
     original = 'hostname = "example"\nusbguard = {"enabled": True, "rules": ["block"]}\n'
     inventory.write_text(original, encoding="utf-8")
     inventory.chmod(0o640)
-    rules = tmp_path / "rules.conf"
-    policy = '# Persistent rules\nallow id 1234:5678 serial "abc"\nreject id 4321:8765\n'
-    rules.write_text(policy, encoding="utf-8")
+    policy = '12 allow id 1234:5678 serial "abc"\n7 reject id 4321:8765\n'
+    monkeypatch.setattr(sync, "list_rules", lambda: policy)
     daemon = tmp_path / "daemon.conf"
     daemon.write_text(
-        f"RuleFile={rules}\nImplicitPolicyTarget=reject\nPresentDevicePolicy=keep\n",
+        "RuleFolder=/etc/usbguard/rules.d\nImplicitPolicyTarget=reject\nPresentDevicePolicy=keep\n",
         encoding="utf-8",
     )
     args = ["--daemon-config", str(daemon)]
@@ -49,8 +48,10 @@ def test_usbguard_sync_preview_write_and_idempotency(tmp_path, capsys, monkeypat
     assert "'present_device_policy': 'keep'" in updated
     assert updated.index("allow id") < updated.index("reject id")
     assert inventory.stat().st_mode & 0o777 == 0o640
-    assert rules.read_text(encoding="utf-8") == policy
+    assert "12 allow" not in updated
+    assert "7 reject" not in updated
     before = inventory.stat().st_mtime_ns
+    monkeypatch.setattr(sync, "list_rules", lambda: policy.replace("12 allow", "99 allow"))
     sync.main([*args, "--write"])
     assert "No changes." in capsys.readouterr().out
     assert inventory.stat().st_mtime_ns == before
@@ -68,7 +69,7 @@ def test_usbguard_sync_preserves_disabled_and_unrelated_settings():
         sync.update_inventory("usbguard = {}\nusbguard = {}\n", {})
 
 
-@pytest.mark.parametrize("source", ["", "# empty\n", "42 allow id 1234:5678", "match id *:*"])
+@pytest.mark.parametrize("source", ["", "# empty\n", "allow id 1234:5678", "42 match id *:*"])
 def test_usbguard_sync_refuses_invalid_or_empty_rules(source):
     sync = load_usbguard_sync()
     with pytest.raises(ValueError):
@@ -76,10 +77,8 @@ def test_usbguard_sync_refuses_invalid_or_empty_rules(source):
 
 
 @pytest.mark.parametrize("source", [
-    "RuleFolder=/etc/usbguard/rules.d",
     "ImplicitPolicyTarget=invalid",
     "PresentDevicePolicy=invalid",
-    "RuleFile=relative.conf",
     "RuleFile=/one\nRuleFile=/two",
 ])
 def test_usbguard_sync_refuses_unsupported_daemon_config(source):
@@ -112,3 +111,33 @@ def test_usbguard_sync_refuses_concurrent_inventory_edit(tmp_path):
     with pytest.raises(ValueError, match="changed"):
         sync.write_inventory(inventory, "old = True\n", "new = True\n")
     assert inventory.read_text(encoding="utf-8") == "changed = True\n"
+
+
+def test_usbguard_list_rules_uses_read_only_cli(monkeypatch):
+    sync = load_usbguard_sync()
+
+    def run(command, **kwargs):
+        assert command == ["sudo", "--", "usbguard", "list-rules"]
+        assert kwargs["check"] is True
+        return subprocess.CompletedProcess(command, 0, stdout="17 allow id 1234:5678\n")
+
+    monkeypatch.setattr(sync.subprocess, "run", run)
+    assert sync.parse_rules(sync.list_rules()) == ["allow id 1234:5678"]
+
+
+def test_usbguard_sync_cli_failure_does_not_write(tmp_path, monkeypatch):
+    sync = load_usbguard_sync()
+    inventory = tmp_path / "@local.py"
+    original = "usbguard = {}\n"
+    inventory.write_text(original, encoding="utf-8")
+    daemon = tmp_path / "daemon.conf"
+    daemon.write_text("ImplicitPolicyTarget=block\n", encoding="utf-8")
+
+    def fail():
+        raise subprocess.CalledProcessError(1, ["usbguard", "list-rules"])
+
+    monkeypatch.setattr(sync, "list_rules", fail)
+    with pytest.raises(SystemExit) as exc:
+        sync.main(["--inventory", str(inventory), "--daemon-config", str(daemon), "--write"])
+    assert exc.value.code == 1
+    assert inventory.read_text(encoding="utf-8") == original

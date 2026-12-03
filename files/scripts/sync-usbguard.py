@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Preview or import persistent USBGuard policy into group_data/@local.py."""
+"""Preview or import active USBGuard policy into group_data/@local.py."""
 
 import argparse
 import ast
@@ -33,7 +33,7 @@ def read_policy_file(path):
 
 
 def parse_daemon_config(source):
-    """Extract supported settings and the configured persistent rule file."""
+    """Extract supported daemon settings; rules come from the live CLI."""
     settings = {}
     for raw in source.splitlines():
         line = raw.strip()
@@ -46,30 +46,34 @@ def parse_daemon_config(source):
         if key in settings:
             raise ValueError(f"Duplicate USBGuard daemon setting: {key}")
         settings[key] = value
-    if settings.get("RuleFolder"):
-        raise ValueError("RuleFolder policies are not supported; refusing a partial import")
     implicit = settings.get("ImplicitPolicyTarget", "block")
     present = settings.get("PresentDevicePolicy", "apply-policy")
     if implicit not in ("allow", "block", "reject"):
         raise ValueError(f"Unsupported ImplicitPolicyTarget: {implicit}")
     if present not in ("allow", "block", "reject", "keep", "apply-policy"):
         raise ValueError(f"Unsupported PresentDevicePolicy: {present}")
-    rule_file = Path(settings.get("RuleFile", "/etc/usbguard/rules.conf"))
-    if not rule_file.is_absolute():
-        raise ValueError("USBGuard RuleFile must be an absolute path")
-    return {"implicit_policy": implicit, "present_device_policy": present}, rule_file
+    return {"implicit_policy": implicit, "present_device_policy": present}
+
+
+def list_rules():
+    """Read active rules via USBGuard IPC, using the root-authorized CLI."""
+    return subprocess.run(
+        ["sudo", "--", "usbguard", "list-rules"],
+        check=True, capture_output=True, text=True, encoding="utf-8",
+    ).stdout
 
 
 def parse_rules(source):
-    """Preserve persistent rule order and exact rule contents."""
+    """Strip transient numeric IDs and preserve active rule order."""
     rules = []
     for raw in source.splitlines():
         rule = raw.strip()
         if not rule or rule.startswith("#"):
             continue
-        if not re.match(r"^(allow|block|reject)\s", rule) or "\x00" in rule:
+        match = re.fullmatch(r"[0-9]+\s+((?:allow|block|reject)\s+.*)", rule)
+        if not match or "\x00" in rule:
             raise ValueError(f"Unsupported USBGuard rule: {rule!r}")
-        rules.append(rule)
+        rules.append(match.group(1))
     if not rules:
         raise ValueError("Refusing to import an empty USBGuard rule list")
     return rules
@@ -132,15 +136,14 @@ def main(argv=None):
                         default=find_repository_root() / "group_data/@local.py")
     parser.add_argument("--daemon-config", type=Path,
                         default=Path("/etc/usbguard/usbguard-daemon.conf"))
-    parser.add_argument("--rules-file", type=Path, help="Override the persistent RuleFile")
     parser.add_argument("--write", action="store_true", help="Update the inventory")
     args = parser.parse_args(argv)
     try:
         if args.inventory.is_symlink():
             raise ValueError("Refusing a symlinked inventory")
         original = args.inventory.read_text(encoding="utf-8")
-        settings, rule_file = parse_daemon_config(read_policy_file(args.daemon_config))
-        settings["rules"] = parse_rules(read_policy_file(args.rules_file or rule_file))
+        settings = parse_daemon_config(read_policy_file(args.daemon_config))
+        settings["rules"] = parse_rules(list_rules())
         updated = update_inventory(original, settings)
         if updated == original:
             print("No changes.")

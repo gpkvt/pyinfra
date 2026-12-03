@@ -167,7 +167,7 @@ Review third-party repository URLs, distributions, architectures and signing-key
 | --- | --- | --- |
 | `sysctl` | `tasks/system.py` | Kernel parameters, applied immediately and persisted in `/etc/sysctl.d/99-local.conf`. |
 | `udev` | `tasks/system.py` | Mapping of `.rules` filenames to rule contents. |
-| `usbguard` | `tasks/system.py` | Daemon policy and explicit device authorization rules; import persistent policy with `sync-usbguard.py` (see [System configuration](system.md)). |
+| `usbguard` | `tasks/system.py` | Daemon policy and explicit device authorization rules; import active policy with `sync-usbguard.py` (see [System configuration](system.md)). |
 | `sudoers_rules` | `tasks/sudo.py` | Custom sudoers lines installed after `visudo` validation. |
 | `ssh_keys` | `tasks/ssh_keys.py` | SSH keypair definitions to generate when absent. |
 | `ssh_authorized_keys` | `tasks/ssh_keys.py` | Mapping of users to authorized public keys. |
