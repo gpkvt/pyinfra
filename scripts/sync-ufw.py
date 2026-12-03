@@ -8,7 +8,6 @@ import ipaddress
 import re
 import shlex
 import subprocess
-from pathlib import Path
 
 from sync_common import add_sync_arguments, destination, finish, repository_root
 
