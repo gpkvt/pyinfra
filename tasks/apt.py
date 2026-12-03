@@ -236,6 +236,13 @@ def deploy_apt():
     apt_packages = list(host.data.get("apt_packages", []))
     if host.data.get("zsh"):
         apt_packages.extend(["zsh", "playerctl", "zplug"])
+    if host.data.get("local_network_cidr") and host.data.get("wireguard_interface") and host.data.get("vpn_enabled", True):
+        apt_packages.append("wireguard-tools")
+    if host.data.get("mullvad_extensions") and host.data.get("mullvad_browser_enabled", True):
+        # Native files.download requires a downloader on the target.
+        apt_packages.append("curl")
+    if host.data.get("powerline_fonts"):
+        apt_packages.extend(["curl", "unzip"])
     apt_packages = list(dict.fromkeys(apt_packages))
     apt_update = update_apt_sources(apt_repository_operations)
     upgrade_apt_packages(apt_update)
