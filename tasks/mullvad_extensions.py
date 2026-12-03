@@ -31,7 +31,7 @@ Operations:
 
 1. Initialize common host configuration if necessary.
 2. Create the Mullvad Browser extensions directory.
-3. Declaratively download configured extensions, naming each XPI file
+3. Use native files.download with retries and staged promotion for configured extensions, naming each XPI file
    after its extension ID, skipping extensions already installed in the default
    Mullvad profile.
 4. Deploy the managed user.js file to the distribution directory and
