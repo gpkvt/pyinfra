@@ -719,15 +719,30 @@ def test_numeric_directory_repairs_missing_or_mismatched_metadata(
     assert observed_sudo == [True, True]
     assert "install -d -o 1000 -g 1000 -m 750" in operation["commands"][0]
 
-def test_zsh_task_installs_shell_and_playerctl(pyinfra_task_harness):
+@pytest.mark.parametrize(("enabled", "configured", "expected"), [
+    (True, [], ["zsh", "playerctl", "zplug"]),
+    (True, ["curl", "zplug", "zsh"], ["curl", "zplug", "zsh", "playerctl"]),
+    (False, ["curl", "zplug"], ["curl", "zplug"]),
+    (False, [], []),
+])
+def test_apt_consolidates_zsh_dependencies(pyinfra_task_harness, enabled, configured, expected):
+    original = list(configured)
+    pyinfra_task_harness.load("apt.py", {"zsh": enabled, "apt_packages": configured})
+    installs = [
+        kwargs["packages"] for namespace, name, kwargs in pyinfra_task_harness.calls
+        if namespace == "apt" and name == "packages"
+    ]
+    assert installs == ([expected] if expected else [])
+    assert configured == original
+
+
+def test_zsh_task_configures_shell_without_duplicate_package_install(pyinfra_task_harness):
     pyinfra_task_harness.load("zsh.py")
 
-    install = next(
-        kwargs for namespace, name, kwargs in pyinfra_task_harness.calls
-        if namespace == "apt" and name == "packages"
+    assert not any(
+        namespace == "apt" and name == "packages"
+        for namespace, name, _kwargs in pyinfra_task_harness.calls
     )
-    assert install["packages"] == ["zsh", "playerctl"]
-    assert install["name"] == "Install Zsh and playerctl"
 
     hyfetch = next(
         kwargs for namespace, name, kwargs in pyinfra_task_harness.calls
