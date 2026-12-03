@@ -40,7 +40,8 @@ lint-advisory:
 		--disable=all --enable=R0911,R0912,R0913,R0914,R0915,R0917
 
 test:
-	$(PYTEST) tests/ -q -ra --tb=short --junitxml=reports/pytest.xml
+	$(PYTEST) tests/ -q -ra --tb=short --junitxml=reports/pytest.xml \
+		--cov --cov-report=term-missing --cov-report=xml:reports/coverage.xml
 
 docs:
 	$(MKDOCS) build --strict

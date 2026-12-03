@@ -34,15 +34,33 @@ def run_deployment(inventory, deploy, home, *, dry=False):
 
 
 def assert_no_changes(output):
-    """Require the actual pyinfra summary, not just unchanged file contents."""
+    """Require nonempty successful execution with zero changed operations."""
     plain = re.sub(r"\x1b\[[0-9;]*m", "", output)
-    # pyinfra's results table reports Success (changed operations) and No Change.
-    rows = [line for line in plain.splitlines()
-            if re.match(r"\s*(?:\[@local\]|@local)\s+\d+", line)]
-    assert rows, f"No pyinfra results row found:\n{plain}"
-    fields = re.findall(r"\d+", rows[-1])
-    assert len(fields) >= 3, rows[-1]
-    assert int(fields[0]) == 0, rows[-1]
+    rows = re.findall(r"^\s*Grand total\s+(\d+)\s+(\d+|-)\s+(\d+|-)\s+(\d+|-)\s*$",
+                      plain, flags=re.MULTILINE)
+    assert len(rows) == 1, f"Missing or ambiguous pyinfra results:\n{plain}"
+    hosts, changed, errors, unchanged = (int(value) if value != "-" else 0 for value in rows[0])
+    assert hosts > 0
+    assert changed == errors == 0, rows[0]
+    assert unchanged == hosts, rows[0]
+
+
+@pytest.mark.parametrize("row,valid", [
+    ("Grand total 2 - - 2", True),
+    ("Grand total 2 0 0 2", True),
+    ("Grand total 2 1 - 1", False),
+    ("Grand total 2 - 1 1", False),
+    ("Grand total 0 - - -", False),
+    ("Grand total 2 - - 1", False),
+    ("No results", False),
+])
+def test_no_change_summary_requires_successful_nonempty_run(row, valid):
+    """Accept zero-change summaries but reject changed, failed or empty runs."""
+    if valid:
+        assert_no_changes(row)
+    else:
+        with pytest.raises(AssertionError):
+            assert_no_changes(row)
 
 
 @pytest.mark.parametrize("mode", ["dark", "light"])

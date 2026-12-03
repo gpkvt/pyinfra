@@ -73,6 +73,9 @@ These requirements apply throughout the repository. This project uses Python 3.1
 - Never weaken, skip or remove tests merely to make CI pass. Report checks that could not be run or verified.
 - Do not run real deployments against production or personal systems merely to test a change. Integration tests must use an explicitly isolated temporary target or disposable container, without personal inventory, secrets or unnecessary privileges.
 
+- Use measured line and branch coverage to identify missing behavioral tests. Keep task-level smoke coverage; do not require manual mappings for every helper function.
+- New fact-driven behavioral tests should use explicit strict fixture responses, including deliberately empty states. Set independent operation results to verify execution-time conditions.
+
 ## Documentation
 
 - Keep README.md, relevant files under docs/, configuration examples, task/function docstrings, changelog and GitHub Pages sources synchronized with implementation changes where applicable.
