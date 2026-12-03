@@ -8,6 +8,8 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ### Fixed
 
+- Use native pyinfra downloads for Mullvad extensions, retaining staged promotion and retries. Ensure VPN activation has WireGuard tools and optional font extraction has unzip.
+
 - Consolidate Zsh, playerctl and zplug dependencies into the core APT operation, avoiding duplicate package installation and excluding zplug from APT reverse sync.
 
 - Show public APT repository metadata and signing-key fingerprints in synchronization reports; summarize key data without exposing credentials.
