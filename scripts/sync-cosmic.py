@@ -231,15 +231,15 @@ def main(argv=None):
         exported = export_supported(args.config_dir)
         if not exported:
             print("No supported COSMIC settings found; local configuration unchanged.")
-            finish(path, original, original, args.write, diff=args.diff)
+            finish(path, original, original, args.write, diff=args.diff, show_secrets=args.show_secrets)
             return 0
         updated = update_local_config(original, exported)
         report_mapping("COSMIC components", find_cosmic_expression(original)[1],
                        find_cosmic_expression(updated)[1])
-        finish(path, original, updated, args.write, diff=args.diff)
+        finish(path, original, updated, args.write, diff=args.diff, show_secrets=args.show_secrets)
         return 0
-    except (OSError, SyntaxError, ValueError, TypeError, KeyError) as error:
-        print(f"cosmic export: {error}", file=sys.stderr)
+    except (OSError, SyntaxError, ValueError, TypeError, KeyError):
+        print("COSMIC export failed; check configuration and inventory.", file=sys.stderr)
         return 1
 
 

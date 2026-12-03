@@ -5,6 +5,7 @@ import hashlib
 import re
 import subprocess
 
+from sync_common import contains_secret
 from sync_inventory import configured, merge_additions, run_sync
 
 FIELDS = ("minute", "hour", "day_of_month", "month", "day_of_week")
@@ -38,6 +39,10 @@ def collect(root, inventory, source, args):
                             env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"}, check=False)
     if result.returncode and "no crontab for" not in result.stderr:
         result.check_returncode()
+    if hasattr(args, 'withheld'):
+        for number, line in enumerate(result.stdout.splitlines(), 1):
+            if not line.lstrip().startswith('#') and contains_secret(line):
+                args.withheld[f'cron_jobs.source_line_{number}'] = line
     additions = parse_jobs(result.stdout, set(args.include_command), managed)
     print(f"Cron: {len(additions)} approved jobs to import; other jobs excluded.")
     return merge_additions(source, "cron_jobs", additions)

@@ -5,6 +5,7 @@ import difflib
 import json
 import os
 import re
+import sys
 import tempfile
 from pathlib import Path
 
@@ -56,6 +57,8 @@ def add_sync_arguments(parser, default="local", *, aliases=()):
                         help="Override --target with an existing regular inventory file")
     parser.add_argument("--diff", action="store_true",
                         help="Show a sanitized semantic diff; never print raw inventory or secrets")
+    parser.add_argument("--show-secrets", action="store_true",
+                        help="Explicitly allow printing detected sensitive values; never import them or edit vaults")
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--write", action="store_true", help="Write proposed changes to inventory only; never deploy")
     modes.add_argument("--dry-run", action="store_true", help="Preview without writing (default when neither mode is specified)")
@@ -71,8 +74,13 @@ def destination(args, root):
     return path
 
 
-def finish(path, original, updated, write, *, diff=False):
+def finish(path, original, updated, write, *, diff=False, show_secrets=False, withheld=None):
     """Report a privacy-safe preview or atomically apply changed inventory."""
+    blocked = sensitive_changes(original, updated)
+    report_sensitive({**(withheld or {}), **blocked}, show_secrets=show_secrets)
+    if blocked:
+        print("Synchronization blocked: proposed inventory contains sensitive data; no file written.")
+        raise ValueError("Sensitive inventory changes refused")
     print(f"Inventory: {path.resolve()}")
     if original == updated:
         print("No changes.")
@@ -298,3 +306,92 @@ def report_inventory_changes(original, updated, *, diff=False):
                 print(f"  {action}: {path} = {detail}")
     if not count:
         print("  Formatting or comments changed; no supported semantic changes.")
+
+
+# Credentials are distinct from values redacted merely for privacy in ordinary reports.
+SECRET_KEY = re.compile(
+    r"password|passwd|passphrase|secret|token|credential|api[._-]?key|"
+    r"private[._-]?key|preshared[._-]?key|access[._-]?key|client[._-]?secret", re.I
+)
+SECRET_VALUE = re.compile(
+    r"-----BEGIN [^-]*PRIVATE KEY-----|"
+    r"(?:https?|ssh|ftp)://[^/\s@]+:[^/\s@]+@|"
+    r"\bBearer\s+[A-Za-z0-9._~+/-]+|"
+    r"\b(?:gh[pousr]_|github_pat_|sk-)[A-Za-z0-9_-]{8,}|"
+    r"(?:password|passwd|passphrase|secret|token|credential|api[._-]?key)"
+    r"\s*[:=]\s*[^\s,;]+", re.I
+)
+
+
+def contains_secret(value):
+    """Recognize common credential markers recursively; never print them."""
+    if isinstance(value, dict):
+        return any(SECRET_KEY.search(str(key)) or contains_secret(item)
+                   for key, item in value.items())
+    if isinstance(value, (tuple, list, set)):
+        return any(contains_secret(item) for item in value)
+    return isinstance(value, str) and bool(SECRET_VALUE.search(value))
+
+
+def sensitive_changes(original, updated):
+    """Find newly introduced or modified suspicious values, not unrelated existing data."""
+    old, new = sync_expressions(original), sync_expressions(updated)
+    blocked = {}
+    for name in sorted(new):
+        if name in old and ast.dump(old[name]) == ast.dump(new[name]):
+            continue
+        try:
+            before = ast.literal_eval(old[name]) if name in old else MISSING
+            after = ast.literal_eval(new[name])
+        except (ValueError, SyntaxError, TypeError):
+            continue
+        blocked.update(find_sensitive(before, after, (name,)))
+    return blocked
+
+
+def find_sensitive(before, after, path):
+    """Traverse changed values, retaining suspicious data only in process memory."""
+    if type(before) is type(after) and before == after:
+        return
+    if isinstance(after, dict):
+        previous = before if isinstance(before, dict) else {}
+        for key, value in after.items():
+            label = (*path, safe_label(key))
+            if key in previous and previous[key] == value:
+                continue
+            if SECRET_KEY.search(str(key)):
+                yield ".".join(label), value
+            else:
+                yield from find_sensitive(previous.get(key, MISSING), value, label)
+    elif isinstance(after, (list, tuple)):
+        previous = before if isinstance(before, (list, tuple)) else ()
+        for index, value in enumerate(after, 1):
+            if value not in previous:
+                yield from find_sensitive(MISSING, value, (*path, f"[{index}]"))
+    elif contains_secret(after):
+        yield ".".join(path), after
+
+
+def report_sensitive(values, *, show_secrets=False):
+    """Ask before displaying withheld values; never write a vault or plaintext export."""
+    if not values:
+        return
+    print(f"Sensitive settings withheld: {len(values)}")
+    for key in sorted(values):
+        print(f"  Withheld: {key}")
+    print("Sensitive values are not imported into plaintext inventory.")
+    print("To store manually: from the repository root run gpg-vault edit "
+          "(or gpg-vault create if no vault exists). See docs/secrets.md.")
+    print("The following settings have no automatic encrypted deployment mapping; "
+          "do not add them as active deployment secrets without a supported consumer.")
+    print("WARNING: displaying values exposes them to terminal scrollback and captured logs.")
+    if not show_secrets and sys.stdin.isatty() and sys.stdout.isatty():
+        try:
+            show_secrets = input("Display withheld values for manual vault storage? [y/N]: ").strip().lower() in {"y", "yes"}
+        except (EOFError, KeyboardInterrupt):
+            show_secrets = False
+    if show_secrets:
+        print("Manual encrypted archive data (not an active deployment configuration):")
+        print(json.dumps(values, ensure_ascii=True, indent=2, default=repr))
+    else:
+        print("Values hidden. Use --show-secrets only in a private terminal.")

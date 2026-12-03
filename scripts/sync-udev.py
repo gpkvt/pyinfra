@@ -4,6 +4,7 @@
 import re
 from pathlib import Path
 
+from sync_common import contains_secret
 from sync_inventory import configured, merge_additions, run_sync
 
 
@@ -35,7 +36,12 @@ Examples:
             print(f"  Skip managed/package-owned: {path.name}")
             continue
         content = path.read_text(encoding="utf-8")
-        if re.search(r"(?i)generated|do not edit|pyinfra|password|secret|token|credential", content):
+        if contains_secret(content) or re.search(r"(?i)password|secret|token|credential", content):
+            if hasattr(args, "withheld"):
+                args.withheld["udev." + path.name] = content
+            print(f"  Skip generated or potentially sensitive: {path.name}")
+            continue
+        if re.search(r"(?i)generated|do not edit|pyinfra", content):
             print(f"  Skip generated or potentially sensitive: {path.name}")
             continue
         additions[path.name] = content

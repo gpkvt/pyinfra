@@ -11,7 +11,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from sync_common import add_sync_arguments, atomic_write, destination, finish, inventory_mapping, report_extensions, report_mapping, repository_extension_ids, repository_root
+from sync_common import add_sync_arguments, atomic_write, destination, finish, contains_secret, SECRET_KEY, inventory_mapping, report_extensions, report_mapping, repository_extension_ids, repository_root
 
 # Match strings before comments so URLs and escaped quotes remain intact.
 JSONC_TOKEN = re.compile(r'"(?:\\.|[^"\\])*"|//[^\r\n]*|/\*[\s\S]*?\*/')
@@ -80,6 +80,7 @@ def portable_settings(settings):
         key: value for key, value in settings.items()
         if (key.startswith(PORTABLE) or re.fullmatch(r"(?:\[[\w+-]+\])+", key))
         and not PRIVATE.search(key) and portable_value(value)
+        and not SECRET_KEY.search(key) and not contains_secret(value)
     }
 
 
@@ -195,6 +196,8 @@ def main(argv=None):  # pylint: disable=too-many-locals
         original = inventory.read_bytes().decode("utf-8")
         settings = read_saved_settings(settings_file)
         selected = portable_settings(settings)
+        withheld = {f'vscodium.settings.{key}': value for key, value in settings.items()
+                    if SECRET_KEY.search(key) or contains_secret(value)}
         discovered = installed_extensions()
         local_ids = repository_extension_ids(Path(__file__).resolve().parents[1])
         extensions = [item for item in discovered if item not in local_ids]
@@ -211,7 +214,8 @@ def main(argv=None):  # pylint: disable=too-many-locals
             print(f"  Local extension: {identifier}")
         report_mapping("VSCodium settings", before.get("settings", {}), after.get("settings", {}))
         print(f"Settings excluded by portability filter: {len(settings) - len(selected)}")
-        finish(inventory, original, updated, args.write, diff=args.diff)
+        finish(inventory, original, updated, args.write, diff=args.diff,
+               show_secrets=args.show_secrets, withheld=withheld)
     except (OSError, ValueError, TypeError, SyntaxError, subprocess.SubprocessError):
         # Do not include raw settings, CLI output or command arguments in errors.
         parser.exit(1, "VSCodium sync failed; check files, permissions and CLI availability.\n")

@@ -32,7 +32,7 @@ def parse_daemon_config(source):
             continue
         key, separator, value = line.partition("=")
         if not separator:
-            raise ValueError(f"Malformed USBGuard daemon setting: {line!r}")
+            raise ValueError("Malformed USBGuard daemon setting")
         key, value = key.strip(), value.strip()
         if key in settings:
             raise ValueError(f"Duplicate USBGuard daemon setting: {key}")
@@ -40,9 +40,9 @@ def parse_daemon_config(source):
     implicit = settings.get("ImplicitPolicyTarget", "block")
     present = settings.get("PresentDevicePolicy", "apply-policy")
     if implicit not in ("allow", "block", "reject"):
-        raise ValueError(f"Unsupported ImplicitPolicyTarget: {implicit}")
+        raise ValueError("Unsupported ImplicitPolicyTarget")
     if present not in ("allow", "block", "reject", "keep", "apply-policy"):
-        raise ValueError(f"Unsupported PresentDevicePolicy: {present}")
+        raise ValueError("Unsupported PresentDevicePolicy")
     return {"implicit_policy": implicit, "present_device_policy": present}
 
 
@@ -132,7 +132,7 @@ def main(argv=None):
               f"{'changed' if before.get('rules', []) != after.get('rules', []) else 'unchanged'}.")
         report_mapping("USBGuard options", {k: v for k, v in before.items() if k != "rules"},
                        {k: v for k, v in after.items() if k != "rules"})
-        finish(inventory, original, updated, args.write, diff=args.diff)
+        finish(inventory, original, updated, args.write, diff=args.diff, show_secrets=args.show_secrets)
     except (OSError, ValueError, SyntaxError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"USBGuard sync error: {exc}\n")
 

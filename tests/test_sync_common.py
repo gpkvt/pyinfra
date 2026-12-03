@@ -4,7 +4,9 @@ import argparse
 
 import pytest
 
-from sync_common import add_sync_arguments, destination, finish, inventory_mapping, report_extensions, report_mapping
+from sync_common import (add_sync_arguments, destination, finish, inventory_mapping, report_extensions,
+                         report_mapping, report_inventory_changes, report_sensitive, sensitive_changes,
+                         contains_secret)
 
 
 def test_sync_common_cli_and_atomic_write(tmp_path, capsys):
@@ -77,7 +79,7 @@ def test_sync_semantic_report_redacts_and_lists_changes(tmp_path, capsys):
         "['block secret-device-b', 'allow secret-device-a']",
     ).replace("'editor.fontSize': 12", "'editor.fontSize': 14")
     path.write_text(original)
-    finish(path, original, updated, False)
+    report_inventory_changes(original, updated)
     output = capsys.readouterr().out
     assert "browser.tabs.minWidth = 90 -> 110" in output
     assert "editor.fontSize = 12 -> 14" in output
@@ -85,11 +87,39 @@ def test_sync_semantic_report_redacts_and_lists_changes(tmp_path, capsys):
     assert "[redacted]" in output
     assert "secret-" not in output and "secret_function" not in output
     assert path.read_text() == original
-    finish(path, original, updated, True, diff=True)
+    report_inventory_changes(original, updated, diff=True)
     output = capsys.readouterr().out
     assert "- mullvad_browser_prefs.browser.tabs.minWidth = 90" in output
     assert "+ mullvad_browser_prefs.browser.tabs.minWidth = 110" in output
     assert "secret-" not in output
-    assert path.read_text() == updated
-    finish(path, updated, updated, True, diff=True)
+    assert path.read_text() == original
+    finish(path, original, original, True, diff=True)
     assert "No changes." in capsys.readouterr().out
+
+
+def test_sync_sensitive_values_never_written(tmp_path, capsys, monkeypatch):
+    """Sensitive output is opt-in and does not permit plaintext or vault writes."""
+    path = tmp_path / "@local.py"
+    original = "vscodium = {'settings': {}}\n"
+    proposed = "vscodium = {'settings': {'example.apiToken': 'test-credential-123'}}\n"
+    path.write_text(original)
+    assert contains_secret({"apiToken": "test-credential-123"})
+    assert sensitive_changes(original, proposed)
+    with pytest.raises(ValueError, match="Sensitive"):
+        finish(path, original, proposed, True)
+    assert "test-credential-123" not in capsys.readouterr().out
+    assert path.read_text() == original
+    with pytest.raises(ValueError, match="Sensitive"):
+        finish(path, original, proposed, True, show_secrets=True)
+    output = capsys.readouterr().out
+    assert "test-credential-123" in output and "gpg-vault edit" in output
+    assert path.read_text() == original
+    assert list(tmp_path.iterdir()) == [path]
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    monkeypatch.setattr("sys.stdout.isatty", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda _prompt: "n")
+    report_sensitive({"example": "test-credential-123"})
+    assert "test-credential-123" not in capsys.readouterr().out
+    monkeypatch.setattr("builtins.input", lambda _prompt: "yes")
+    report_sensitive({"example": "test-credential-123"})
+    assert "test-credential-123" in capsys.readouterr().out

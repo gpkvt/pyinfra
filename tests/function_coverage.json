@@ -265,11 +265,17 @@
   "scripts/sync_common.py:changed_entries": [
     "test_sync_semantic_report_redacts_and_lists_changes"
   ],
+  "scripts/sync_common.py:contains_secret": [
+    "test_sync_sensitive_values_never_written"
+  ],
   "scripts/sync_common.py:destination": [
     "test_sync_common_cli_and_atomic_write"
   ],
   "scripts/sync_common.py:display_value": [
     "test_sync_semantic_report_redacts_and_lists_changes"
+  ],
+  "scripts/sync_common.py:find_sensitive": [
+    "test_sync_sensitive_values_never_written"
   ],
   "scripts/sync_common.py:finish": [
     "test_sync_common_cli_and_atomic_write"
@@ -286,6 +292,9 @@
   "scripts/sync_common.py:report_mapping": [
     "test_sync_reporting_hides_values_and_reports_ids"
   ],
+  "scripts/sync_common.py:report_sensitive": [
+    "test_sync_sensitive_values_never_written"
+  ],
   "scripts/sync_common.py:repository_extension_ids": [
     "test_repository_extension_discovery_and_filtering"
   ],
@@ -294,6 +303,9 @@
   ],
   "scripts/sync_common.py:safe_label": [
     "test_sync_semantic_report_redacts_and_lists_changes"
+  ],
+  "scripts/sync_common.py:sensitive_changes": [
+    "test_sync_sensitive_values_never_written"
   ],
   "scripts/sync_common.py:sync_expressions": [
     "test_sync_semantic_report_redacts_and_lists_changes"
