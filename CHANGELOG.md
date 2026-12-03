@@ -8,6 +8,8 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ### Fixed
 
+- Exclude manual APT packages without a repository install candidate from reverse sync; report unavailable existing entries without removing them.
+
 - Accept colon-separated USBGuard rule IDs during inventory synchronization and report malformed output without exposing rule contents.
 
 - Exclude repository-owned VSCodium extensions from marketplace synchronization and installation, using their package manifests.
