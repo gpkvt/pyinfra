@@ -1,20 +1,25 @@
 """Read-only APT repository discovery and conservative portability checks."""
 
 import re
+import os
+import subprocess
+import tempfile
+import stat
 from pathlib import Path
 from urllib.parse import urlsplit
 from hashlib import sha256
 
 from sync_common import contains_secret
-from sync_inventory import assignment
+from sync_inventory import assignment, read_command
 
 KEYRING = re.compile(r"/(?:etc/apt/keyrings|usr/share/keyrings)/[A-Za-z0-9_.-]+\.(?:gpg|asc|key)")
 TOKEN = re.compile(r"[A-Za-z0-9_.+/-]+")
-DISTRO_KEYRINGS = {
-    "/usr/share/keyrings/debian-archive-keyring.gpg",
-    "/usr/share/keyrings/ubuntu-archive-keyring.gpg",
-    "/usr/share/keyrings/pop-archive-keyring.gpg",
+DISTRO_ORIGINS = {
+    "debian": {"Debian", "Debian-Security"},
+    "ubuntu": {"Ubuntu"},
+    "pop": {"Ubuntu", "pop-os-release", "system76"},
 }
+INDEX_LINE = re.compile(r"\s*-?\d+\s+(https?://\S+)\s+(\S+)\s+\S+\s+Packages\s*$")
 
 
 def public_url(value, *, https_only=False):
@@ -107,20 +112,79 @@ def discover_sources(apt_dir=Path("/etc/apt")):
             yield from parse(path.read_text(encoding="utf-8"))
 
 
-def distro_source(definition):
-    """Recognize only distribution archive keyrings on known archive domains."""
-    key = definition["key"]["path"]
-    domain = urlsplit(definition["repository"]["url"]).hostname or ""
-    if key not in DISTRO_KEYRINGS:
-        return False
-    domains = {
-        "/usr/share/keyrings/debian-archive-keyring.gpg": "debian.org",
-        "/usr/share/keyrings/ubuntu-archive-keyring.gpg": "ubuntu.com",
-        "/usr/share/keyrings/pop-archive-keyring.gpg": "system76.com",
-    }
-    suffix = domains[key]
-    return (domain == suffix or domain.endswith("." + suffix)
-            or (suffix in {"ubuntu.com", "system76.com"} and domain == "apt.pop-os.org"))
+def distribution_indexes(policy, os_id, codename):
+    """Classify current distribution indexes using APT release metadata.
+
+    Origin is a portability hint, not a substitute for APT authentication.
+    """
+    origins = DISTRO_ORIGINS.get(os_id, set())
+    result = set()
+    index = None
+    for line in policy.splitlines():
+        match = INDEX_LINE.fullmatch(line)
+        if match:
+            index = (match.group(1).rstrip("/"), match.group(2))
+        elif index and line.strip().startswith("release "):
+            fields = dict(item.split("=", 1) for item in line.strip()[8:].split(",") if "=" in item)
+            if (codename and fields.get("o") in origins
+                    and fields.get("n") in {codename, codename + "-security", codename + "-updates",
+                                            codename + "-backports", codename + "-proposed"}):
+                result.add(index)
+            index = None
+        elif not line.strip().startswith("origin "):
+            index = None
+    return result
+
+
+def local_distribution_indexes():
+    """Use the host's OS identity and release codename without executing shell files."""
+    policy = read_command("env", "LC_ALL=C", "apt-cache", "-o", "Dir::Cache::pkgcache=",
+                          "-o", "Dir::Cache::srcpkgcache=", "policy")
+    release = os.freedesktop_os_release()
+    return distribution_indexes(policy, release.get("ID", ""),
+                                release.get("VERSION_CODENAME", release.get("UBUNTU_CODENAME", "")))
+
+
+def public_key_material(path):
+    """Read a bounded keyring and validate public OpenPGP packets using isolated GnuPG."""
+    try:
+        with Path(path).open("rb") as stream:
+            if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                return None
+            data = stream.read(1024 * 1024 + 1)
+        if not data or len(data) > 1024 * 1024:
+            return None
+        # Reject keybox files, secret packets and non-public packet types. GPG
+        # validates the structure below; no key is imported into a real keyring.
+        with tempfile.TemporaryDirectory(prefix="pyinfra-apt-key-") as home:
+            command = ["gpg", "--no-options", "--homedir", home, "--batch", "--no-tty"]
+            packets = subprocess.run(
+                [*command, "--list-packets"], input=data, capture_output=True, timeout=15, check=True,
+                env={**os.environ, "LC_ALL": "C"},
+            ).stdout
+            tags = re.findall(rb"^:([^:\n]+):", packets, re.MULTILINE)
+            if not tags or b"public key packet" not in tags or not set(tags) <= {
+                b"public key packet", b"public sub key packet", b"user ID packet",
+                b"signature packet", b"user attribute packet",
+            }:
+                return None
+            shown = subprocess.run(
+                [*command, "--with-colons", "--show-keys"], input=data,
+                capture_output=True, timeout=15, check=True,
+            ).stdout
+        fingerprints = sorted({line.split(b":")[9].decode("ascii")
+                               for line in shown.splitlines() if line.startswith(b"fpr:")})
+        if not fingerprints or not all(re.fullmatch(r"[A-F0-9]{40}|[A-F0-9]{64}", item)
+                                       for item in fingerprints):
+            return None
+        # ASCII armor is stored directly; binary keys are represented by hex
+        # so the existing literal inventory writer can commit both atomically.
+        armored = data.startswith(b"-----BEGIN PGP PUBLIC KEY BLOCK-----")
+        if (path.endswith(".asc") and not armored) or (path.endswith(".gpg") and armored):
+            return None
+        return {"public_data": data.hex(), "fingerprints": fingerprints}
+    except (OSError, ValueError, UnicodeError, subprocess.SubprocessError):
+        return None
 
 
 def source_id(definition):
@@ -155,7 +219,7 @@ def key_urls(values):
     return urls
 
 
-def source_plan(source, definitions, *, sync=False, urls=None):
+def source_plan(source, definitions, *, sync=False, urls=None, distro_indexes=()):
     """Preserve existing entries and return additions and reproducible index pairs."""
     existing, _ = assignment(source, "apt_sources")
     existing = existing if existing is not None else {}
@@ -166,32 +230,42 @@ def source_plan(source, definitions, *, sync=False, urls=None):
         identity = source_id(definition)
         known.setdefault(identity, []).append((name, definition))
     additions = {}
-    usable = set()
+    usable = set(distro_indexes)
     missing = 0
+    cached_keys = {}
     for definition in definitions:
-        if distro_source(definition):
-            usable.update(repository_indexes(definition))
+        indexes = repository_indexes(definition)
+        if indexes and indexes <= set(distro_indexes):
             continue
         identity = source_id(definition)
         if identity in known:
             for _, current in known[identity]:
-                if current.get("enabled", True) and current["key"].get("url"):
+                if current.get("enabled", True) and (current["key"].get("url") or current["key"].get("public_data")):
                     usable.update(repository_indexes(current))
             continue
         missing += 1
         url = (urls or {}).get(definition["key"]["path"])
-        if not sync or not url:
+        if not sync:
+            continue
+        path = definition["key"]["path"]
+        if url:
+            material = {"url": url}
+        else:
+            if path not in cached_keys:
+                cached_keys[path] = public_key_material(path)
+            material = cached_keys[path]
+        if not material:
             continue
         name = "imported-" + sha256(repr(identity).encode()).hexdigest()[:16]
         if name in existing or name in additions:
             continue
-        definition = {**definition, "key": {**definition["key"], "url": url}, "enabled": True}
+        definition = {**definition, "key": {**definition["key"], **material}, "enabled": True}
         additions[name] = definition
         known[identity] = [(name, definition)]
         usable.update(repository_indexes(definition))
     print(f"APT sources: {missing} missing, {len(additions)} proposed.")
     if missing > len(additions):
-        print("Warning: missing sources require --sync-sources and explicit --key-url mappings.")
+        print("Warning: some sources were not imported; use --sync-sources, or review unsupported or unreadable public keys.")
     for name in sorted(additions):
         print(f"  Add APT source: {name}")
     return additions, usable

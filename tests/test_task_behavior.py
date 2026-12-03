@@ -1143,3 +1143,21 @@ def test_apt_first_run_refreshes_changed_sources_before_package_install(pyinfra_
     repo[3].changed = False
     key[3].changed = True
     assert updates[0][2]["_if"]()
+
+
+def test_apt_imported_key_deployed_before_refresh(pyinfra_task_harness):
+    """Use native file deployment for imported keys and retain change conditions."""
+    harness = pyinfra_task_harness
+    harness.load("apt.py", {"apt_packages": ["vendor-tool"], "apt_sources": {
+        "vendor": {"key": {"path": "/usr/share/keyrings/vendor.gpg", "public_data": "abcdef"},
+                   "repository": {"url": "https://vendor.example/deb", "distribution": "stable", "components": ["main"]}},
+    }})
+    operations = harness.operation_results
+    key = next(item for item in operations if item[:2] == ("files", "put"))
+    update = next(item for item in operations if item[:2] == ("apt", "update"))
+    assert key[2]["src"].getvalue() == bytes.fromhex("abcdef")
+    assert key[2]["mode"] == "0644"
+    assert operations.index(key) < operations.index(update)
+    assert not update[2]["_if"]()
+    key[3].changed = True
+    assert update[2]["_if"]()

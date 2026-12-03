@@ -97,7 +97,7 @@ tmux = True  # Deploys the user's tmux configuration.
 
 # Core packages and operating-system policy.
 apt_packages = []  # Additional APT package names to install.
-apt_sources = {}  # Third-party APT repositories; sync-apt.py --sync-sources can import supported definitions with explicit key URLs.
+apt_sources = {}  # Third-party APT repositories; sync-apt.py --sync-sources can import supported definitions with validated local public keys or optional key URLs.
 # Example (leave enabled=False until the repository is trusted and verified):
 # apt_sources = {
 #     "example": {

@@ -8,6 +8,8 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ### Fixed
 
+- Recognize distribution APT indexes using release metadata and local OS identity, and import existing public signing keys during source sync without requiring download URLs.
+
 - Install Zsh before configuring it as the login shell so fresh deployments do not depend on a preinstalled shell; exclude its package from APT reverse sync.
 - Add `--exclude-unverified` to exclude new APT packages with unverified repository portability while preserving existing inventory entries.
 

@@ -3,7 +3,8 @@
 import argparse
 import runpy
 
-from apt_sources_sync import discover_sources, key_urls, source_plan
+from apt_sources_sync import discover_sources, key_urls, source_plan, distribution_indexes
+import apt_sources_sync
 from sync_inventory import assignment, merge_additions
 
 from conftest import ROOT
@@ -11,8 +12,9 @@ from conftest import ROOT
 import pytest
 
 
-def test_discovery_and_explicit_key_mapping(tmp_path):
+def test_discovery_and_explicit_key_mapping(tmp_path, monkeypatch):
     """Import supported list and Deb822 definitions without reading keys."""
+    monkeypatch.setattr(apt_sources_sync, "public_key_material", lambda _path: None)
     directory = tmp_path / "sources.list.d"
     directory.mkdir()
     (directory / "vendor.list").write_text(
@@ -59,6 +61,7 @@ def test_collect_retains_available_packages_with_unrecognized_sources(tmp_path, 
     source = "apt_packages = ['previous']\n"
     inventory.write_text(source)
     monkeypatch.setitem(collect.__globals__, "discover_sources", lambda: [])
+    monkeypatch.setitem(collect.__globals__, "local_distribution_indexes", lambda: set())
 
     def command(*args):
         if args[0] == "dpkg-query":
@@ -94,3 +97,47 @@ def test_collect_retains_available_packages_with_unrecognized_sources(tmp_path, 
     assert collect(tmp_path, inventory, updated, args) == updated
     assert "Skip unavailable: local-only" in output
     assert "Already configured, unavailable (preserved): previous" in output
+
+
+def test_pop_distribution_release_metadata():
+    """Recognize Ubuntu pockets and Pop archives independently of source syntax."""
+    policy = (
+        " 500 http://apt.pop-os.org/ubuntu noble/main amd64 Packages\n"
+        "     release v=24.04,o=Ubuntu,a=noble,n=noble,l=Ubuntu,c=main,b=amd64\n"
+        " 500 http://apt.pop-os.org/ubuntu noble-security/main amd64 Packages\n"
+        "     release v=24.04,o=Ubuntu,a=noble-security,n=noble,l=Ubuntu,c=main,b=amd64\n"
+        " 1001 http://apt.pop-os.org/release noble/main amd64 Packages\n"
+        "     release v=24.04,o=pop-os-release,a=noble,n=noble,l=Pop!_OS Release,c=main,b=amd64\n"
+        " 500 http://apt.pop-os.org/proprietary noble/main amd64 Packages\n"
+        "     release v=24.04,o=system76,a=noble,n=noble,l=System76,c=main,b=amd64\n"
+        " 500 https://download.docker.com/linux/ubuntu noble/stable amd64 Packages\n"
+        "     release o=Docker,a=noble,l=Docker CE,c=stable,b=amd64\n"
+    )
+    assert distribution_indexes(policy, "pop", "noble") == {
+        ("http://apt.pop-os.org/ubuntu", "noble/main"),
+        ("http://apt.pop-os.org/ubuntu", "noble-security/main"),
+        ("http://apt.pop-os.org/release", "noble/main"),
+        ("http://apt.pop-os.org/proprietary", "noble/main"),
+    }
+
+
+def test_automatic_public_key_source_import(monkeypatch):
+    """Import one public key without URL overrides; repeat sync is unchanged."""
+    definitions = list(apt_sources_sync.list_sources(
+        "deb [signed-by=/usr/share/keyrings/vendor.gpg] https://vendor.example/deb stable main\n"
+    ))
+    material = {"public_data": "abcdef", "fingerprints": ["A" * 40]}
+    monkeypatch.setattr(apt_sources_sync, "public_key_material", lambda _path: material)
+    additions, usable = source_plan("", definitions, sync=True)
+    assert len(additions) == 1
+    assert usable == {("https://vendor.example/deb", "stable/main")}
+    assert next(iter(additions.values()))["key"]["public_data"] == "abcdef"
+    updated = merge_additions("", "apt_sources", additions)
+    assert source_plan(updated, definitions, sync=True) == ({}, usable)
+
+
+def test_public_key_rejects_non_key(tmp_path):
+    """Non-OpenPGP contents never enter inventory."""
+    path = tmp_path / "vendor.gpg"
+    path.write_bytes(b"not an OpenPGP key")
+    assert apt_sources_sync.public_key_material(str(path)) is None

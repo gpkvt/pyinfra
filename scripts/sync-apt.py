@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 
 from sync_inventory import assignment, configured, merge_additions, read_command, run_sync
-from apt_sources_sync import discover_sources, key_urls, source_plan
+from apt_sources_sync import discover_sources, key_urls, source_plan, local_distribution_indexes
 
 PACKAGE = re.compile(r"[a-z0-9][a-z0-9+.-]*(?::[a-z0-9-]+)?")
 
@@ -170,9 +170,10 @@ def collect(root, inventory, source, args):
     candidates -= custom
     versioned = {item for item in candidates if release_specific(item)}
     candidates -= versioned
+    distro_indexes = local_distribution_indexes()
     additions_sources, usable = source_plan(
         source, discover_sources(), sync=getattr(args, 'sync_sources', False),
-        urls=key_urls(getattr(args, 'key_url', [])),
+        urls=key_urls(getattr(args, 'key_url', [])), distro_indexes=distro_indexes,
     )
     actual = set()
     reproducible = repository_candidates(candidates | configured_names, usable, actual_candidates=actual)
@@ -209,7 +210,7 @@ def options(parser):
     parser.add_argument("--sync-sources", action="store_true",
                         help="Import missing supported repository definitions into inventory")
     parser.add_argument("--key-url", action="append", default=[], metavar="KEYRING=HTTPS_URL",
-                        help="Explicit trusted signing-key download URL (repeatable)")
+                        help="Optional trusted signing-key download URL override (repeatable)")
     parser.add_argument("--baseline", action="append", type=Path, default=[], metavar="PATH",
                         help="Exclude whitespace-separated package names from this baseline file (repeatable)")
     parser.add_argument("--exclude", action="append", default=[], metavar="PATTERN",

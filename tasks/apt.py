@@ -15,12 +15,13 @@ Configuration:
 
 Execution:
     1. Ensure the APT keyrings directory exists.
-    2. Download enabled repository signing keys and configure repositories.
+    2. Install downloaded or imported public signing keys and configure repositories.
     3. Update APT sources and upgrade packages when appropriate.
     4. Install all configured packages in a single operation.
 """
 
 import re
+from io import BytesIO
 
 from pyinfra import host
 from pyinfra.operations import apt, files
@@ -94,12 +95,29 @@ for name, repo in apt_sources.items():
             f"APT keyring path for {name!r} must end in .gpg, .asc, or .key"
         )
 
-    key_operation = apt.key(
-        name=f"Install {name} APT signing key",
-        src=key["url"],
-        dest=key_path,
-        keyid=key.get("keyid"),
-    )
+    if "public_data" in key:
+        if "url" in key or not re.fullmatch(
+            r"/(?:etc/apt/keyrings|usr/share/keyrings)/[A-Za-z0-9_.-]+\.(?:gpg|asc|key)", key_path
+        ):
+            raise ValueError("Invalid imported APT signing-key configuration")
+        public_data = bytes.fromhex(key["public_data"])
+        if not public_data or len(public_data) > 1024 * 1024:
+            raise ValueError("Invalid imported APT public key size")
+        key_operation = files.put(
+            name=f"Install {name} imported APT signing key",
+            src=BytesIO(public_data),
+            dest=key_path,
+            user="root",
+            group="root",
+            mode="0644",
+        )
+    else:
+        key_operation = apt.key(
+            name=f"Install {name} APT signing key",
+            src=key["url"],
+            dest=key_path,
+            keyid=key.get("keyid"),
+        )
     # A changed signing key must invalidate the APT index cache just like a
     # changed repository definition.
     apt_repository_operations.append(key_operation)
