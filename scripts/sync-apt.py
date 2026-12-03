@@ -178,7 +178,7 @@ def collect(root, inventory, source, args):
     reproducible = repository_candidates(candidates | configured_names, usable, actual_candidates=actual)
     additions = sorted(candidates & actual)
     unavailable = candidates - actual
-    unverified = actual - reproducible
+    unverified = set() if getattr(args, 'hide_portability_warnings', False) else actual - reproducible
     print(f"APT: {len(additions)} to import, {len(installed) - len(candidates) - len(versioned) - len(custom)} excluded "
           f"(managed/baseline), {len(versioned)} release-specific excluded, "
           f"{len(custom)} explicitly excluded, {len(unavailable)} unavailable.")
@@ -200,6 +200,8 @@ def collect(root, inventory, source, args):
 
 def options(parser):
     """Accept an optional administrator-provided baseline of package names."""
+    parser.add_argument("--hide-portability-warnings", action="store_true",
+                        help="Omit per-package repository portability warnings; keep availability checks")
     parser.add_argument("--sync-sources", action="store_true",
                         help="Import missing supported repository definitions into inventory")
     parser.add_argument("--key-url", action="append", default=[], metavar="KEYRING=HTTPS_URL",

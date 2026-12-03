@@ -363,3 +363,9 @@ def test_sync_apt_excludes_configured_task_packages(tmp_path, monkeypatch, capsy
     assert apt["collect"](tmp_path, inventory, result, args) == result
     with pytest.raises(ValueError):
         apt["configured_task_packages"](tmp_path, inventory, "workstation = {'desktop': {'packages': 'bad'}}")
+
+
+def test_apt_sync_excludes_actual_zsh_task_dependencies():
+    """Packages required by the Zsh task are not imported as manual extras."""
+    apt = load("apt")
+    assert {"zsh", "playerctl", "tmux"} <= apt["task_packages"](ROOT)

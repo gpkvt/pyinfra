@@ -8,6 +8,9 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ### Fixed
 
+- Install Zsh before configuring it as the login shell so fresh deployments do not depend on a preinstalled shell; exclude its package from APT reverse sync.
+- Add `--hide-portability-warnings` to suppress individual APT package portability warnings without changing selection.
+
 - Separate APT candidate availability from repository portability so standard distribution packages and custom mirrors are not incorrectly excluded; warn about unverified sources instead.
 
 - Exclude custom workstation desktop task package lists from APT reverse sync in addition to literal task dependencies.
