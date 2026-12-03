@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 from pprint import pformat
 
-from sync_common import add_sync_arguments, destination, finish, report_mapping, repository_root
+from sync_common import add_sync_arguments, destination, finish, repository_root
 
 
 COMPONENTS = {
@@ -234,8 +234,6 @@ def main(argv=None):
             finish(path, original, original, args.write, diff=args.diff, show_secrets=args.show_secrets)
             return 0
         updated = update_local_config(original, exported)
-        report_mapping("COSMIC components", find_cosmic_expression(original)[1],
-                       find_cosmic_expression(updated)[1])
         finish(path, original, updated, args.write, diff=args.diff, show_secrets=args.show_secrets)
         return 0
     except (OSError, SyntaxError, ValueError, TypeError, KeyError):
