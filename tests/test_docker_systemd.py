@@ -1,6 +1,8 @@
 """Docker systemd and Sablier reconciliation task tests."""
 
-from common import compose_configuration_matches
+import pytest
+
+from common import compose_configuration_matches, compose_container_images_match
 
 
 def test_docker_systemd_commands_run_as_configured_user_when_root(pyinfra_task_harness):
@@ -110,8 +112,9 @@ def test_docker_service_restarts_when_sablier_labels_drift(pyinfra_task_harness)
     assert restart_call["_if"]() is True
 
 
-def test_sablier_paused_containers_do_not_trigger_docker_start(pyinfra_task_harness):
-    """Paused Sablier containers are a valid idle state, not Compose drift."""
+@pytest.mark.parametrize("state", ["running", "paused", "exited", "created"])
+def test_sablier_paused_containers_do_not_trigger_docker_start(pyinfra_task_harness, state):
+    """Existing Sablier containers must not be started solely due to lifecycle state."""
     module = pyinfra_task_harness.load("docker.py", {
         "username": "tester",
         "docker": {"custom": {}},
@@ -129,7 +132,10 @@ def test_sablier_paused_containers_do_not_trigger_docker_start(pyinfra_task_harn
             return "match"
         if "--dry-run up --no-deps -d" in command:
             raise AssertionError("Sablier must not plan to start paused containers")
-        return ""
+        if "containers=$(docker compose" in command:
+            assert "ps -a -q" in command
+            return "match"
+        raise AssertionError(f"Unexpected fact for {state}: {command}")
 
     pyinfra_task_harness.host.get_fact = get_fact
     module.deploy_docker_service(
@@ -142,6 +148,7 @@ def test_sablier_paused_containers_do_not_trigger_docker_start(pyinfra_task_harn
         and kwargs.get("name") == "Reload systemd and ensure custom is prepared"
     )
     assert restart_call["_if"]() is False
+    assert any("containers=$(docker compose" in query for query in queries)
     assert not any("--dry-run up --no-deps -d" in query for query in queries)
 
 
@@ -379,3 +386,18 @@ def test_compose_configuration_treats_empty_dry_run_as_drift():
             return ""
 
     assert not compose_configuration_matches(FakeHost(), "docker compose -f compose.yml")
+
+
+@pytest.mark.parametrize("output,expected", [
+    ("match", True), (["match"], True), ("drift", False),
+    ("", False), (None, False), ("unexpected", False),
+])
+def test_compose_image_check_requires_positive_evidence(output, expected):
+    """Missing or failed inspection output must never be treated as a match."""
+    class FakeHost:
+        def get_fact(self, _fact, command, **kwargs):
+            assert "ps -a -q" in command
+            assert kwargs == {"_sudo": False}
+            return output
+
+    assert compose_container_images_match(FakeHost(), "docker compose -f compose.yml") is expected
