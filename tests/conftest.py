@@ -40,10 +40,11 @@ def load_module(path, name):
 
 class OperationResult:
     """Small stand-in for pyinfra operation results."""
-    changed = False
+    def __init__(self, changed=False):
+        self.changed = changed
 
     def did_change(self):
-        return False
+        return self.changed
 
 
 class HostData(dict):
@@ -107,11 +108,21 @@ def pyinfra_task_harness(monkeypatch):  # pylint: disable=R0914,R0915
     """Install generic pyinfra stubs and capture scheduled operations."""
     calls = []
     included = []
-    result = OperationResult()
+    operation_results = []
+    fact_requests = []
+    unexpected_facts = []
+    explicit_facts = {}
+    strict = False
+
+    def record_operation(namespace, name, kwargs):
+        calls.append((namespace, name, kwargs))
+        operation_result = OperationResult()
+        operation_results.append((namespace, name, kwargs, operation_result))
+        return operation_result
+
     def make_operation(namespace, name):
         def operation(**kwargs):
-            calls.append((namespace, name, kwargs))
-            return result
+            return record_operation(namespace, name, kwargs)
         return operation
 
     host_data = HostData(runpy.run_path(str(ROOT / "group_data/@local.py.example")))
@@ -132,6 +143,12 @@ def pyinfra_task_harness(monkeypatch):  # pylint: disable=R0914,R0915
     # pylint: disable=R0911,R0912
     def get_fact(fact, *args, **kwargs):
         name = getattr(fact, "__name__", "")
+        command = kwargs.get("command", args[0] if args else "") if name == "Command" else None
+        fact_requests.append((name, command))
+        if (name, command) in explicit_facts:
+            return explicit_facts[name, command]
+        if strict:
+            raise AssertionError(f"Unconfigured fact: {name}; provide an explicit fixture response")
         if name in {"Directory", "File"}:
             return False
         if name == "Command":
@@ -150,6 +167,7 @@ def pyinfra_task_harness(monkeypatch):  # pylint: disable=R0914,R0915
                 return "v0.7.2"
             if "remote-list" in command:
                 return ""
+            unexpected_facts.append((name, command))
             return ""
         if name == "UfwActive":
             return False
@@ -169,6 +187,7 @@ def pyinfra_task_harness(monkeypatch):  # pylint: disable=R0914,R0915
             return False
         if name == "SudoersFile":
             return ""
+        unexpected_facts.append((name, command))
         return False
 
     shell_output = types.SimpleNamespace(
@@ -205,8 +224,7 @@ def pyinfra_task_harness(monkeypatch):  # pylint: disable=R0914,R0915
     def operation_decorator(*_args, **_kwargs):
         def decorate(function):
             def schedule(*_args, **kwargs):
-                calls.append(("operation", function.__name__, kwargs))
-                return result
+                return record_operation("operation", function.__name__, kwargs)
 
             schedule.__wrapped__ = function
             return schedule
@@ -238,7 +256,7 @@ def pyinfra_task_harness(monkeypatch):  # pylint: disable=R0914,R0915
         monkeypatch.setitem(sys.modules, f"pyinfra.operations.{namespace}", module)
 
     util = types.ModuleType("pyinfra.operations.util")
-    util.any_changed = lambda *_operations: (lambda: False)
+    util.any_changed = lambda *operations: (lambda: any(item.did_change() for item in operations))
     facts = types.ModuleType("pyinfra.facts")
     pyinfra.facts = facts
     facts_files = types.ModuleType("pyinfra.facts.files")
@@ -280,10 +298,19 @@ def pyinfra_task_harness(monkeypatch):  # pylint: disable=R0914,R0915
         spec.loader.exec_module(module)
         return module
 
+    def enable_strict_facts():
+        """Require explicit fact responses for a focused behavioral test."""
+        nonlocal strict
+        strict = True
+
     return types.SimpleNamespace(
         calls=calls,
+        operation_results=operation_results,
+        fact_requests=fact_requests,
+        unexpected_facts=unexpected_facts,
+        explicit_facts=explicit_facts,
+        enable_strict_facts=enable_strict_facts,
         included=included,
         host=host,
         load=load_task,
-        result=result,
     )

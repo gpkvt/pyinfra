@@ -61,7 +61,9 @@ def test_pytest_uploads_only_sanitized_results():
     steps = [step for job in workflow["jobs"].values() for step in job["steps"]]
     uploads = [step for step in steps if step.get("uses", "").startswith("actions/upload-artifact@")]
     assert uploads
-    assert all(step["with"]["path"] == "reports/pytest-summary.xml" for step in uploads)
+    assert {step["with"]["path"] for step in uploads} == {
+        "reports/pytest-summary.xml", "reports/coverage.xml",
+    }
     assert any("pytest_report.py" in step.get("run", "") for step in steps)
 
 

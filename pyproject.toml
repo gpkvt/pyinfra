@@ -69,3 +69,12 @@ testpaths = ["tests"]
 python_files = ["test_*.py"]
 pythonpath = [".", "tests", "scripts"]
 addopts = "-ra"
+
+[tool.coverage.run]
+branch = true
+source = ["tasks", "scripts", "files/scripts"]
+relative_files = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = false
