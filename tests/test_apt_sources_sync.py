@@ -1,9 +1,10 @@
 """APT source synchronization must preserve trust and reject unreproducible packages."""
 
-from apt_sources_sync import discover_sources, key_urls, source_plan
-from sync_inventory import assignment, merge_additions
 import argparse
 import runpy
+
+from apt_sources_sync import discover_sources, key_urls, source_plan
+from sync_inventory import assignment, merge_additions
 
 from conftest import ROOT
 
