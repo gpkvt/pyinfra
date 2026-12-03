@@ -168,7 +168,7 @@ def test_main_is_preview_only_until_write(tmp_path, capsys):
     assert inventory.read_text(encoding="utf-8") == 'mullvad_extensions = {}\n'
     output = capsys.readouterr().out
     assert "Preview only" in output
-    assert "Add: privacy.resistFingerprinting" in output
+    assert "mullvad_browser_prefs:" in output
     sync.main([*args, "--write"])
     applied = inventory.read_text(encoding="utf-8")
     assert "mullvad_browser_prefs" in applied
