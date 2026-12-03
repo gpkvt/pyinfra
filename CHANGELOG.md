@@ -8,6 +8,8 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ### Fixed
 
+- Accept colon-separated USBGuard rule IDs during inventory synchronization and report malformed output without exposing rule contents.
+
 - Exclude repository-owned VSCodium extensions from marketplace synchronization and installation, using their package manifests.
 
 - Synchronize saved VSCodium settings while the editor is running, retrying concurrent saves without checking or stopping the editor process.

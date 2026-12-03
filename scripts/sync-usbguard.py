@@ -57,14 +57,19 @@ def list_rules():
 def parse_rules(source):
     """Strip transient numeric IDs and preserve active rule order."""
     rules = []
-    for raw in source.splitlines():
+    unsupported = []
+    for line_number, raw in enumerate(source.splitlines(), start=1):
         rule = raw.strip()
         if not rule or rule.startswith("#"):
             continue
-        match = re.fullmatch(r"[0-9]+\s+((?:allow|block|reject)\s+.*)", rule)
+        match = re.fullmatch(r"[0-9]+:?\s+((?:allow|block|reject)(?:\s+.*)?)", rule)
         if not match or "\x00" in rule:
-            raise ValueError(f"Unsupported USBGuard rule: {rule!r}")
+            unsupported.append(str(line_number))
+            continue
         rules.append(match.group(1))
+    if unsupported:
+        raise ValueError("Unsupported USBGuard rule format on output line(s): "
+                         + ", ".join(unsupported) + "; inventory unchanged")
     if not rules:
         raise ValueError("Refusing to import an empty USBGuard rule list")
     return rules
