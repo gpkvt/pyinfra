@@ -180,7 +180,7 @@ For detailed validation, file paths and safety considerations, see [System confi
 
 | Setting | Module | Expected content |
 | --- | --- | --- |
-| `zsh` | `tasks/zsh.py` | Truthy enablement value; includes the Zsh dotfiles and generates `.zshrc`. |
+| `zsh` | `tasks/zsh.py` | Truthy enablement value; adds `zsh`, `playerctl` and `zplug` to the core APT package operation, deploys dotfiles and generates `.zshrc`. |
 | `zshrc_imports` | `tasks/zsh.py` | Optional list of additional Zsh configuration files or import statements inserted into the generated `.zshrc`; defaults to an empty list. |
 | `zplug_plugins` | `tasks/zsh.py` | Optional list of zplug plugin definitions; defaults to an empty list. |
 | `tmux` | `tasks/tmux.py` | Truthy enablement value. |
