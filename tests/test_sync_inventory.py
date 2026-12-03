@@ -69,7 +69,7 @@ def test_sync_package_collectors(tmp_path, monkeypatch):
         return "extra:\n  Candidate: 1.0\nold:\n  Candidate: 1.0\n"
 
     monkeypatch.setitem(apt["collect"].__globals__, "read_command", apt_command)
-    result = apt["collect"](tmp_path, inventory, source, argparse.Namespace(baseline=[]))
+    result = apt["collect"](tmp_path, inventory, source, argparse.Namespace(baseline=[], exclude=[], exclude_file=[]))
     assert assignment(result, "apt_packages")[0] == ["old", "extra"]
     assert "managed" in apt["task_packages"](tmp_path)
     flatpak = load("flatpak")
@@ -193,7 +193,7 @@ def test_sync_apt_excludes_packages_without_repository_candidates(tmp_path, monk
         )
 
     monkeypatch.setitem(apt["collect"].__globals__, "read_command", apt_command)
-    result = apt["collect"](tmp_path, inventory, source, argparse.Namespace(baseline=[]))
+    result = apt["collect"](tmp_path, inventory, source, argparse.Namespace(baseline=[], exclude=[], exclude_file=[]))
     assert assignment(result, "apt_packages")[0] == [
         "previous-local", "available", "foreign:i386", "native:amd64",
     ]
@@ -204,7 +204,7 @@ def test_sync_apt_excludes_packages_without_repository_candidates(tmp_path, monk
     assert "Skip unavailable: pinned" in output
     assert "Skip unavailable: wrong:i386" in output
     assert "Already configured, unavailable (preserved): previous-local" in output
-    assert apt["collect"](tmp_path, inventory, result, argparse.Namespace(baseline=[])) == result
+    assert apt["collect"](tmp_path, inventory, result, argparse.Namespace(baseline=[], exclude=[], exclude_file=[])) == result
     assert apt["repository_candidates"](set()) == set()
 
 
@@ -255,7 +255,7 @@ def test_sync_apt_skips_release_specific_packages(tmp_path, monkeypatch, capsys)
                 "linux-image-6.1.0-1-amd64:\n  Candidate: 6.1\n")
 
     monkeypatch.setitem(apt["collect"].__globals__, "read_command", apt_command)
-    result = apt["collect"](tmp_path, inventory, source, argparse.Namespace(baseline=[]))
+    result = apt["collect"](tmp_path, inventory, source, argparse.Namespace(baseline=[], exclude=[], exclude_file=[]))
     assert assignment(result, "apt_packages")[0] == [
         "linux-image-6.1.0-1-amd64", "linux-image-amd64", "python3.12",
     ]
@@ -264,4 +264,49 @@ def test_sync_apt_skips_release_specific_packages(tmp_path, monkeypatch, capsys)
     assert "1 release-specific excluded" in output
     assert "Skip release-specific: linux-headers-6.12.57-amd64" in output
     assert "Already configured, release-specific (preserved): linux-image-6.1.0-1-amd64" in output
-    assert apt["collect"](tmp_path, inventory, result, argparse.Namespace(baseline=[])) == result
+    assert apt["collect"](tmp_path, inventory, result, argparse.Namespace(baseline=[], exclude=[], exclude_file=[])) == result
+
+
+def test_sync_apt_custom_exclusions(tmp_path, monkeypatch, capsys):
+    """Combine exclusion files and CLI, preserve existing packages, and avoid needless lookups."""
+    apt = load("apt")
+    group = tmp_path / "group_data"
+    group.mkdir()
+    inventory = group / "@local.py"
+    source = "apt_packages = ['previous']\n"
+    inventory.write_text(source)
+    (group / "apt-sync-exclude.txt").write_text("# local defaults\nlibfoo-* # comment\n\nprevious\n")
+    extra = tmp_path / "extra.txt"
+    extra.write_text("tool:i386\nother?\n")
+    parser = argparse.ArgumentParser()
+    apt["options"](parser)
+    args = parser.parse_args(["--exclude", "manual", "--exclude-file", str(extra)])
+    patterns = apt["exclusion_patterns"](tmp_path, args)
+    assert patterns == {"libfoo-*", "previous", "tool:i386", "other?", "manual"}
+    assert apt["explicitly_excluded"]("libfoo-dev:amd64", patterns)
+    assert not apt["explicitly_excluded"]("tool:amd64", patterns)
+    assert apt["explicitly_excluded"]("tool:i386", patterns)
+
+    def apt_command(*command):
+        if command[0] == "dpkg-query":
+            return ""
+        if command[0] == "apt-mark":
+            return "manual libfoo-dev:amd64 other1 previous tool:i386 keep"
+        assert command[:3] == ("env", "LC_ALL=C", "apt-cache")
+        assert command[-2:] == ("keep", "previous")
+        return "keep:\n  Candidate: 1\nprevious:\n  Candidate: 1\n"
+
+    monkeypatch.setitem(apt["collect"].__globals__, "read_command", apt_command)
+    result = apt["collect"](tmp_path, inventory, source, args)
+    assert assignment(result, "apt_packages")[0] == ["previous", "keep"]
+    output = capsys.readouterr().out
+    assert "4 explicitly excluded" in output
+    assert "Skip excluded: libfoo-dev:amd64" in output
+    assert "Already configured, excluded (preserved): previous" in output
+    assert apt["collect"](tmp_path, inventory, result, args) == result
+    extra.write_text("bad pattern\n")
+    with pytest.raises(ValueError):
+        apt["exclusion_patterns"](tmp_path, args)
+    extra.unlink()
+    with pytest.raises(FileNotFoundError):
+        apt["exclusion_patterns"](tmp_path, args)

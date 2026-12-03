@@ -22,18 +22,29 @@
   "scripts/sync-apt.py:collect": [
     "test_sync_package_collectors",
     "test_sync_apt_excludes_packages_without_repository_candidates",
-    "test_sync_apt_skips_release_specific_packages"
+    "test_sync_apt_skips_release_specific_packages",
+    "test_sync_apt_custom_exclusions"
   ],
   "scripts/sync-apt.py:excluded_packages": [
     "test_sync_package_collectors",
     "test_sync_apt_excludes_packages_without_repository_candidates"
   ],
+  "scripts/sync-apt.py:exclusion_patterns": [
+    "test_sync_apt_custom_exclusions"
+  ],
+  "scripts/sync-apt.py:explicitly_excluded": [
+    "test_sync_apt_custom_exclusions"
+  ],
   "scripts/sync-apt.py:options": [
-    "test_sync_options"
+    "test_sync_options",
+    "test_sync_apt_custom_exclusions"
   ],
   "scripts/sync-apt.py:release_specific": [
     "test_sync_apt_release_specific_package_names",
     "test_sync_apt_skips_release_specific_packages"
+  ],
+  "scripts/sync-apt.py:report_selection": [
+    "test_sync_apt_custom_exclusions"
   ],
   "scripts/sync-apt.py:repository_candidates": [
     "test_sync_apt_excludes_packages_without_repository_candidates"
