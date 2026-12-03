@@ -23,7 +23,7 @@ Install [uv](https://docs.astral.sh/uv/) if it is not already available, then sy
 
 ```bash
 uv sync --dev
-pre-commit install
+uv run pre-commit install
 ```
 
 Activate the created virtual environment when running commands interactively:
@@ -63,18 +63,18 @@ You can also override `INVENTORY`, `DEPLOY`, `UV`, `PYTHON`, `PYTEST`, `PRE_COMM
 Run all configured hooks:
 
 ```bash
-pre-commit run --all-files
+uv run pre-commit run --all-files
 ```
 
 Run one hook:
 
 ```bash
-pre-commit run pylint --all-files
-pre-commit run check-yaml --all-files
-pre-commit run check-json --all-files
+uv run pre-commit run pylint --all-files
+uv run pre-commit run check-yaml --all-files
+uv run pre-commit run check-json --all-files
 ```
 
-The source of truth for hook versions and arguments is `.pre-commit-config.yaml`.
+Run Pylint directly with `uv run python -m pylint *.py` for the root Python files, or use the Pylint hook for all tracked Python files. The hook uses the project environment so runtime imports are checked. Pylint's version is declared in `pyproject.toml`; hook arguments and other hook versions are in `.pre-commit-config.yaml`.
 
 ## Run the test suite
 
