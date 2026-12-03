@@ -292,3 +292,47 @@ def test_default_profile_sync_warns_and_exports_about_config(tmp_path, monkeypat
         "font.name.serif.x-western": "Liberation Serif",
         "custom.preference": 42,
     }
+
+
+@pytest.mark.parametrize("filename", ["prefs.js", "user.js"])
+def test_browser_preferences_exclude_startup_runtime_state(tmp_path, filename):
+    """Startup bookkeeping is never exported, even with explicit inclusion."""
+    sync = load_sync_module()
+    source = tmp_path / filename
+    source.write_text(
+        'user_pref("toolkit.startup.last_success", 123456789);\n'
+        'user_pref("browser.startup.lastColdStartupCheck", 123456789);\n'
+        'user_pref("toolkit.startup.recent_crashes", 2);\n'
+        'user_pref("browser.startup.page", 3);\n'
+        'user_pref("browser.tabs.warnOnClose", false);\n',
+        encoding="utf-8",
+    )
+    assert sync.browser_preferences(source, include=[
+        "toolkit.startup.last_success", "browser.startup.lastColdStartupCheck",
+    ]) == {"browser.startup.page": 3, "browser.tabs.warnOnClose": False}
+
+
+def test_sync_removes_previously_imported_startup_state(tmp_path):
+    """A subsequent sync cleans old runtime keys without losing real settings."""
+    sync = load_sync_module()
+    distro = fixture_browser(tmp_path)
+    profile = tmp_path / "profile"
+    profile.mkdir()
+    source = profile / "prefs.js"
+    source.write_text('user_pref("browser.startup.lastColdStartupCheck", 42);\n',
+                      encoding="utf-8")
+    inventory = tmp_path / "@local.py"
+    inventory.write_text(
+        'mullvad_extensions = {}\n'
+        'mullvad_browser_prefs = {"toolkit.startup.last_success": 1, '
+        '"browser.startup.lastColdStartupCheck": 2, "browser.startup.page": 3}\n',
+        encoding="utf-8",
+    )
+    _, updated, _ = sync.synchronize(distro, profile, source, inventory)
+    assert sync.literal_assignments(updated)["mullvad_browser_prefs"] == {
+        "browser.startup.page": 3,
+    }
+    inventory.write_text(updated, encoding="utf-8")
+    source.write_text('user_pref("browser.startup.lastColdStartupCheck", 99);\n',
+                      encoding="utf-8")
+    assert sync.synchronize(distro, profile, source, inventory)[1] == updated
