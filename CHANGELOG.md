@@ -34,6 +34,8 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ### Added
 
+- Support custom APT reverse-sync package exclusions from repeatable CLI flags and optional local exclusion files.
+
 - Add additive inventory synchronization for APT, Flatpak, persistent system settings, hosts, selected udev rules, approved cron jobs and SSH client host entries.
 
 - Add a read-only-by-default UFW reverse sync utility that imports additional manual rules while excluding inventory-managed and temporary Samba rules.

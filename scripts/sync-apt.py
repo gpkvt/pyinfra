@@ -2,6 +2,7 @@
 """Preview manually installed APT packages outside known baseline and task packages."""
 
 import ast
+from fnmatch import fnmatchcase
 import re
 from pathlib import Path
 
@@ -90,6 +91,34 @@ def repository_candidates(packages):
     }
 
 
+def exclusion_patterns(root, args):
+    """Combine optional local defaults, explicit files and CLI patterns."""
+    patterns = set(args.exclude)
+    default = root / "group_data/apt-sync-exclude.txt"
+    paths = ([default] if default.exists() else []) + args.exclude_file
+    for path in paths:
+        for line in path.read_text(encoding="utf-8").splitlines():
+            pattern = line.partition("#")[0].strip()
+            if pattern:
+                patterns.add(pattern)
+    if any(not re.fullmatch(r"[a-z0-9+.*?:_-]+", pattern) for pattern in patterns):
+        raise ValueError("Invalid APT exclusion pattern")
+    return patterns
+
+
+def explicitly_excluded(package, patterns):
+    """Match shell-style wildcards; unqualified patterns cover all architectures."""
+    return any(fnmatchcase(package if ":" in pattern else package.split(":", 1)[0], pattern)
+               for pattern in patterns)
+
+
+def report_selection(groups):
+    """Report each decision without modifying inventory or installed packages."""
+    for action, packages in groups:
+        for item in sorted(packages):
+            print(f"  {action}: {item}")
+
+
 def collect(root, inventory, source, args):
     """Import manual packages only when current APT indexes provide a candidate."""
     managed = excluded_packages(root, inventory, source, args.baseline)
@@ -101,24 +130,25 @@ def collect(root, inventory, source, args):
         item for item in (existing or [])
         if isinstance(item, str) and PACKAGE.fullmatch(item)
     }
+    patterns = exclusion_patterns(root, args)
+    custom = {item for item in candidates if explicitly_excluded(item, patterns)}
+    candidates -= custom
     versioned = {item for item in candidates if release_specific(item)}
     candidates -= versioned
     available = repository_candidates(candidates | configured_names)
     additions = sorted(candidates & available)
     unavailable = candidates - available
-    print(f"APT: {len(additions)} to import, {len(installed) - len(candidates) - len(versioned)} excluded "
+    print(f"APT: {len(additions)} to import, {len(installed) - len(candidates) - len(versioned) - len(custom)} excluded "
           f"(managed/baseline), {len(versioned)} release-specific excluded, "
-          f"{len(unavailable)} unavailable.")
-    for item in additions:
-        print(f"  Add: {item}")
-    for item in sorted(versioned):
-        print(f"  Skip release-specific: {item}")
-    for item in sorted(unavailable):
-        print(f"  Skip unavailable: {item}")
-    for item in sorted(configured_names - available):
-        print(f"  Already configured, unavailable (preserved): {item}")
-    for item in sorted(filter(release_specific, configured_names)):
-        print(f"  Already configured, release-specific (preserved): {item}")
+          f"{len(custom)} explicitly excluded, {len(unavailable)} unavailable.")
+    report_selection((
+        ("Add", additions), ("Skip release-specific", versioned),
+        ("Skip excluded", custom), ("Skip unavailable", unavailable),
+        ("Already configured, unavailable (preserved)", configured_names - available),
+        ("Already configured, release-specific (preserved)", filter(release_specific, configured_names)),
+        ("Already configured, excluded (preserved)",
+         (item for item in configured_names if explicitly_excluded(item, patterns))),
+    ))
     print("Warning: package provenance is incomplete; availability uses current local APT indexes.")
     return merge_additions(source, "apt_packages", additions)
 
@@ -126,6 +156,10 @@ def collect(root, inventory, source, args):
 def options(parser):
     """Accept an optional administrator-provided baseline of package names."""
     parser.add_argument("--baseline", action="append", type=Path, default=[])
+    parser.add_argument("--exclude", action="append", default=[], metavar="PATTERN",
+                        help="Exclude a package name or wildcard pattern (repeatable)")
+    parser.add_argument("--exclude-file", action="append", type=Path, default=[], metavar="PATH",
+                        help="Read extra exclusion patterns, one per line (repeatable)")
 
 
 if __name__ == "__main__":
