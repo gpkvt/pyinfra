@@ -97,7 +97,7 @@ tmux = True  # Deploys the user's tmux configuration.
 
 # Core packages and operating-system policy.
 apt_packages = []  # Additional APT package names to install.
-apt_sources = {}  # Third-party APT repositories; sync-apt.py --sync-sources can import supported definitions with explicit key URLs.
+apt_sources = {}  # Third-party APT repositories; sync-apt.py --sync-sources can import supported definitions with validated local public keys or optional key URLs.
 # Example (leave enabled=False until the repository is trusted and verified):
 # apt_sources = {
 #     "example": {
@@ -410,3 +410,9 @@ ufw = {}  # UFW rules; preview manual rules with scripts/sync-ufw.py; verify SSH
 # }  # UFW opens both TCP and UDP port 53 from Anywhere.
 # Public DNS exposure can create an open resolver; restrict AdGuard's client
 # access and recursion policy before enabling this rule.
+
+# Multiple APT signing keys: use "keys" (list of key mappings) instead of "key".
+# Optional "signed_by_fingerprints" (list of full fingerprints) restricts accepted signers.
+# Deb822 imports can use "inline_key" (ASCII public key armor) and "inline_fingerprints" (validated fingerprints).
+
+# Optional repository "options" mapping: additional Deb822 fields, e.g. {"By-Hash": "yes", "Architectures-Remove": ["i386"]}.

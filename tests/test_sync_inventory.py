@@ -15,6 +15,7 @@ def load(name):
     module = runpy.run_path(str(ROOT / f"scripts/sync-{name}.py"))
     if name == "apt":
         module["collect"].__globals__["discover_sources"] = lambda: []
+        module["collect"].__globals__["local_distribution_indexes"] = set
     return module
 
 
