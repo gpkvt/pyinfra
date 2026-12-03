@@ -133,8 +133,16 @@ if vscodium_config:
             raise ValueError("VSCodium requires an absolute settings path or homedir")
         # Use the same parser and reconciliation code on the target, without
         # fetching or printing private existing settings. No remote writes in check mode.
-        source = (Path(__file__).resolve().parents[1]
-                  / "files/scripts/sync-vscodium.py").read_text(encoding="utf-8")
+        scripts_dir = Path(__file__).resolve().parents[1] / "scripts"
+        shared = (scripts_dir / "sync_common.py").read_text(encoding="utf-8")
+        utility = (scripts_dir / "sync-vscodium.py").read_text(encoding="utf-8")
+        source = (
+            "import sys, types\n"
+            "module = types.ModuleType('sync_common')\n"
+            "sys.modules[module.__name__] = module\n"
+            f"exec({shared!r}, module.__dict__)\n"
+            f"exec({utility!r})\n"
+        )
         args = ["python3", "-c", source, "--settings-file", path,
                 "--desired", json.dumps(settings, allow_nan=False), "--reconcile"]
         status = command_output(

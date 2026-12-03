@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 
-SCRIPT = Path(__file__).resolve().parents[1] / "files" / "scripts" / "export_cosmic_config.py"
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "sync-cosmic.py"
 SPEC = importlib.util.spec_from_file_location("export_cosmic_config", SCRIPT)
 EXPORTER = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(EXPORTER)
@@ -102,7 +102,7 @@ def test_main_dry_run_does_not_write(tmp_path, capsys):
         "--dry-run",
     ]) == 0
     assert local_file.read_text(encoding="utf-8") == original
-    assert "'mode': 'dark'" in capsys.readouterr().out
+    assert "Preview only" in capsys.readouterr().out
 
 def test_convert_value_maps_dark_mode_values():
     assert EXPORTER.convert_value("true", "mode") == "dark"
@@ -119,12 +119,13 @@ def test_main_defaults_to_workstation_py(tmp_path, monkeypatch, capsys):
     workstation_file = tmp_path / "group_data" / "workstation.py"
     original = 'workstation = {"cosmic": {"appearance": {"enabled": True}}}\n'
     workstation_file.parent.mkdir(parents=True)
+    (tmp_path / "deploy.py").touch()
     workstation_file.write_text(original, encoding="utf-8")
     monkeypatch.chdir(tmp_path)
 
     assert EXPORTER.main(["--config-dir", str(config_dir), "--dry-run"]) == 0
     assert workstation_file.read_text(encoding="utf-8") == original
-    assert "'mode': 'dark'" in capsys.readouterr().out
+    assert "Preview only" in capsys.readouterr().out
 
 
 def test_main_accepts_workstation_file_option(tmp_path, capsys):
@@ -143,4 +144,4 @@ def test_main_accepts_workstation_file_option(tmp_path, capsys):
         "--dry-run",
     ]) == 0
     assert workstation_file.read_text(encoding="utf-8") == original
-    assert "'mode': 'dark'" in capsys.readouterr().out
+    assert "Preview only" in capsys.readouterr().out

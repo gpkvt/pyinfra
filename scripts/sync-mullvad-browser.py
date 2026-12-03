@@ -7,7 +7,6 @@ metadata. Export portable browser preferences, not private profile state.
 
 import argparse
 import configparser
-import difflib
 import ast
 import json
 import math
@@ -15,22 +14,12 @@ import os
 import pprint
 import re
 import sys
-import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
 
 
-def find_repository_root():
-    """Find the working checkout when invoked from ~/scripts or source."""
-    candidates = (Path.cwd(), *Path.cwd().parents,
-                  *Path(__file__).resolve().parents, Path.home() / "pyinfra")
-    for root in candidates:
-        if (root / "group_data").is_dir() and (root / "deploy.py").is_file():
-            return root
-    return Path.cwd()
+from sync_common import add_sync_arguments, destination as select_inventory, finish, repository_root as find_repository_root
 
-
-ROOT = find_repository_root()
 DEFAULT_DISTRIBUTION = Path("/usr/lib/mullvad-browser/distribution")
 PREF = re.compile(r'^\s*user_pref\(\s*("(?:\\.|[^"\\])*")\s*,\s*(.+?)\s*\);\s*$')
 EXTENSION_ID = re.compile(r"(?:[A-Za-z0-9._@+-]+|\{[0-9A-Fa-f-]{36}\})\Z")
@@ -260,7 +249,7 @@ def synchronize(directory, profile, preferences_file, destination, prune=False, 
     """Return updated inventory text and unresolved extension IDs."""
     if not destination.is_file():
         raise FileNotFoundError(f"Inventory file not found: {destination}")
-    original = destination.read_text(encoding="utf-8")
+    original = destination.read_bytes().decode("utf-8")
     current = literal_assignments(original)
     installed = browser_extensions(directory, profile)
     existing = current.get("mullvad_extensions", {})
@@ -313,7 +302,7 @@ def synchronize(directory, profile, preferences_file, destination, prune=False, 
 def main(argv=None):  # pylint: disable=R0912,R0915
     """Preview by default; write changes only with --write."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--target", choices=("local", "workstation"), default="local")
+    add_sync_arguments(parser)
     parser.add_argument("--distribution", type=Path, default=DEFAULT_DISTRIBUTION)
     parser.add_argument("--profile", type=Path, help="Override automatic default profile discovery")
     parser.add_argument("--profile-root", type=Path, default=Path.home() / ".mullvad/mullvadbrowser",
@@ -321,14 +310,10 @@ def main(argv=None):  # pylint: disable=R0912,R0915
     parser.add_argument("--include-pref", action="append", default=[], metavar="KEY",
                         help="Include an additional portable about:config key (repeatable)")
     parser.add_argument("--prefs-file", type=Path, help="Explicit user.js or prefs.js source")
-    parser.add_argument("--inventory", type=Path, help="Override group_data destination")
     parser.add_argument("--prune", action="store_true", help="Remove absent extensions with known URLs")
-    parser.add_argument("--write", action="store_true", help="Write changed inventory; default is preview")
     args = parser.parse_args(argv)
-    destination = args.inventory or ROOT / "group_data" / (
-        "@local.py" if args.target == "local" else "workstation.py"
-    )
     try:
+        inventory = select_inventory(args, find_repository_root())
         if browser_running():
             print("WARNING: Mullvad Browser is still running. Settings may not be saved; "
                   "close it and run the sync again.", file=sys.stderr)
@@ -337,33 +322,12 @@ def main(argv=None):  # pylint: disable=R0912,R0915
             profile / "prefs.js" if profile else args.distribution / "user.js"
         )
         original, updated, unresolved = synchronize(
-            args.distribution, profile, prefs_file, destination, args.prune,
+            args.distribution, profile, prefs_file, inventory, args.prune,
             include=args.include_pref,
         )
         for addon_id in unresolved:
             print(f"Skipping {addon_id}: no existing HTTPS XPI URL or sourceURI", file=sys.stderr)
-        if updated == original:
-            print("No changes.")
-        elif args.write:
-            # Atomically replace the inventory file; retain its current mode.
-            descriptor, tmp_name = tempfile.mkstemp(
-                prefix=f".{destination.name}.", dir=str(destination.parent)
-            )
-            try:
-                os.fchmod(descriptor, destination.stat().st_mode & 0o777)
-                with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
-                    stream.write(updated)
-                os.replace(tmp_name, destination)
-            finally:
-                if os.path.exists(tmp_name):
-                    os.unlink(tmp_name)
-            print(f"Updated {destination}")
-        else:
-            print("".join(difflib.unified_diff(
-                original.splitlines(keepends=True), updated.splitlines(keepends=True),
-                fromfile=str(destination), tofile=str(destination) + " (proposed)"
-            )), end="")
-            print("Preview only; pass --write to apply.")
+        finish(inventory, original, updated, args.write)
     except (OSError, ValueError, SyntaxError, configparser.Error) as exc:
         parser.exit(1, f"Sync error: {exc}\n")
 

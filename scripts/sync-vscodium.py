@@ -9,8 +9,9 @@ import pprint
 import re
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
+
+from sync_common import add_sync_arguments, atomic_write, destination, finish, repository_root
 
 # Match strings before comments so URLs and escaped quotes remain intact.
 JSONC_TOKEN = re.compile(r'"(?:\\.|[^"\\])*"|//[^\r\n]*|/\*[\s\S]*?\*/')
@@ -82,15 +83,6 @@ def portable_settings(settings):
     }
 
 
-def repository_root():
-    """Find a checkout from the current directory or installed script."""
-    for root in (Path.cwd(), *Path.cwd().parents, *Path(__file__).resolve().parents,
-                 Path.home() / "pyinfra"):
-        if (root / "group_data").is_dir() and (root / "deploy.py").is_file():
-            return root
-    return Path.cwd()
-
-
 def installed_extensions():
     """Read the default VSCodium profile's installed extension IDs."""
     output = subprocess.run(
@@ -142,35 +134,6 @@ def update_inventory(source, extensions, settings):
     return "".join(lines)
 
 
-def atomic_write(path, original, updated):
-    """Replace only changed regular files, preserving mode and ownership."""
-    if original == updated:
-        return
-    if path.is_symlink() or (path.exists() and not path.is_file()):
-        raise ValueError("Refusing nonregular destination")
-    current = path.read_bytes() if path.exists() else None
-    if current != original:
-        raise ValueError("Destination changed during synchronization")
-    metadata = path.stat() if current is not None else None
-    if metadata and metadata.st_uid != os.getuid():
-        raise ValueError("Destination must belong to the current user")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, temporary = tempfile.mkstemp(prefix=".pyinfra-vscodium-", dir=path.parent)
-    try:
-        with os.fdopen(fd, "wb") as stream:
-            if metadata:
-                if os.fstat(stream.fileno()).st_gid != metadata.st_gid:
-                    os.fchown(stream.fileno(), -1, metadata.st_gid)
-                os.fchmod(stream.fileno(), metadata.st_mode & 0o777)
-            stream.write(updated)
-        if path.is_symlink() or (path.read_bytes() if path.exists() else None) != original:
-            raise ValueError("Destination changed during synchronization")
-        os.replace(temporary, path)
-    finally:
-        if os.path.exists(temporary):
-            os.unlink(temporary)
-
-
 def reconcile(path, desired, apply=False):
     """Merge managed keys; compare semantically before writing anything."""
     if path.is_symlink() or (path.exists() and not path.is_file()):
@@ -201,10 +164,8 @@ def editor_running():
 def main(argv=None):
     """Preview by default; internal reconcile mode is used by deployment."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--target", choices=("local", "workstation"), default="local")
-    parser.add_argument("--inventory", type=Path)
+    add_sync_arguments(parser)
     parser.add_argument("--settings-file", type=Path)
-    parser.add_argument("--write", action="store_true")
     parser.add_argument("--reconcile", choices=("check", "apply"), help=argparse.SUPPRESS)
     parser.add_argument("--desired", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
@@ -223,25 +184,13 @@ def main(argv=None):
         if editor_running():
             print("Warning: VSCodium is running; close it to capture saved settings.",
                   file=sys.stderr)
-        inventory = args.inventory or repository_root() / "group_data" / (
-            "@local.py" if args.target == "local" else "workstation.py"
-        )
-        if inventory.is_symlink() or not inventory.is_file():
-            raise ValueError("Inventory must be an existing regular file")
+        inventory = destination(args, repository_root())
         original = inventory.read_bytes()
         settings = parse_settings(settings_file.read_text(encoding="utf-8"))
         selected = portable_settings(settings)
         extensions = installed_extensions()
         updated = update_inventory(original.decode("utf-8"), extensions, selected).encode("utf-8")
-        if updated == original:
-            print("No changes.")
-        elif args.write:
-            atomic_write(inventory, original, updated)
-            print(f"Updated {inventory}; VSCodium was not changed.")
-        else:
-            print(f"Preview: {len(extensions)} extensions, {len(selected)} settings; "
-                  f"{len(settings) - len(selected)} settings excluded.")
-            print("Preview only; pass --write to apply.")
+        finish(inventory, original.decode("utf-8"), updated.decode("utf-8"), args.write)
     except (OSError, ValueError, TypeError, SyntaxError, subprocess.SubprocessError):
         # Do not include raw settings, CLI output or command arguments in errors.
         parser.exit(1, "VSCodium sync failed; check files, permissions and CLI availability.\n")

@@ -12,6 +12,8 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ### Changed
 
+- Move inventory sync tools to repository-local `scripts/`, share safe preview/write options and retire recognized obsolete deployed copies.
+
 - Generate the website changelog directly from the repository changelog instead of maintaining a duplicate.
 
 ### Added

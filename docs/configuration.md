@@ -196,31 +196,35 @@ For detailed validation, file paths and safety considerations, see [System confi
 | `mullvad_browser_dir` | `tasks/mullvad_extensions.py` | Browser distribution directory; task default is `/usr/lib/mullvad-browser/distribution`. |
 | `proton` | `tasks/proton.py` | Proton application selection and options. |
 
+### Inventory synchronization
+
+Run repository-local tools from the checkout using `./scripts/sync-cosmic.py`, `./scripts/sync-mullvad-browser.py`, `./scripts/sync-usbguard.py`, or `./scripts/sync-vscodium.py`. All default to a read-only, value-free preview and accept `--dry-run`, `--write`, `--target local|workstation` and `--inventory PATH`. COSMIC defaults to workstation; other tools default to local. The old `scripts/export_cosmic_config.py` command remains a compatibility wrapper, but now requires `--write` to update inventory. These tools are no longer installed system-wide. Existing deployed copies matching the last shipped content and managed symlink are retired; modified or older copies are preserved for manual review.
+
 ### VSCodium reverse sync
 
 Run as the desktop user (not root):
 
 ```bash
-sync-vscodium.py
-sync-vscodium.py --write
-sync-vscodium.py --target workstation --write
+./scripts/sync-vscodium.py
+./scripts/sync-vscodium.py --write
+./scripts/sync-vscodium.py --target workstation --write
 ```
 
-The default target is the existing `group_data/@local.py`; use `--target workstation` or `--inventory PATH` to select another existing inventory. The utility reads default-profile extension IDs with `codium --list-extensions` and JSONC user settings from `${XDG_CONFIG_HOME:-~/.config}/VSCodium/User/settings.json`; use `--settings-file PATH` to select a different settings file. Close VSCodium first to ensure settings are saved. Preview reports counts rather than printing potentially sensitive values. Only recognized portable preference families and language overrides are imported; sensitive keys and suspicious strings are excluded. Review local inventory before sharing it: filtering cannot guarantee detection of every private value. Previously configured settings not imported remain untouched. Extensions are imported without version pins.
+The default target is the existing `group_data/@local.py`; use `--target workstation` or `--inventory PATH` to select another existing inventory. The utility reads default-profile extension IDs with `codium --list-extensions` and JSONC user settings from `${XDG_CONFIG_HOME:-~/.config}/VSCodium/User/settings.json`; use `--settings-file PATH` to select a different settings file. Close VSCodium first to ensure settings are saved. Preview reports changes without printing potentially sensitive values. Only recognized portable preference families and language overrides are imported; sensitive keys and suspicious strings are excluded. Review local inventory before sharing it: filtering cannot guarantee detection of every private value. Previously configured settings not imported remain untouched. Extensions are imported without version pins.
 
 The deployment task merges `vscodium.settings` into existing user settings (configured keys win), preserves unmanaged values and installs missing extensions without uninstalling others. An empty mapping leaves settings alone. The default destination is `<homedir>/.config/VSCodium/User/settings.json`; set `vscodium.settings_path` for a custom absolute path. Close VSCodium before deploying settings. Changed files are serialized as JSON, so JSONC comments and formatting are not preserved when a managed value changes; unchanged files are not rewritten. Do not put credentials in this mapping. Named profiles, workspace settings, keybindings and extension storage are not synchronized.
 
 ### Mullvad Browser reverse sync
 
-The installed `sync-mullvad-browser.py` utility can preview or copy current browser extension IDs and selected, explicitly managed `user.js` preferences into the ignored host or group inventory file without executing that Python configuration.
+The repository-local `scripts/sync-mullvad-browser.py` utility can preview or copy current browser extension IDs and selected, explicitly managed `user.js` preferences into the ignored host or group inventory file without executing that Python configuration.
 
 Run it from the repository checkout. The default target is `group_data/@local.py`; use `--target workstation` to update `group_data/workstation.py` instead. Both destinations must already exist.
 
 ```bash
-python3 files/scripts/sync-mullvad-browser.py --target local
-python3 files/scripts/sync-mullvad-browser.py --target local --write
-python3 files/scripts/sync-mullvad-browser.py --target workstation --write
-python3 files/scripts/sync-mullvad-browser.py --profile /path/to/profile --target local
+python3 scripts/sync-mullvad-browser.py --target local
+python3 scripts/sync-mullvad-browser.py --target local --write
+python3 scripts/sync-mullvad-browser.py --target workstation --write
+python3 scripts/sync-mullvad-browser.py --profile /path/to/profile --target local
 ```
 
 The default distribution directory is `/usr/lib/mullvad-browser/distribution`. The script discovers the default profile through `~/.mullvad/mullvadbrowser/profiles.ini`; use `--profile-root PATH` for another registry or `--profile PATH` to select an explicit profile. Ambiguous profile discovery requires explicit selection. Use `--distribution PATH` for a different installation. The script reads installed extensions and both `prefs.js` (modified browser settings, including about:config) and `user.js`, with saved effective preferences taking precedence. It exports portable scalar preferences across UI, fonts, tabs, downloads, privacy, security, network and performance families, plus explicitly requested keys via repeatable `--include-pref KEY`. Volatile startup bookkeeping (including `toolkit.startup.last_success` and `browser.startup.lastColdStartupCheck`) is excluded even with `--include-pref`; previously synced startup state is removed from the inventory on the next sync. Sensitive key patterns and suspicious string values remain excluded; arbitrary strings require explicit selection or a known portable string key. This is not a full profile backup: cookies, history, passwords, private URLs, proxy details, identifiers and extension storage are not intentionally exported. Review previews before writing. If Mullvad Browser is running, the script warns on stderr that preferences may not yet be saved; close it and repeat the sync. Use `--prefs-file PATH/user.js` or `--prefs-file PATH/prefs.js` to override the source.

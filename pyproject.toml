@@ -53,4 +53,10 @@ dev = [
 
 [tool.pylint.main]
 # pre-commit can lint subdirectory files in separate batches.
-init-hook = "import os, sys; sys.path.insert(0, os.getcwd())"
+init-hook = "import os, sys; sys.path[:0] = [os.getcwd(), os.path.join(os.getcwd(), 'scripts')]"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+pythonpath = [".", "tests", "scripts"]
+addopts = "-ra"
