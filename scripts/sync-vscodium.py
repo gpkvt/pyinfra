@@ -11,7 +11,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from sync_common import add_sync_arguments, atomic_write, destination, finish, contains_secret, SECRET_KEY, inventory_mapping, report_extensions, report_mapping, repository_extension_ids, repository_root
+from sync_common import add_sync_arguments, atomic_write, destination, finish, contains_secret, SECRET_KEY, inventory_mapping, repository_extension_ids, repository_root
 
 # Match strings before comments so URLs and escaped quotes remain intact.
 JSONC_TOKEN = re.compile(r'"(?:\\.|[^"\\])*"|//[^\r\n]*|/\*[\s\S]*?\*/')
@@ -203,8 +203,6 @@ def main(argv=None):  # pylint: disable=too-many-locals
         extensions = [item for item in discovered if item not in local_ids]
         updated = update_inventory(original, extensions, selected)
         before = inventory_mapping(original, "vscodium")
-        after = inventory_mapping(updated, "vscodium")
-        report_extensions(before.get("extensions", []), extensions, installed=len(discovered), normalize=True)
         excluded = local_ids.intersection(discovered)
         excluded.update(item.split("@", 1)[0].lower()
                         for item in before.get("extensions", [])
@@ -212,7 +210,6 @@ def main(argv=None):  # pylint: disable=too-many-locals
         print(f"Repository-owned extensions excluded: {len(excluded)}")
         for identifier in sorted(excluded):
             print(f"  Local extension: {identifier}")
-        report_mapping("VSCodium settings", before.get("settings", {}), after.get("settings", {}))
         print(f"Settings excluded by portability filter: {len(settings) - len(selected)}")
         finish(inventory, original, updated, args.write, diff=args.diff,
                show_secrets=args.show_secrets, withheld=withheld)
