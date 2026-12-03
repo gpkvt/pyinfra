@@ -35,14 +35,6 @@ jobs:
           path: ~/.cache/uv
           key: >-
             ${{ runner.os }}-uv-3.12-${{ hashFiles('uv.lock') }}
-      - name: Resolve Linux-only lock
-        run: |
-          make lock
-          wc -c uv.lock
-          sha256sum uv.lock
-          sed 's/^/LOCKFILE:/' uv.lock
-          sed 's/^/RUNTIME:/' requirements.txt
-          sed 's/^/DEVELOPMENT:/' requirements-dev.txt
       - name: Install development dependencies
         run: uv sync --locked --dev
       - name: Verify dependency lock and exports
