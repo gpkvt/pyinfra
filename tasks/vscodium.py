@@ -25,7 +25,8 @@ class VSCodiumExtensions(FactBase):
     Return installed VSCodium extension IDs.
     """
 
-    def command(self, target_user):
+    # pyinfra binds custom fact arguments using the fact's command signature.
+    def command(self, target_user):  # pylint: disable=arguments-differ
         return (
             f"sudo -H -u {shlex.quote(target_user)} -- "
             "sh -lc 'codium --list-extensions'"

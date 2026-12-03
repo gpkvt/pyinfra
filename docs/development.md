@@ -23,7 +23,7 @@ Install [uv](https://docs.astral.sh/uv/) if it is not already available, then sy
 
 ```bash
 uv sync --dev
-pre-commit install
+uv run pre-commit install
 ```
 
 Activate the created virtual environment when running commands interactively:
@@ -63,18 +63,18 @@ You can also override `INVENTORY`, `DEPLOY`, `UV`, `PYTHON`, `PYTEST`, `PRE_COMM
 Run all configured hooks:
 
 ```bash
-pre-commit run --all-files
+uv run pre-commit run --all-files
 ```
 
 Run one hook:
 
 ```bash
-pre-commit run pylint --all-files
-pre-commit run check-yaml --all-files
-pre-commit run check-json --all-files
+uv run pre-commit run pylint --all-files
+uv run pre-commit run check-yaml --all-files
+uv run pre-commit run check-json --all-files
 ```
 
-The source of truth for hook versions and arguments is `.pre-commit-config.yaml`.
+Run Pylint directly with `uv run python -m pylint *.py` for the root Python files, or use the Pylint hook for all tracked Python files. The hook uses the project environment and repository root so runtime imports are checked. The standalone subtitle translator uses a separately documented environment; only its optional dependency imports are exempt from import-error checking. Narrow exceptions for pyinfra's decorated operation return values and custom fact signatures preserve static checks elsewhere. Pylint's version is declared in `pyproject.toml`; hook arguments and other hook versions are in `.pre-commit-config.yaml`.
 
 ## Run the test suite
 
@@ -85,6 +85,8 @@ uv run pytest tests/ -v
 ```
 
 The tests stub pyinfra host, fact and operation APIs. They check task-module evaluation and selected helper behavior without connecting to or changing a real host. Run these checks locally before submitting a pull request. GitHub Actions also runs pytest, pre-commit and strict MkDocs validation on pull requests and changes to `main`; none of these checks deploy to a host.
+
+The website changelog is generated directly from the root `CHANGELOG.md` by a MkDocs hook. Edit only that source; no duplicate Markdown file is maintained under `docs/`.
 
 Check the documentation site with `mkdocs build --strict` (after installing MkDocs Material). Publishing to GitHub Pages is **manual only**: open the repository's **Actions** tab, select **Publish GitHub Pages**, and click **Run workflow**. The publishing job checks out `main`, builds the site with `mkdocs build --strict`, and updates the `gh-pages` branch. There is no publication on push or pull request. For local desktop application builds, see [Pyinfra Manager](pyinfra-manager.md).
 

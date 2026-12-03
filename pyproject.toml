@@ -47,4 +47,10 @@ dev = [
     "pytest",
     "pytest-cov",
     "pre-commit",
+    "pylint==3.3.7",
+    "mkdocs>=1.6,<2",
 ]
+
+[tool.pylint.main]
+# pre-commit can lint subdirectory files in separate batches.
+init-hook = "import os, sys; sys.path.insert(0, os.getcwd())"

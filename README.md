@@ -237,13 +237,13 @@ Install development dependencies and the repository's pre-commit hooks:
 
 ```bash
 uv sync --dev
-pre-commit install
+uv run pre-commit install
 ```
 
 Run the checks before submitting a change:
 
 ```bash
-pre-commit run --all-files
+uv run pre-commit run --all-files
 uv run pytest tests/ -v
 ```
 

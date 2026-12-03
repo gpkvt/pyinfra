@@ -13,7 +13,7 @@ environment:
 
 ```bash
 uv sync --dev
-pre-commit install
+uv run pre-commit install
 ```
 
 Activate the environment when running tools interactively:
@@ -84,7 +84,7 @@ them. Removing a value in a later commit does not remove it from Git history.
 Run the configured hooks and regression tests:
 
 ```bash
-pre-commit run --all-files
+uv run pre-commit run --all-files
 uv run pytest tests/ -v
 ```
 

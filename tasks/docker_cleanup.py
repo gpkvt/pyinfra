@@ -138,11 +138,12 @@ def schedule_cleanup():
         ).splitlines(),
     )
 
+    # Decorated pyinfra operations return OperationMeta, not the underlying generator.
     python.call(
         name="Report removed Docker containers",
         function=report_cleanup,
         cleanup=cleanup,
-        _if=cleanup.did_change,
+        _if=cleanup.did_change,  # pylint: disable=no-member
     )
 
 
