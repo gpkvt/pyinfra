@@ -131,6 +131,8 @@ Create or adapt `group_data/<inventory-host>.py` for each target. Review user id
 
 The special `@local` target runs against the machine executing pyinfra. It is not a remote host. See the [configuration guide](docs/configuration.md) for the complete settings model.
 
+To import manual APT packages and missing reproducible third-party sources, see [APT reverse synchronization](docs/configuration.md).
+
 ### 5. Preview before applying
 
 Run commands from the repository root.

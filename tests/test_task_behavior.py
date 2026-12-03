@@ -1120,3 +1120,26 @@ def test_miniflux_requires_an_explicit_postgres_version(pyinfra_task_harness):
         pyinfra_task_harness.load("docker/miniflux.py", {
             "docker": {"miniflux": {}},
         })
+
+
+def test_apt_first_run_refreshes_changed_sources_before_package_install(pyinfra_task_harness):
+    """Repository or key changes force index refresh before first package installation."""
+    harness = pyinfra_task_harness
+    harness.load("apt.py", {"apt_packages": ["vendor-tool"], "apt_sources": {
+        "vendor": {"key": {"url": "https://vendor.example/key.asc", "path": "/etc/apt/keyrings/vendor.asc"},
+                   "repository": {"url": "https://vendor.example/deb", "distribution": "stable", "components": ["main"]}},
+    }})
+    operations = harness.operation_results
+    key = next(item for item in operations if item[:2] == ("apt", "key"))
+    repo = next(item for item in operations if item[:2] == ("files", "template"))
+    updates = [item for item in operations if item[:2] == ("apt", "update")]
+    install = next(item for item in operations if item[:2] == ("apt", "packages"))
+    assert operations.index(key) < operations.index(repo) < operations.index(updates[0]) < operations.index(install)
+    assert not updates[0][2]["_if"]()
+    assert updates[1][2]["_if"]()
+    repo[3].changed = True
+    assert updates[0][2]["_if"]()
+    assert not updates[1][2]["_if"]()
+    repo[3].changed = False
+    key[3].changed = True
+    assert updates[0][2]["_if"]()

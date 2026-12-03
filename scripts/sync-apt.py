@@ -7,6 +7,7 @@ import re
 from pathlib import Path
 
 from sync_inventory import assignment, configured, merge_additions, read_command, run_sync
+from apt_sources_sync import discover_sources, key_urls, source_plan
 
 PACKAGE = re.compile(r"[a-z0-9][a-z0-9+.-]*(?::[a-z0-9-]+)?")
 
@@ -69,7 +70,7 @@ def excluded_packages(root, inventory, source, baseline):
     return {item.split(":")[0] for item in managed}
 
 
-def repository_candidates(packages):
+def repository_candidates(packages, usable_indexes=None):
     """Find install candidates using enabled APT indexes, not installed-only versions."""
     if not packages:
         return set()
@@ -88,13 +89,27 @@ def repository_candidates(packages):
     )
     available = set()
     name = None
+    candidate = None
+    selected = False
     for line in output.splitlines():
         if line and not line[0].isspace():
             name = line[:-1] if line.endswith(":") else None
+            candidate = None
+            selected = False
         elif name and line.strip().startswith("Candidate:"):
             version = line.strip().partition(":")[2].strip()
             if version and version != "(none)":
-                available.add(name)
+                candidate = version
+                if usable_indexes is None:
+                    available.add(name)
+        elif name and candidate:
+            version_line = re.fullmatch(r"\s*(?:\*\*\*\s+)?(\S+)\s+(-?\d+)\s*", line)
+            if version_line:
+                selected = version_line.group(1) == candidate
+            elif selected:
+                index = re.match(r"\s*\d+\s+(https?://\S+)\s+(\S+)\s+\S+\s+Packages\s*$", line)
+                if index and (index.group(1).rstrip("/"), index.group(2)) in (usable_indexes or set()):
+                    available.add(name)
     # APT prints unqualified headers for its native architecture.
     return {
         package for package in packages
@@ -149,7 +164,11 @@ def collect(root, inventory, source, args):
     candidates -= custom
     versioned = {item for item in candidates if release_specific(item)}
     candidates -= versioned
-    available = repository_candidates(candidates | configured_names)
+    additions_sources, usable = source_plan(
+        source, discover_sources(), sync=getattr(args, 'sync_sources', False),
+        urls=key_urls(getattr(args, 'key_url', [])),
+    )
+    available = repository_candidates(candidates | configured_names, usable)
     additions = sorted(candidates & available)
     unavailable = candidates - available
     print(f"APT: {len(additions)} to import, {len(installed) - len(candidates) - len(versioned) - len(custom)} excluded "
@@ -165,11 +184,16 @@ def collect(root, inventory, source, args):
     ))
     print("Warning: task exclusions include known literal and configured packages; "
           "availability uses current local APT indexes.")
+    source = merge_additions(source, "apt_sources", additions_sources)
     return merge_additions(source, "apt_packages", additions)
 
 
 def options(parser):
     """Accept an optional administrator-provided baseline of package names."""
+    parser.add_argument("--sync-sources", action="store_true",
+                        help="Import missing supported repository definitions into inventory")
+    parser.add_argument("--key-url", action="append", default=[], metavar="KEYRING=HTTPS_URL",
+                        help="Explicit trusted signing-key download URL (repeatable)")
     parser.add_argument("--baseline", action="append", type=Path, default=[], metavar="PATH",
                         help="Exclude whitespace-separated package names from this baseline file (repeatable)")
     parser.add_argument("--exclude", action="append", default=[], metavar="PATTERN",

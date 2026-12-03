@@ -12,7 +12,13 @@ from sync_inventory import assignment, configured, merge_additions, read_command
 
 def load(name):
     """Load a sync tool without running its CLI."""
-    return runpy.run_path(str(ROOT / f"scripts/sync-{name}.py"))
+    module = runpy.run_path(str(ROOT / f"scripts/sync-{name}.py"))
+    if name == "apt":
+        # Synthetic archive indexes; never read the test runner APT configuration.
+        original = module["repository_candidates"]
+        module["collect"].__globals__["discover_sources"] = lambda: []
+        module["collect"].__globals__["repository_candidates"] = lambda packages, _indexes=None: original(packages)
+    return module
 
 
 def test_additive_sync_inventory(tmp_path, capsys, monkeypatch):
