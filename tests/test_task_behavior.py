@@ -809,23 +809,11 @@ def test_system_locale_generates_missing_locale(pyinfra_task_harness):
     )
 
 def test_powerline_fonts_install_and_refresh_only_when_required(
-    pyinfra_task_harness, monkeypatch,
+    pyinfra_task_harness,
 ):
     """Powerline font copies and cache refresh are gated by actual changes."""
     pyinfra_task_harness.host.get_fact = (
         lambda fact, _command=None, **_kwargs: ["missing"] if fact.__name__ == "Command" else None
-    )
-    changed = {"value": False}
-    util = sys.modules["pyinfra.operations.util"]
-    monkeypatch.setattr(
-        util,
-        "any_changed",
-        lambda *operations: lambda: any(operation.did_change() for operation in operations),
-    )
-    monkeypatch.setattr(
-        pyinfra_task_harness.result,
-        "did_change",
-        lambda: changed["value"],
     )
     pyinfra_task_harness.load("fonts.py", {"powerline_fonts": True})
 
@@ -852,7 +840,14 @@ def test_powerline_fonts_install_and_refresh_only_when_required(
     )
     assert install["_if"]() is False
     assert refresh["_if"]() is False
-    changed["value"] = True
+    results = {kwargs.get("name"): result for _, _, kwargs, result
+               in pyinfra_task_harness.operation_results}
+    results["Extract Powerline fonts"].changed = True
+    assert refresh["_if"]() is False
+    results["Install missing Powerline fonts"].changed = True
+    assert refresh["_if"]() is True
+    results["Install missing Powerline fonts"].changed = False
+    results["Installing font packages"].changed = True
     assert refresh["_if"]() is True
 
 
