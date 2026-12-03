@@ -10,6 +10,10 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 - Run Pylint in the project environment locally and in CI, with import-error checking enabled.
 
+### Changed
+
+- Generate the website changelog directly from the repository changelog instead of maintaining a duplicate.
+
 ### Added
 
 - Add `sync-usbguard.py` to preview and import active USBGuard policy using the USBGuard CLI into local inventory, retaining rule order and the management flag without modifying the running daemon.

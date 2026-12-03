@@ -2,6 +2,11 @@
 
 from pathlib import Path
 
+from mkdocs.config.defaults import MkDocsConfig
+from mkdocs.structure.files import Files
+
+from scripts.mkdocs_changelog import on_files
+
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -19,10 +24,18 @@ def test_homepage_uses_plain_markdown_for_technical_content():
     assert "Changelog: changelog.md" in config
 
 
-def test_changelog_page_matches_repository_changelog():
-    """Keep the website changelog synchronized with the repository source."""
-    source = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    page = (ROOT / "docs" / "changelog.md").read_text(encoding="utf-8")
-
-    assert page == source.replace("(docs/releasing.md)", "(releasing.md)")
+def test_changelog_page_is_generated_from_repository_changelog(tmp_path, monkeypatch):
+    """Use one source, preserve links and pick up edits on each build."""
+    monkeypatch.setattr("scripts.mkdocs_changelog.ROOT", tmp_path)
+    source = tmp_path / "CHANGELOG.md"
+    config = MkDocsConfig()
+    config.load_dict({"site_name": "Test", "docs_dir": str(ROOT / "docs"),
+                      "site_dir": str(tmp_path / "site")})
+    for heading in ("First entry", "Updated entry"):
+        source.write_text(f"# {heading}\n[Releasing](docs/releasing.md)\n", encoding="utf-8")
+        files = on_files(Files([]), config)
+        page = files.get_file_from_path("changelog.md")
+        assert page.content_string == f"# {heading}\n[Releasing](releasing.md)\n"
+    assert not (ROOT / "docs" / "changelog.md").exists()
     assert "Changelog: changelog.md" in (ROOT / "mkdocs.yml").read_text(encoding="utf-8")
+    assert "scripts/mkdocs_changelog.py" in (ROOT / "mkdocs.yml").read_text(encoding="utf-8")
