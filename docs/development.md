@@ -74,7 +74,7 @@ uv run pre-commit run check-yaml --all-files
 uv run pre-commit run check-json --all-files
 ```
 
-Run Pylint directly with `uv run python -m pylint *.py` for the root Python files, or use the Pylint hook for all tracked Python files. The hook uses the project environment so runtime imports are checked. Pylint's version is declared in `pyproject.toml`; hook arguments and other hook versions are in `.pre-commit-config.yaml`.
+Run Pylint directly with `uv run python -m pylint *.py` for the root Python files, or use the Pylint hook for all tracked Python files. The hook uses the project environment and repository root so runtime imports are checked. The standalone subtitle translator uses a separately documented environment; only its optional dependency imports are exempt from import-error checking. Narrow exceptions for pyinfra's decorated operation return values and custom fact signatures preserve static checks elsewhere. Pylint's version is declared in `pyproject.toml`; hook arguments and other hook versions are in `.pre-commit-config.yaml`.
 
 ## Run the test suite
 

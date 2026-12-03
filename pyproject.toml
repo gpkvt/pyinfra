@@ -49,3 +49,7 @@ dev = [
     "pre-commit",
     "pylint==3.3.7",
 ]
+
+[tool.pylint.main]
+# pre-commit can lint subdirectory files in separate batches.
+init-hook = "import os, sys; sys.path.insert(0, os.getcwd())"

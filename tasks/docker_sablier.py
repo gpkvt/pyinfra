@@ -65,14 +65,15 @@ if options.get("enabled", False):
         _sudo=False,
         _if=lambda: docker_images_need_pull(host, f"docker compose -f {compose_file}"),
     )
+    # Decorated pyinfra operations return OperationMeta, not the underlying generator.
     server.shell(
         name="Ensure Sablier container is running",
         commands=[f"docker compose -f {compose_file} up -d"],
         _sudo=False,
         _if=lambda: (
-            compose.did_change()
-            or pull_image.did_change()
-            or config.did_change()
+            compose.did_change()  # pylint: disable=no-member
+            or pull_image.did_change()  # pylint: disable=no-member
+            or config.did_change()  # pylint: disable=no-member
             or command_output_text(host.get_fact(
                 Command,
                 "docker inspect -f '{{.State.Running}}' sablier 2>/dev/null || true",
