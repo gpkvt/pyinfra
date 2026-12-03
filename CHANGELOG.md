@@ -20,6 +20,8 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ### Changed
 
+- List proposed IP addresses and hostname aliases in hosts synchronization summaries.
+
 - List added, removed and updated Mullvad Browser preference keys in synchronization summaries without displaying preference values.
 
 - Report inventory paths, extension additions/removals and settings or policy change counts in sync previews and writes without printing configuration values.

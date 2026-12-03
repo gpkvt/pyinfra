@@ -80,7 +80,7 @@ def test_sync_package_collectors(tmp_path, monkeypatch):
     assert assignment(result, "flatpak_packages")[0] == ["org.example.Old", "org.example.New"]
 
 
-def test_sync_hosts_and_system(tmp_path):
+def test_sync_hosts_and_system(tmp_path, capsys):
     """Read only persistent settings and exclude generated hosts."""
     hosts = load("hosts")
     text = ("127.0.0.1 localhost\n192.0.2.1 managed\n"
@@ -96,6 +96,11 @@ def test_sync_hosts_and_system(tmp_path):
     inventory.write_text(source)
     result = hosts["collect"](tmp_path, inventory, source, argparse.Namespace(hosts_file=path))
     assert assignment(result, "hostnames")[0]["192.0.2.3"] == ["manual"]
+    output = capsys.readouterr().out
+    assert "Add: 192.0.2.3 -> manual" in output
+    assert "192.0.2.1" not in output and "192.0.2.2" not in output
+    assert hosts["collect"](tmp_path, inventory, result, argparse.Namespace(hosts_file=path)) == result
+    assert "Hosts: 0 address mappings to import." in capsys.readouterr().out
     system = load("system")
     (tmp_path / "hostname").write_text("workstation\n")
     defaults = tmp_path / "default"
