@@ -41,9 +41,8 @@ def read_sysctl(paths):
     return result
 
 
-def collect(root, inventory, source, args):
-    """Import missing settings from persistent OS configuration."""
-    etc = args.etc
+def persistent_settings(etc):
+    """Read supported persistent operating-system settings."""
     values = {}
     for name in ("hostname", "timezone"):
         path = etc / name
@@ -62,7 +61,12 @@ def collect(root, inventory, source, args):
     keyboard = read_fields(etc / "default/keyboard", {"XKBLAYOUT", "XKBMODEL", "XKBVARIANT", "XKBOPTIONS"})
     if keyboard.get("XKBLAYOUT") and all(re.fullmatch(r"[A-Za-z0-9_,+-]*", value) for value in keyboard.values()):
         values["keyboard"] = {key[3:].lower(): value for key, value in keyboard.items()}
-    for name, value in values.items():
+    return values
+
+
+def collect(root, inventory, source, args):
+    """Import missing settings from persistent OS configuration."""
+    for name, value in persistent_settings(args.etc).items():
         old, _ = assignment(source, name)
         if old is None and not configured(root, inventory, source, name):
             print(f"  Add: {name}")

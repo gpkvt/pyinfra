@@ -131,6 +131,9 @@
   "scripts/sync-system.py:options": [
     "test_sync_options"
   ],
+  "scripts/sync-system.py:persistent_settings": [
+    "test_sync_hosts_and_system"
+  ],
   "scripts/sync-system.py:read_fields": [
     "test_sync_hosts_and_system"
   ],
