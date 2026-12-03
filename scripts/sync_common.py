@@ -91,7 +91,7 @@ def inventory_mapping(source, name):
     return {}
 
 
-def report_mapping(label, before, after):
+def report_mapping(label, before, after, *, show_keys=False):
     """Report mapping change counts without exposing arbitrary keys or values."""
     added = after.keys() - before.keys()
     removed = before.keys() - after.keys()
@@ -99,6 +99,13 @@ def report_mapping(label, before, after):
                if before[key] != after[key]}
     print(f"{label}: {len(added)} added, {len(removed)} removed, "
           f"{len(changed)} changed, {len(after) - len(added) - len(changed)} unchanged.")
+    if show_keys:
+        for action, keys in (("Add", added), ("Remove", removed), ("Update", changed)):
+            for key in sorted(keys):
+                if isinstance(key, str) and re.fullmatch(r"[A-Za-z0-9._-]+", key):
+                    print(f"  {action}: {key}")
+                else:
+                    print(f"  {action}: [key redacted]")
 
 
 def report_extensions(before, after, *, installed=None, normalize=False):

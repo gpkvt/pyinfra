@@ -216,6 +216,8 @@ The deployment task merges `vscodium.settings` into existing user settings (conf
 
 ### Mullvad Browser reverse sync
 
+The preview and write summaries identify added, removed and updated preference keys without printing their values.
+
 The repository-local `scripts/sync-mullvad-browser.py` utility can preview or copy current browser extension IDs and selected, explicitly managed `user.js` preferences into the ignored host or group inventory file without executing that Python configuration.
 
 Run it from the repository checkout. The default target is `group_data/@local.py`; use `--target workstation` to update `group_data/workstation.py` instead. Both destinations must already exist.
