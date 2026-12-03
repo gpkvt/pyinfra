@@ -206,3 +206,62 @@ def test_sync_apt_excludes_packages_without_repository_candidates(tmp_path, monk
     assert "Already configured, unavailable (preserved): previous-local" in output
     assert apt["collect"](tmp_path, inventory, result, argparse.Namespace(baseline=[])) == result
     assert apt["repository_candidates"](set()) == set()
+
+
+@pytest.mark.parametrize(("package", "excluded"), [
+    ("linux-image-6.12.57-amd64", True),
+    ("linux-image-unsigned-6.17.0-23-generic", True),
+    ("linux-headers-6.12.57-amd64:amd64", True),
+    ("linux-headers-6.12.57-common", True),
+    ("linux-modules-extra-6.17.0-23-generic", True),
+    ("linux-tools-6.17.0-23", True),
+    ("linux-kbuild-6.12.57", True),
+    ("linux-modules-nvidia-580-6.17.0-23-generic", True),
+    ("linux-image-amd64", False),
+    ("linux-headers-generic", False),
+    ("linux-image-generic-hwe-24.04", False),
+    ("linux-modules-nvidia-580-generic-hwe-24.04", False),
+    ("linux-tools-common", False),
+    ("python3.12", False),
+    ("libgtk-4-1", False),
+    ("postgresql-17", False),
+])
+def test_sync_apt_release_specific_package_names(package, excluded):
+    """Exclude kernel ABI artifacts without suppressing ordinary versioned packages."""
+    assert load("apt")["release_specific"](package) is excluded
+
+
+def test_sync_apt_skips_release_specific_packages(tmp_path, monkeypatch, capsys):
+    """Do not query or import kernel releases; preserve explicitly configured ones."""
+    apt = load("apt")
+    group = tmp_path / "group_data"
+    group.mkdir()
+    inventory = group / "@local.py"
+    source = "apt_packages = ['linux-image-6.1.0-1-amd64']\n"
+    inventory.write_text(source)
+    queries = []
+
+    def apt_command(*args):
+        if args[0] == "dpkg-query":
+            return ""
+        if args[0] == "apt-mark":
+            return ("linux-image-6.1.0-1-amd64 linux-headers-6.12.57-amd64 "
+                    "linux-image-amd64 python3.12")
+        queries.append(args)
+        assert args[:3] == ("env", "LC_ALL=C", "apt-cache")
+        assert "linux-headers-6.12.57-amd64" not in args
+        return ("linux-image-amd64:\n  Candidate: 6.12\n"
+                "python3.12:\n  Candidate: 3.12\n"
+                "linux-image-6.1.0-1-amd64:\n  Candidate: 6.1\n")
+
+    monkeypatch.setitem(apt["collect"].__globals__, "read_command", apt_command)
+    result = apt["collect"](tmp_path, inventory, source, argparse.Namespace(baseline=[]))
+    assert assignment(result, "apt_packages")[0] == [
+        "linux-image-6.1.0-1-amd64", "linux-image-amd64", "python3.12",
+    ]
+    assert len(queries) == 1
+    output = capsys.readouterr().out
+    assert "1 release-specific excluded" in output
+    assert "Skip release-specific: linux-headers-6.12.57-amd64" in output
+    assert "Already configured, release-specific (preserved): linux-image-6.1.0-1-amd64" in output
+    assert apt["collect"](tmp_path, inventory, result, argparse.Namespace(baseline=[])) == result
