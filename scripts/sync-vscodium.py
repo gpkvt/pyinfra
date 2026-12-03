@@ -11,7 +11,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from sync_common import add_sync_arguments, atomic_write, destination, finish, repository_root
+from sync_common import add_sync_arguments, atomic_write, destination, finish, inventory_mapping, report_extensions, report_mapping, repository_root
 
 # Match strings before comments so URLs and escaped quotes remain intact.
 JSONC_TOKEN = re.compile(r'"(?:\\.|[^"\\])*"|//[^\r\n]*|/\*[\s\S]*?\*/')
@@ -171,7 +171,7 @@ def read_saved_settings(path):
     raise ValueError("Could not read stable saved VSCodium settings")
 
 
-def main(argv=None):
+def main(argv=None):  # pylint: disable=too-many-locals
     """Preview by default; internal reconcile mode is used by deployment."""
     parser = argparse.ArgumentParser(description=__doc__)
     add_sync_arguments(parser)
@@ -192,12 +192,17 @@ def main(argv=None):
         if os.getuid() == 0:
             raise ValueError("Run synchronization as the desktop user, not root")
         inventory = destination(args, repository_root())
-        original = inventory.read_bytes()
+        original = inventory.read_bytes().decode("utf-8")
         settings = read_saved_settings(settings_file)
         selected = portable_settings(settings)
         extensions = installed_extensions()
-        updated = update_inventory(original.decode("utf-8"), extensions, selected).encode("utf-8")
-        finish(inventory, original.decode("utf-8"), updated.decode("utf-8"), args.write)
+        updated = update_inventory(original, extensions, selected)
+        before = inventory_mapping(original, "vscodium")
+        after = inventory_mapping(updated, "vscodium")
+        report_extensions(before.get("extensions", []), extensions, installed=len(extensions), normalize=True)
+        report_mapping("VSCodium settings", before.get("settings", {}), after.get("settings", {}))
+        print(f"Settings excluded by portability filter: {len(settings) - len(selected)}")
+        finish(inventory, original, updated, args.write)
     except (OSError, ValueError, TypeError, SyntaxError, subprocess.SubprocessError):
         # Do not include raw settings, CLI output or command arguments in errors.
         parser.exit(1, "VSCodium sync failed; check files, permissions and CLI availability.\n")

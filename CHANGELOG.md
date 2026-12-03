@@ -14,6 +14,8 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ### Changed
 
+- Report inventory paths, extension additions/removals and settings or policy change counts in sync previews and writes without printing configuration values.
+
 - Move inventory sync tools to repository-local `scripts/`, share safe preview/write options and retire recognized obsolete deployed copies.
 
 - Generate the website changelog directly from the repository changelog instead of maintaining a duplicate.

@@ -75,6 +75,9 @@ def test_vscodium_inventory_preview_write_and_noop(tmp_path, monkeypatch, capsys
     sync["main"](args)
     captured = capsys.readouterr()
     assert "Preview only" in captured.out
+    assert "Add: vendor.tool" in captured.out
+    assert "Settings excluded by portability filter: 1" in captured.out
+    assert str(inventory) in captured.out
     assert captured.err == ""
     assert "private" not in captured.out
     assert inventory.read_text() == original
