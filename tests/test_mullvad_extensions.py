@@ -22,7 +22,7 @@ def test_mullvad_extension_downloads_when_source_marker_is_missing(
 
     download = next(
         kwargs for namespace, name, kwargs in pyinfra_task_harness.calls
-        if namespace == "server" and name == "shell"
+        if namespace == "files" and name == "download"
         and kwargs.get("name") == "Download Example"
     )
     preferences = next(
@@ -31,18 +31,27 @@ def test_mullvad_extension_downloads_when_source_marker_is_missing(
         and kwargs.get("name") == "Manage Mullvad Browser preferences"
     )
 
-    command = download["commands"][0]
-    assert url in command
-    assert "--retry 3 --retry-all-errors" in command
-    assert "--connect-timeout 20 --max-time 300" in command
-    assert "mv " in command
-    assert "keeping the existing extension" in command
-    assert "then echo 'Downloaded Example'" in command
-    assert "else rm -f" in command
-    assert "retrying on the next deployment' >&2; false; fi" in command
+    assert download["src"] == url
+    assert download["dest"].endswith(".xpi.download")
+    assert download["mode"] == "0600"
+    assert download["_retries"] == 3
+    assert download["_timeout"] == 300
     assert download["_ignore_errors"] is True
     assert download["_sudo"] is True
-    assert "/opt/mullvad/extensions/example@example.invalid.xpi.source-sha256" in command
+    promotion = next(
+        item for item in pyinfra_task_harness.operation_results
+        if item[2].get("name") == "Promote Mullvad extension Example"
+    )
+    result = next(
+        item[3] for item in pyinfra_task_harness.operation_results
+        if item[2].get("name") == "Download Example"
+    )
+    assert not promotion[2]["_if"]()
+    result.changed = True
+    assert promotion[2]["_if"]()
+    command = promotion[2]["commands"][0]
+    assert "test -s " in command
+    assert "mv " in command
     assert hashlib.sha256(url.encode("utf-8")).hexdigest() in command
     assert preferences["dest"] == "/opt/mullvad/user.js"
 
@@ -81,7 +90,7 @@ def test_mullvad_extension_skips_download_when_source_is_unchanged(
     assert "test -s /opt/mullvad/extensions/example@example.invalid.xpi" in distribution[0][1]
     assert source_hash in distribution[0][1]
     assert not any(
-        namespace == "server" and name == "shell"
+        namespace == "files" and name == "download"
         and kwargs.get("name") == "Download Example"
         for namespace, name, kwargs in pyinfra_task_harness.calls
     )
@@ -124,7 +133,7 @@ def test_mullvad_checks_multiple_extensions_with_batched_remote_facts(
     assert set(profile_args[-3:]) == {f"{name.lower()}@example.invalid" for name in urls}
     downloads = [
         kwargs["name"] for namespace, name, kwargs in pyinfra_task_harness.calls
-        if namespace == "server" and name == "shell"
+        if namespace == "files" and name == "download"
         and kwargs.get("name", "").startswith("Download ")
     ]
     assert downloads == ["Download Second"]
@@ -178,7 +187,7 @@ def test_mullvad_batch_query_executes_against_real_local_files(
     assert sum("installed_sets" in command for command in calls) == 1
     downloads = [
         kwargs["name"] for namespace, name, kwargs in pyinfra_task_harness.calls
-        if namespace == "server" and name == "shell"
+        if namespace == "files" and name == "download"
         and kwargs.get("name", "").startswith("Download ")
     ]
     assert downloads == ["Download Stale"]
@@ -194,7 +203,7 @@ def test_mullvad_skips_remote_check_without_extensions(pyinfra_task_harness):
     pyinfra_task_harness.host.get_fact = record_fact
     pyinfra_task_harness.load("mullvad_extensions.py", {"mullvad_extensions": {}, "mullvad_browser_prefs": None})
     assert not any("CURRENT:" in command or "installed_sets" in command for command in queries)
-    assert not any(namespace == "server" and name == "shell"
+    assert not any(namespace == "files" and name == "download"
                    and kwargs.get("name", "").startswith("Download ")
                    for namespace, name, kwargs in pyinfra_task_harness.calls)
 
