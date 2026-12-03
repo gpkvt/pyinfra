@@ -10,6 +10,24 @@ from sync_inventory import assignment, configured, merge_additions, read_command
 PACKAGE = re.compile(r"[a-z0-9][a-z0-9+.-]*(?::[a-z0-9-]+)?")
 
 
+# Match kernel ABI releases, not major-version application or library names.
+KERNEL_RELEASE = re.compile(
+    r"linux-(?:image(?:-unsigned)?|headers|modules(?:-extra)?|"
+    r"objects(?:-[a-z0-9-]+)?|signatures|tools|cloud-tools|"
+    r"buildinfo|kbuild|source|libc-dev|restricted-modules)"
+    r"-[0-9]+\.[0-9]+(?:\.[0-9]+)?(?:[-.+~][a-z0-9.+~-]+)?"
+)
+
+
+def release_specific(package):
+    """Recognize version-specific kernel artifacts, retaining metapackages."""
+    name = package.split(":", 1)[0]
+    return bool(KERNEL_RELEASE.fullmatch(name) or re.fullmatch(
+        r"linux-(?:modules|objects|signatures)-nvidia-[a-z0-9-]+-"
+        r"[0-9]+\.[0-9]+\.[0-9]+(?:-[a-z0-9.-]+)?", name
+    ))
+
+
 def task_packages(root):
     """Conservatively exclude literal package names in deployment task sources."""
     names = set()
@@ -83,17 +101,24 @@ def collect(root, inventory, source, args):
         item for item in (existing or [])
         if isinstance(item, str) and PACKAGE.fullmatch(item)
     }
+    versioned = {item for item in candidates if release_specific(item)}
+    candidates -= versioned
     available = repository_candidates(candidates | configured_names)
     additions = sorted(candidates & available)
     unavailable = candidates - available
-    print(f"APT: {len(additions)} to import, {len(installed) - len(candidates)} excluded "
-          f"(managed/baseline), {len(unavailable)} unavailable.")
+    print(f"APT: {len(additions)} to import, {len(installed) - len(candidates) - len(versioned)} excluded "
+          f"(managed/baseline), {len(versioned)} release-specific excluded, "
+          f"{len(unavailable)} unavailable.")
     for item in additions:
         print(f"  Add: {item}")
+    for item in sorted(versioned):
+        print(f"  Skip release-specific: {item}")
     for item in sorted(unavailable):
         print(f"  Skip unavailable: {item}")
     for item in sorted(configured_names - available):
         print(f"  Already configured, unavailable (preserved): {item}")
+    for item in sorted(filter(release_specific, configured_names)):
+        print(f"  Already configured, release-specific (preserved): {item}")
     print("Warning: package provenance is incomplete; availability uses current local APT indexes.")
     return merge_additions(source, "apt_packages", additions)
 
