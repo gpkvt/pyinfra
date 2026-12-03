@@ -137,8 +137,16 @@
   "scripts/sync-mullvad-browser.py:synchronize": [
     "test_synchronize_preserves_known_urls_and_reports_unknown"
   ],
+  "scripts/sync-mullvad-browser.py:valid_preference": [
+    "test_browser_preferences_skip_sensitive_and_unknown_values",
+    "test_default_profile_sync_warns_and_exports_about_config"
+  ],
   "scripts/sync-mullvad-browser.py:valid_url": [
     "test_valid_url_rejects_http_and_credentials"
+  ],
+  "scripts/sync-mullvad-browser.py:withheld_preference": [
+    "test_browser_preferences_skip_sensitive_and_unknown_values",
+    "test_default_profile_sync_warns_and_exports_about_config"
   ],
   "scripts/sync-ssh.py:collect": [
     "test_sync_cron_and_ssh_parsers"
@@ -271,6 +279,12 @@
   "scripts/sync_common.py:destination": [
     "test_sync_common_cli_and_atomic_write"
   ],
+  "scripts/sync_common.py:display_cosmic_value": [
+    "test_sync_semantic_report_redacts_and_lists_changes"
+  ],
+  "scripts/sync_common.py:display_string": [
+    "test_sync_semantic_report_redacts_and_lists_changes"
+  ],
   "scripts/sync_common.py:display_value": [
     "test_sync_semantic_report_redacts_and_lists_changes"
   ],
@@ -306,6 +320,9 @@
   ],
   "scripts/sync_common.py:sensitive_changes": [
     "test_sync_sensitive_values_never_written"
+  ],
+  "scripts/sync_common.py:sequence_changes": [
+    "test_sync_semantic_report_redacts_and_lists_changes"
   ],
   "scripts/sync_common.py:sync_expressions": [
     "test_sync_semantic_report_redacts_and_lists_changes"

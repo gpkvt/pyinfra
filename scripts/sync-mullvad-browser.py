@@ -187,6 +187,24 @@ def browser_extensions(directory, profile):
     return extension_ids
 
 
+def valid_preference(key, value):
+    """Accept only valid scalar preferences, excluding startup runtime bookkeeping."""
+    return (
+        isinstance(key, str) and bool(re.fullmatch(r"[A-Za-z0-9._-]+", key))
+        and isinstance(value, (str, bool, int, float))
+        and (not isinstance(value, float) or math.isfinite(value))
+        and not RUNTIME_PREF.search(key)
+    )
+
+
+def withheld_preference(key, value, withheld):
+    """Record suspected credential values without importing them."""
+    sensitive = bool(SECRET_KEY.search(key)) or contains_secret(value)
+    if sensitive and withheld is not None:
+        withheld["mullvad_browser_prefs." + key] = value
+    return sensitive
+
+
 def browser_preferences(path, include=(), *, withheld=None):
     """Read portable user preferences, allowing explicitly requested extra keys."""
     if not path.is_file():
@@ -201,17 +219,9 @@ def browser_preferences(path, include=(), *, withheld=None):
             value = json.loads(match.group(2))
         except json.JSONDecodeError:
             continue
-        if not isinstance(key, str) or not re.fullmatch(r"[A-Za-z0-9._-]+", key):
+        if not valid_preference(key, value):
             continue
-        if not isinstance(value, (str, bool, int, float)) or (
-            isinstance(value, float) and not math.isfinite(value)
-        ):
-            continue
-        if RUNTIME_PREF.search(key):
-            continue
-        if SECRET_KEY.search(key) or contains_secret(value):
-            if withheld is not None:
-                withheld['mullvad_browser_prefs.' + key] = value
+        if withheld_preference(key, value, withheld):
             continue
         if PRIVATE_KEY.search(key):
             continue

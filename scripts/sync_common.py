@@ -74,10 +74,11 @@ def destination(args, root):
     return path
 
 
-def finish(path, original, updated, write, *, diff=False, show_secrets=False, withheld=None):
+def finish(path, original, updated, write, **report_options):
     """Report a privacy-safe preview or atomically apply changed inventory."""
     blocked = sensitive_changes(original, updated)
-    report_sensitive({**(withheld or {}), **blocked}, show_secrets=show_secrets)
+    report_sensitive({**(report_options.get('withheld') or {}), **blocked},
+                     show_secrets=report_options.get('show_secrets', False))
     if blocked:
         print("Synchronization blocked: proposed inventory contains sensitive data; no file written.")
         raise ValueError("Sensitive inventory changes refused")
@@ -85,7 +86,7 @@ def finish(path, original, updated, write, *, diff=False, show_secrets=False, wi
     if original == updated:
         print("No changes.")
     else:
-        report_inventory_changes(original, updated, diff=diff)
+        report_inventory_changes(original, updated, diff=report_options.get('diff', False))
         if write:
             atomic_write(path, original.encode("utf-8"), updated.encode("utf-8"))
             print(f"Updated {path}")
@@ -188,36 +189,48 @@ def safe_label(key):
     return "[key redacted]"
 
 
+def display_cosmic_value(path, value):
+    """Render only known COSMIC enums, toggles, numeric settings and applet IDs."""
+    key = path[-1]
+    if key in COSMIC_ENUMS and isinstance(value, str) and value in COSMIC_ENUMS[key]:
+        return repr(value)
+    if key in {"enabled", "autotile", "autohide", "extend", "focus_follows_cursor",
+               "cursor_follows_focus", "edge_snap_threshold", "anchor_gap"} and isinstance(value, int):
+        return repr(value)
+    if "applets" in path and isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_.-]+", value):
+        return repr(value)
+    return "[redacted]"
+
+
+def display_string(path, value):
+    """Render only recognized non-sensitive package, system and extension identifiers."""
+    root, key = path[0], path[-1]
+    pattern = None
+    if root in {"apt_packages", "flatpak_packages"}:
+        pattern = r"[A-Za-z0-9.+:_-]+"
+    elif root in {"hostname", "timezone", "locale", "editor", "visual_editor", "keyboard", "hostnames"}:
+        pattern = r"[A-Za-z0-9_.:/@,+-]{0,253}"
+    elif root == "vscodium" and "extensions" in path:
+        pattern = r"[A-Za-z0-9._@+-]+"
+    elif root == "mullvad_extensions" and key == "id":
+        pattern = r"[A-Za-z0-9._@+-]+|\{[0-9A-Fa-f-]{36}\}"
+    return repr(value) if pattern and re.fullmatch(pattern, value) else "[redacted]"
+
+
 def display_value(path, value):
     """Reveal only explicitly understood non-sensitive values."""
     root, key = path[0], path[-1]
-    if any(SENSITIVE.search(part) for part in path):
+    if any(SENSITIVE.search(part) for part in path) or contains_secret(value):
         return "[redacted]"
-    if root in {"apt_packages", "flatpak_packages"} and isinstance(value, str):
-        return repr(value) if re.fullmatch(r"[A-Za-z0-9.+:_-]+", value) else "[redacted]"
-    if root in {"hostname", "timezone", "locale", "editor", "visual_editor", "keyboard", "hostnames"}:
-        if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_.:/@,+-]{0,253}", value):
-            return repr(value)
-    if root == "sysctl" and type(value) is int:
+    if root == "workstation" and path[:2] == ("workstation", "cosmic"):
+        return display_cosmic_value(path, value)
+    if isinstance(value, str):
+        return display_string(path, value)
+    if root == "sysctl" and isinstance(value, int) and not isinstance(value, bool):
         return repr(value)
     if root in {"mullvad_browser_prefs", "vscodium"} and key in SAFE_NUMBER_PREFS:
-        if type(value) in (bool, int, float):
-            return repr(value)
-    if root == "workstation" and path[:2] == ("workstation", "cosmic"):
-        if key in COSMIC_ENUMS and isinstance(value, str) and value in COSMIC_ENUMS[key]:
-            return repr(value)
-        if key in {"enabled", "autotile", "autohide", "extend", "focus_follows_cursor",
-                   "cursor_follows_focus", "edge_snap_threshold", "anchor_gap"} and type(value) in (bool, int):
-            return repr(value)
-        if "applets" in path and isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_.-]+", value):
-            return repr(value)
-    if root == "vscodium" and "extensions" in path and isinstance(value, str):
-        if re.fullmatch(r"[A-Za-z0-9._@+-]+", value):
-            return repr(value)
-    if root == "mullvad_extensions" and key == "id" and isinstance(value, str):
-        if re.fullmatch(r"[A-Za-z0-9._@+-]+|\{[0-9A-Fa-f-]{36}\}", value):
-            return repr(value)
-    if root == "usbguard" and key == "enabled" and type(value) is bool:
+        return repr(value) if isinstance(value, (bool, int, float)) else "[redacted]"
+    if root == "usbguard" and key == "enabled" and isinstance(value, bool):
         return repr(value)
     return "[redacted]"
 
@@ -237,6 +250,20 @@ def sync_expressions(source):
     return result
 
 
+def sequence_changes(before, after, path):
+    """Report ordered list edits without comparing redacted representations."""
+    # Match by exact type/value representation, not by sanitized text.
+    matcher = difflib.SequenceMatcher(a=[repr(item) for item in before],
+                                      b=[repr(item) for item in after], autojunk=False)
+    for tag, i, j, k, end in matcher.get_opcodes():
+        if tag == "equal":
+            continue
+        for index in range(i, j):
+            yield from changed_entries(before[index], MISSING, (*path, f"[{index + 1}]"))
+        for index in range(k, end):
+            yield from changed_entries(MISSING, after[index], (*path, f"[{index + 1}]"))
+
+
 def changed_entries(before, after, path):
     """Yield semantic changes, including ordered sequence edits and redacted values."""
     if type(before) is type(after) and before == after:
@@ -249,16 +276,7 @@ def changed_entries(before, after, path):
             yield "Update", ".".join(path), "[mapping order changed]", "[mapping order changed]"
         return
     if isinstance(before, list) and isinstance(after, list):
-        # Match by exact type/value representation, not by sanitized text.
-        matcher = difflib.SequenceMatcher(a=[repr(item) for item in before],
-                                          b=[repr(item) for item in after], autojunk=False)
-        for tag, i, j, k, end in matcher.get_opcodes():
-            if tag == "equal":
-                continue
-            for index in range(i, j):
-                yield from changed_entries(before[index], MISSING, (*path, f"[{index + 1}]"))
-            for index in range(k, end):
-                yield from changed_entries(MISSING, after[index], (*path, f"[{index + 1}]"))
+        yield from sequence_changes(before, after, path)
         return
     if before is MISSING and isinstance(after, (dict, list)):
         yield from changed_entries(type(after)(), after, path)
@@ -394,4 +412,4 @@ def report_sensitive(values, *, show_secrets=False):
         print("Manual encrypted archive data (not an active deployment configuration):")
         print(json.dumps(values, ensure_ascii=True, indent=2, default=repr))
     else:
-        print("Values hidden. Use --show-secrets only in a private terminal.")
+        print("Values hidden. Use --show-secrets only in a secure terminal.")
