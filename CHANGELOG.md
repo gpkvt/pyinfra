@@ -8,6 +8,8 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ### Fixed
 
+- Separate APT candidate availability from repository portability so standard distribution packages and custom mirrors are not incorrectly excluded; warn about unverified sources instead.
+
 - Exclude custom workstation desktop task package lists from APT reverse sync in addition to literal task dependencies.
 
 - Exclude release-specific kernel packages from APT reverse sync while retaining metapackages and ordinary versioned applications; report previously configured kernel releases without removing them.

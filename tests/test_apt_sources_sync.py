@@ -1,8 +1,12 @@
 """APT source synchronization must preserve trust and reject unreproducible packages."""
 
+import argparse
+import runpy
+
 from apt_sources_sync import discover_sources, key_urls, source_plan
 from sync_inventory import assignment, merge_additions
-from test_sync_inventory import load
+
+from conftest import ROOT
 
 import pytest
 
@@ -37,7 +41,7 @@ def test_discovery_and_explicit_key_mapping(tmp_path):
 
 def test_policy_requires_reproducible_candidate(monkeypatch):
     """Accept only indexes for the actual candidate, not an older available version."""
-    apt = load("apt")
+    apt = runpy.run_path(str(ROOT / "scripts/sync-apt.py"))
     query = apt["repository_candidates"]
     monkeypatch.setitem(query.__globals__, "read_command", lambda *_args:
                         "tool:\n  Candidate: 2\n  Version table:\n"
@@ -45,3 +49,39 @@ def test_policy_requires_reproducible_candidate(monkeypatch):
                         "     1 500\n        500 https://deb.debian.org/debian stable/main amd64 Packages\n")
     assert query({"tool"}, {("https://deb.debian.org/debian", "stable/main")}) == set()
     assert query({"tool"}, {("https://vendor.example/deb", "stable/main")}) == {"tool"}
+
+
+def test_collect_retains_available_packages_with_unrecognized_sources(tmp_path, monkeypatch, capsys):
+    """Availability and repository portability are separate; never lose base packages."""
+    apt = runpy.run_path(str(ROOT / "scripts/sync-apt.py"))
+    collect = apt["collect"]
+    inventory = tmp_path / "@local.py"
+    source = "apt_packages = ['previous']\n"
+    inventory.write_text(source)
+    monkeypatch.setitem(collect.__globals__, "discover_sources", lambda: [])
+
+    def command(*args):
+        if args[0] == "dpkg-query":
+            return ""
+        if args[0] == "apt-mark":
+            return "jq zsh local-only previous"
+        assert args[:3] == ("env", "LC_ALL=C", "apt-cache")
+        return (
+            "jq:\n  Candidate: 1.7\n  Version table:\n"
+            "     1.7 500\n        500 http://apt.pop-os.org/ubuntu noble/main amd64 Packages\n"
+            "zsh:\n  Candidate: 5.9\n  Version table:\n"
+            "     5.9 500\n        500 http://mirror.example/ubuntu noble/universe amd64 Packages\n"
+            "local-only:\n  Candidate: (none)\n"
+            "previous:\n  Candidate: (none)\n"
+        )
+
+    monkeypatch.setitem(collect.__globals__, "read_command", command)
+    args = argparse.Namespace(baseline=[], exclude=[], exclude_file=[], sync_sources=False, key_url=[])
+    updated = collect(tmp_path, inventory, source, args)
+    assert assignment(updated, "apt_packages")[0] == ["previous", "jq", "zsh"]
+    output = capsys.readouterr().out
+    assert "Skip unavailable: local-only" in output
+    assert "Skip unavailable: jq" not in output
+    assert "Warning: repository portability unverified: jq" in output
+    assert "Warning: repository portability unverified: zsh" in output
+    assert collect(tmp_path, inventory, updated, args) == updated

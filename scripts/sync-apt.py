@@ -70,7 +70,7 @@ def excluded_packages(root, inventory, source, baseline):
     return {item.split(":")[0] for item in managed}
 
 
-def repository_candidates(packages, usable_indexes=None):
+def repository_candidates(packages, usable_indexes=None, *, actual_candidates=None):
     """Find install candidates using enabled APT indexes, not installed-only versions."""
     if not packages:
         return set()
@@ -100,6 +100,8 @@ def repository_candidates(packages, usable_indexes=None):
             version = line.strip().partition(":")[2].strip()
             if version and version != "(none)":
                 candidate = version
+                if actual_candidates is not None:
+                    actual_candidates.add(name)
                 if usable_indexes is None:
                     available.add(name)
         elif name and candidate:
@@ -111,6 +113,10 @@ def repository_candidates(packages, usable_indexes=None):
                 if index and (index.group(1).rstrip("/"), index.group(2)) in (usable_indexes or set()):
                     available.add(name)
     # APT prints unqualified headers for its native architecture.
+    if actual_candidates is not None and native_arch:
+        actual_candidates.update(package for package in packages
+                                 if package.endswith(':' + native_arch)
+                                 and package.rsplit(':', 1)[0] in actual_candidates)
     return {
         package for package in packages
         if package in available or (
@@ -168,22 +174,26 @@ def collect(root, inventory, source, args):
         source, discover_sources(), sync=getattr(args, 'sync_sources', False),
         urls=key_urls(getattr(args, 'key_url', [])),
     )
-    available = repository_candidates(candidates | configured_names, usable)
-    additions = sorted(candidates & available)
-    unavailable = candidates - available
+    actual = set()
+    reproducible = repository_candidates(candidates | configured_names, usable, actual_candidates=actual)
+    additions = sorted(candidates & actual)
+    unavailable = candidates - actual
+    unverified = actual - reproducible
     print(f"APT: {len(additions)} to import, {len(installed) - len(candidates) - len(versioned) - len(custom)} excluded "
           f"(managed/baseline), {len(versioned)} release-specific excluded, "
           f"{len(custom)} explicitly excluded, {len(unavailable)} unavailable.")
     report_selection((
         ("Add", additions), ("Skip release-specific", versioned),
         ("Skip excluded", custom), ("Skip unavailable", unavailable),
-        ("Already configured, unavailable (preserved)", configured_names - available),
+        ("Warning: repository portability unverified", set(additions) & unverified),
+        ("Already configured, repository portability unverified (preserved)", configured_names & unverified),
+        ("Already configured, unavailable (preserved)", configured_names - actual),
         ("Already configured, release-specific (preserved)", filter(release_specific, configured_names)),
         ("Already configured, excluded (preserved)",
          (item for item in configured_names if explicitly_excluded(item, patterns))),
     ))
     print("Warning: task exclusions include known literal and configured packages; "
-          "availability uses current local APT indexes.")
+          "availability uses current local APT indexes. Unverified sources may need configuration before deployment.")
     source = merge_additions(source, "apt_sources", additions_sources)
     return merge_additions(source, "apt_packages", additions)
 

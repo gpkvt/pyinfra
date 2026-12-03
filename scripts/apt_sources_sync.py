@@ -119,7 +119,8 @@ def distro_source(definition):
         "/usr/share/keyrings/pop-archive-keyring.gpg": "system76.com",
     }
     suffix = domains[key]
-    return domain == suffix or domain.endswith("." + suffix)
+    return (domain == suffix or domain.endswith("." + suffix)
+            or (suffix in {"ubuntu.com", "system76.com"} and domain == "apt.pop-os.org"))
 
 
 def source_id(definition):
