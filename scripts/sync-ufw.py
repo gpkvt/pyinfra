@@ -273,7 +273,17 @@ def main(argv=None):
         original = inventory.read_bytes().decode("utf-8")
         managed = managed_rules(root, inventory, original)
         live = read_rules()
-        removals = obsolete_rules(original, live) if args.remove else set()
+        try:
+            obsolete = obsolete_rules(original, live)
+        except ValueError:
+            if args.remove:
+                raise
+            print("Warning: unable to determine obsolete UFW rules from firewall output; no removals proposed.")
+            obsolete = set()
+        if obsolete and not args.remove:
+            print(f"Warning: {len(obsolete)} inventory UFW rule(s) absent from the firewall; "
+                  "preserved. Use --remove to preview removal (add --write to apply).")
+        removals = obsolete if args.remove else set()
         additions, counts = select_rules(live, managed, profile_names(root))
         updated = update_inventory(remove_inventory_rules(original, removals), additions)
         if args.remove:

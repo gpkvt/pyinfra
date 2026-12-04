@@ -167,11 +167,16 @@ def test_ufw_remove_preview_write_and_noop(tmp_path, monkeypatch, capsys):
         ))
 
     monkeypatch.setattr(subprocess, "run", cli)
-    sync["main"](["--write"])
-    assert inventory.read_text() == original
-    capsys.readouterr()
+    for flags in ([], ["--write"], ["--no-verbose"]):
+        sync["main"](flags)
+        assert inventory.read_text() == original
+        output = capsys.readouterr().out
+        assert "1 inventory UFW rule(s) absent" in output
+        assert "Use --remove" in output
     sync["main"](["--remove"])
-    assert "- wireguard-vpn: Allow 51820/udp" in capsys.readouterr().out
+    output = capsys.readouterr().out
+    assert "- wireguard-vpn: Allow 51820/udp" in output
+    assert "Use --remove" not in output
     assert inventory.read_text() == original
     sync["main"](["--remove", "--write"])
     updated = inventory.read_text()
@@ -184,6 +189,9 @@ def test_ufw_remove_preview_write_and_noop(tmp_path, monkeypatch, capsys):
     before = inventory.stat().st_mtime_ns
     sync["main"](["--remove", "--write"])
     assert inventory.stat().st_mtime_ns == before
+    capsys.readouterr()
+    sync["main"]([])
+    assert "inventory UFW rule(s) absent" not in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("live", [
@@ -205,4 +213,7 @@ def test_ufw_remove_empty_rules_and_inline_mapping():
     original = "ufw = {'ssh': 'Allow', 'localsend': 'Allow'}\nother = True\n"
     names = sync["obsolete_rules"](original, "Added user rules (see 'ufw status' for running firewall):\nNone\n")
     assert names == {"ssh", "localsend"}
-    assert sync["remove_inventory_rules"](original, names) == "ufw = {}\nother = True\n"
+    updated = sync["remove_inventory_rules"](original, names)
+    assert not sync["literal_config"](updated, "ufw")[0]
+    assert updated.endswith("\nother = True\n")
+    assert sync["remove_inventory_rules"](updated, set()) == updated
