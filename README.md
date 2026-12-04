@@ -6,7 +6,6 @@
 [![Platforms](https://img.shields.io/badge/platforms-Debian%20%7C%20Ubuntu-A81D33?logo=debian&logoColor=white)](https://www.debian.org/)
 [![Pytest](https://github.com/gpkvt/pyinfra/actions/workflows/pytest.yml/badge.svg?branch=main)](https://github.com/gpkvt/pyinfra/actions/workflows/pytest.yml)
 [![Pre-commit](https://github.com/gpkvt/pyinfra/actions/workflows/pre-commit.yml/badge.svg?branch=main)](https://github.com/gpkvt/pyinfra/actions/workflows/pre-commit.yml)
-[![Docs](https://github.com/gpkvt/pyinfra/actions/workflows/docs.yml/badge.svg?branch=main)](https://github.com/gpkvt/pyinfra/actions/workflows/docs.yml)
 
 **Declarative Linux infrastructure and workstation automation, powered by [pyinfra](https://pyinfra.com/).**
 
@@ -249,7 +248,7 @@ Run the checks before submitting a change:
 make check
 ```
 
-Most pytest tests mock pyinfra APIs; the COSMIC integration test runs real pyinfra only against a generated temporary home without sudo. Run the regression suite locally before submitting changes. Use `make test`, `make lint`, `make docs` or `make lint-advisory` to reproduce individual CI checks. Complexity findings are advisory; required checks still block merges. `make test` also measures line and branch coverage.
+Most pytest tests mock pyinfra APIs; the COSMIC integration test runs real pyinfra only against a generated temporary home without sudo. Run the regression suite locally before submitting changes. Use `make test`, `make lint` or `make lint-advisory` to reproduce individual CI checks. Build documentation locally with `make docs`. Complexity findings are advisory; required checks still block merges. `make test` also measures line and branch coverage.
 
 Please keep task changes idempotent: a second run against an already-correct target should not report changes or repeat unnecessary work. Add or update tests and documentation alongside task behavior changes. See [Development](docs/development.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
 
