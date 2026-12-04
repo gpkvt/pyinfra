@@ -151,7 +151,7 @@ Navigation uses the native COSMIC navigation model. Pages automatically load rea
 
 ## Basic settings editor
 
-Settings can display and change existing literal assignments for hostname, timezone, locale, editor, visual_editor, zsh, tmux and powerline. Boolean settings use an Enabled/Disabled dropdown; other scalar settings use individual input fields. Comments and unrelated source are preserved; computed values and unsupported settings require the external editor. Saving uses the existing private backup and atomic replacement mechanism (an existing fixed backup must be reviewed and moved before another changed save).
+Settings exposes a grouped searchable schema for local and workstation settings, including nested booleans, choices, text, non-negative integers and string lists (JSON syntax). Defaults are shown separately from explicitly configured values; computed settings and commented lists require the external editor. Save changes validates the complete batch before writing changed files with private timestamped backups. Each file is replaced atomically; the two files do not form a single filesystem transaction. External changes to edited values are rejected. Credentials are excluded from the schema.
 
 ## Secrets
 

@@ -101,7 +101,7 @@ impl Page {
         match self {
             Self::Overview => &["overview"],
             Self::Deploy => &["catalog", "hosts"],
-            Self::Settings => &["scalar-settings"],
+            Self::Settings => &["settings-catalog"],
             Self::Secrets => &["vault-status"],
         }
     }
@@ -152,7 +152,10 @@ pub enum Message {
     ConfirmApply,
     CancelApply,
     SettingChanged(String, String),
-    SaveSetting(String),
+    SaveSettings,
+    SearchSettings(String),
+    ToggleSettingsGroup(String),
+    ResetSettings,
     OpenSettings,
     OpenWorkstationSettings,
     ValidateSettings,
@@ -181,9 +184,33 @@ pub struct AppModel {
     all_tasks: bool,
     search: String,
     picker_open: bool,
-    settings: Vec<(String, String, bool)>,
+    settings: Vec<Value>,
+    setting_edits: std::collections::BTreeMap<String, String>,
+    settings_search: String,
+    settings_open: Vec<String>,
     overview: Value,
     vault: Value,
+}
+
+fn setting_text(setting: &Value) -> String {
+    let value = &setting["value"];
+    if value.is_null() {
+        String::new()
+    } else {
+        value.as_str().map(str::to_owned).unwrap_or_else(|| value.to_string())
+    }
+}
+
+fn setting_edit_value(setting: &Value, raw: &str) -> Result<Value, String> {
+    let kind = setting["kind"].as_str().unwrap_or("");
+    if raw.is_empty() && setting["default"].is_null() {
+        return Ok(Value::Null);
+    }
+    if matches!(kind, "boolean" | "integer" | "list") {
+        serde_json::from_str(raw).map_err(|_| format!("Invalid value for {}", setting["label"]))
+    } else {
+        Ok(Value::String(raw.into()))
+    }
 }
 
 fn deployment_args(hosts: &[String], selection: &str, apply: bool) -> Vec<String> {
@@ -351,7 +378,7 @@ impl AppModel {
                     ))
                 } else if let Some(changed) = value["changed"].as_bool() {
                     Ok(if changed {
-                        "Setting saved."
+                        "Settings saved."
                     } else {
                         "No changes needed."
                     }
@@ -456,6 +483,72 @@ impl AppModel {
         section.into()
     }
 
+    fn setting_control<'a>(&'a self, setting: &'a Value) -> Element<'a, Message> {
+        let id = setting["id"].as_str().unwrap_or("");
+        let label = setting["label"].as_str().unwrap_or("");
+        let description = setting["description"].as_str().unwrap_or("");
+        let scope = setting["scope"].as_str().unwrap_or("");
+        let kind = setting["kind"].as_str().unwrap_or("");
+        let original = setting_text(setting);
+        let value = self.setting_edits.get(id).unwrap_or(&original);
+        let input: Element<'_, Message> = if setting["editable"].as_bool() != Some(true) {
+            widget::text("Use external editor").into()
+        } else if kind == "boolean" {
+            let name = id.to_owned();
+            let choices = vec!["Unset", "Disabled", "Enabled"];
+            let selected = match value.as_str() {
+                "false" => 1,
+                "true" => 2,
+                _ => 0,
+            };
+            widget::dropdown(choices, Some(selected), move |index| {
+                Message::SettingChanged(
+                    name.clone(),
+                    ["", "false", "true"][index].into(),
+                )
+            })
+            .into()
+        } else if kind == "choice" {
+            let name = id.to_owned();
+            let mut choices = vec![String::new()];
+            choices.extend(
+                setting["choices"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|item| item.as_str().map(str::to_owned)),
+            );
+            let selected = choices.iter().position(|item| item == value);
+            let options = choices.clone();
+            widget::dropdown(choices, selected, move |index| {
+                Message::SettingChanged(name.clone(), options[index].clone())
+            })
+            .into()
+        } else {
+            let name = id.to_owned();
+            widget::text_input(
+                if kind == "list" { "JSON string list" } else { "" },
+                value,
+            )
+            .on_input(move |value| Message::SettingChanged(name.clone(), value))
+            .into()
+        };
+        widget::column::with_capacity(2)
+            .push(widget::settings::item(label, input))
+            .push(widget::text::caption(format!(
+                "{} · {}{}",
+                scope,
+                description,
+                if setting["present"].as_bool() == Some(false) {
+                    " (not explicitly configured)"
+                } else {
+                    ""
+                }
+            )))
+            .spacing(cosmic::theme::spacing().space_s)
+            .into()
+    }
+
     fn host_controls(&self) -> Element<'_, Message> {
         let mut section = widget::column::with_capacity(self.hosts.len() + 3)
             .push(widget::text::heading("Target hosts"))
@@ -537,6 +630,9 @@ impl cosmic::Application for AppModel {
             search: String::new(),
             picker_open: false,
             settings: Vec::new(),
+            setting_edits: Default::default(),
+            settings_search: String::new(),
+            settings_open: vec!["System".into()],
             overview: Value::Null,
             vault: Value::Null,
         };
@@ -657,38 +753,76 @@ impl cosmic::Application for AppModel {
             Page::Settings => {
                 body = body
                     .push(widget::text::title2("Settings"))
-                    .push(widget::text::heading("Basic configuration"));
-                let mut basic = widget::settings::section();
-                for (name, value, boolean) in &self.settings {
-                    let label = name.replace('_', " ");
-                    let input: Element<'_, Message> = if *boolean {
-                        let name = name.clone();
-                        widget::dropdown(
-                            vec!["Disabled", "Enabled"],
-                            Some(usize::from(value == "true")),
-                            move |index| {
-                                Message::SettingChanged(name.clone(), (index == 1).to_string())
-                            },
-                        )
-                        .into()
-                    } else {
-                        let name = name.clone();
-                        widget::text_input("", value)
-                            .on_input(move |value| Message::SettingChanged(name.clone(), value))
-                            .into()
-                    };
-                    basic = basic.add(widget::settings::item(
-                        label,
-                        widget::row::with_capacity(2)
-                            .push(input)
-                            .push(widget::button::standard("Save").on_press_maybe(
-                                (!busy).then(|| Message::SaveSetting(name.clone())),
-                            ))
-                            .spacing(spacing.space_s),
-                    ));
+                    .push(widget::text("Local host and workstation configuration"))
+                    .push(
+                        widget::text_input("Search settings…", &self.settings_search)
+                            .on_input(Message::SearchSettings),
+                    );
+                let query = self.settings_search.to_lowercase();
+                let mut groups = Vec::new();
+                for setting in &self.settings {
+                    let group = setting["group"].as_str().unwrap_or("");
+                    if !groups.contains(&group) {
+                        groups.push(group);
+                    }
+                }
+                for group in groups {
+                    let matches: Vec<_> = self
+                        .settings
+                        .iter()
+                        .filter(|setting| {
+                            setting["group"].as_str() == Some(group)
+                                && (query.is_empty()
+                                    || ["group", "label", "description", "path"].iter().any(|key| {
+                                        setting[*key]
+                                            .as_str()
+                                            .unwrap_or("")
+                                            .to_lowercase()
+                                            .contains(&query)
+                                    }))
+                        })
+                        .collect();
+                    if matches.is_empty() {
+                        continue;
+                    }
+                    let open = !query.is_empty() || self.settings_open.iter().any(|item| item == group);
+                    let mut section = widget::settings::section().add(
+                        widget::button::standard(format!(
+                            "{} {}",
+                            if open { "▾" } else { "▸" },
+                            group
+                        ))
+                        .on_press(Message::ToggleSettingsGroup(group.into())),
+                    );
+                    if open {
+                        for setting in matches {
+                            section = section.add(self.setting_control(setting));
+                        }
+                    }
+                    body = body.push(section);
                 }
                 body = body
-                    .push(basic)
+                    .push(
+                        widget::row::with_capacity(2)
+                            .push(
+                                widget::button::suggested(format!(
+                                    "Save changes ({})",
+                                    self.setting_edits.len()
+                                ))
+                                .on_press_maybe(
+                                    (!busy && !self.setting_edits.is_empty())
+                                        .then_some(Message::SaveSettings),
+                                ),
+                            )
+                            .push(
+                                widget::button::standard("Reset")
+                                    .on_press_maybe(
+                                        (!busy && !self.setting_edits.is_empty())
+                                            .then_some(Message::ResetSettings),
+                                    ),
+                            )
+                            .spacing(spacing.space_s),
+                    )
                     .push(widget::text::heading("Advanced configuration"))
                     .push(
                         widget::button::standard("Edit host configuration")
@@ -753,6 +887,8 @@ impl cosmic::Application for AppModel {
                     self.selected.clear();
                     self.all_tasks = false;
                     self.settings.clear();
+                    self.setting_edits.clear();
+                    self.settings_search.clear();
                     self.overview = Value::Null;
                     self.vault = Value::Null;
                     self.confirm_apply = false;
@@ -836,17 +972,44 @@ impl cosmic::Application for AppModel {
             }
             Message::CancelApply => self.confirm_apply = false,
             Message::SettingChanged(name, value) => {
-                if let Some(setting) = self.settings.iter_mut().find(|item| item.0 == name) {
-                    setting.1 = value;
+                if let Some(setting) = self.settings.iter().find(|item| item["id"].as_str() == Some(&name)) {
+                    if value == setting_text(setting) {
+                        self.setting_edits.remove(&name);
+                    } else {
+                        self.setting_edits.insert(name, value);
+                    }
                 }
             }
-            Message::SaveSetting(name) => {
-                if !self.loading
-                    && let Some(setting) = self.settings.iter().find(|item| item.0 == name)
-                {
+            Message::SearchSettings(query) => self.settings_search = query,
+            Message::ToggleSettingsGroup(group) => {
+                if self.settings_open.contains(&group) {
+                    self.settings_open.retain(|item| item != &group);
+                } else {
+                    self.settings_open.push(group);
+                }
+            }
+            Message::ResetSettings => self.setting_edits.clear(),
+            Message::SaveSettings => {
+                if !self.loading && !self.setting_edits.is_empty() {
+                    let mut changes = Vec::new();
+                    for setting in &self.settings {
+                        let id = setting["id"].as_str().unwrap_or("");
+                        if let Some(raw) = self.setting_edits.get(id) {
+                            match setting_edit_value(setting, raw) {
+                                Ok(value) => changes.push(serde_json::json!({
+                                    "id": id, "value": value,
+                                    "expected": setting["value"], "present": setting["present"],
+                                })),
+                                Err(error) => {
+                                    self.feedback.set(Page::Settings, error);
+                                    return Task::none();
+                                }
+                            }
+                        }
+                    }
                     return self.execute(
                         Page::Settings,
-                        vec!["edit-setting".into(), name, setting.1.clone()],
+                        vec!["save-settings".into(), serde_json::json!(changes).to_string()],
                     );
                 }
             }
@@ -922,21 +1085,9 @@ impl cosmic::Application for AppModel {
                             }
                         }
                         Page::Settings => {
-                            self.settings = values[0]
-                                .as_object()
-                                .into_iter()
-                                .flatten()
-                                .map(|(name, value)| {
-                                    (
-                                        name.clone(),
-                                        value
-                                            .as_str()
-                                            .map(str::to_owned)
-                                            .unwrap_or_else(|| value.to_string()),
-                                        value.is_boolean(),
-                                    )
-                                })
-                                .collect();
+                            if self.setting_edits.is_empty() {
+                                self.settings = values[0].as_array().cloned().unwrap_or_default();
+                            }
                         }
                         Page::Secrets => self.vault = values[0].clone(),
                     },
@@ -957,6 +1108,9 @@ impl cosmic::Application for AppModel {
             }
             Message::Finished(page, result) => {
                 self.running = false;
+                if page == Page::Settings && result.as_ref().is_ok_and(|message| message == "Settings saved." || message == "No changes needed.") {
+                    self.setting_edits.clear();
+                }
                 self.feedback.set(
                     page,
                     result.unwrap_or_else(|error| format!("Error: {error}")),

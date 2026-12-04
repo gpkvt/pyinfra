@@ -40,22 +40,23 @@ def test_save_config_is_idempotent_and_creates_private_backup(monkeypatch, tmp_p
     monkeypatch.setattr(manager, "_safe_config_path", lambda _key: target)
     assert manager.save_config("local", "hostname = 'after'\n") is True
     assert target.read_text(encoding="utf-8") == "hostname = 'after'\n"
-    backup = tmp_path / "state/pyinfra-manager/backups/@local.py.bak"
+    backup, = (tmp_path / "state/pyinfra-manager/backups").glob("@local.py.*.bak")
     assert backup.read_text(encoding="utf-8") == "hostname = 'before'\n"
     assert backup.stat().st_mode & 0o777 == 0o600
     assert manager.save_config("local", "hostname = 'after'\n") is False
 
 
-def test_save_config_refuses_to_overwrite_existing_backup(monkeypatch, tmp_path):
+def test_save_config_keeps_previous_backups(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     target = tmp_path / "workstation.py"
     target.write_text("workstation = {}\n", encoding="utf-8")
-    backup = tmp_path / "state/pyinfra-manager/backups/workstation.py.bak"
-    backup.parent.mkdir(parents=True)
-    backup.write_text("previous", encoding="utf-8")
     monkeypatch.setattr(manager, "_safe_config_path", lambda _key: target)
-    with pytest.raises(manager.ManagerError, match="Backup already exists"):
-        manager.save_config("workstation", "workstation = {'cosmic': {}}\n")
+    assert manager.save_config("workstation", "workstation = {'cosmic': {}}\n")
+    assert manager.save_config("workstation", "workstation = {'power': {}}\n")
+    backups = list((tmp_path / "state/pyinfra-manager/backups").glob("workstation.py.*.bak"))
+    assert {path.read_text(encoding="utf-8") for path in backups} == {
+        "workstation = {}\n", "workstation = {'cosmic': {}}\n",
+    }
 
 
 def test_backup_config_creates_timestamped_private_backup(monkeypatch, tmp_path):
@@ -219,3 +220,38 @@ def test_multi_host_deployment_validates_every_target(monkeypatch):
         with pytest.raises(manager.ManagerError):
             manager.run_deployment(targets, apply=True)
     assert len(calls) == 1
+
+
+def test_settings_batch_preserves_comments_and_rejects_stale_edits(monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setattr(manager, "_safe_config_path", lambda key: tmp_path / key)
+    local = tmp_path / "local"
+    workstation = tmp_path / "workstation"
+    local.write_text("timezone = 'UTC' # keep\nkeyboard = {'layout': 'us'}\n", encoding="utf-8")
+    workstation.write_text("workstation = {'power': {'enabled': False}}\n", encoding="utf-8")
+    changes = [
+        {"id": "local:timezone", "value": "Europe/Amsterdam", "expected": "UTC", "present": True},
+        {"id": "local:keyboard.model", "value": "pc104", "expected": "pc105", "present": False},
+        {"id": "workstation:workstation.power.enabled", "value": True, "expected": False, "present": True},
+    ]
+    assert manager.save_settings(changes)
+    assert "# keep" in local.read_text(encoding="utf-8")
+    rows = {row["id"]: row for row in manager.setting_catalog()}
+    assert rows["local:keyboard.model"]["value"] == "pc104"
+    assert rows["workstation:workstation.power.enabled"]["value"] is True
+    with pytest.raises(manager.ManagerError, match="externally"):
+        manager.save_settings(changes)
+    assert not manager.save_settings([])
+
+
+def test_settings_batch_validates_all_edits_before_writing(monkeypatch, tmp_path):
+    monkeypatch.setattr(manager, "_safe_config_path", lambda key: tmp_path / key)
+    local = tmp_path / "local"
+    source = "timezone = 'UTC'\n"
+    local.write_text(source, encoding="utf-8")
+    with pytest.raises(manager.ManagerError, match="Unknown"):
+        manager.save_settings([
+            {"id": "local:timezone", "value": "Europe/Amsterdam", "expected": "UTC", "present": True},
+            {"id": "local:password", "value": "not-allowed", "expected": None, "present": False},
+        ])
+    assert local.read_text(encoding="utf-8") == source
