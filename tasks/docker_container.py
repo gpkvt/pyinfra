@@ -11,10 +11,11 @@ selected = set(selection.split(",")) if selection is not None else None
 
 def wanted(service):
     """Preserve configured-service gates and restrict partial deployments."""
-    return selected is None or f"tasks/docker/{service}.py" in selected
+    return (selected is None or "tasks/docker_container.py" in selected
+            or f"tasks/docker/{service}.py" in selected)
 
 
-if "ci-smoke" in container and wanted("ci-smoke"):
+if "ci-smoke" in container and selected is None:
     local.include("tasks/docker/ci-smoke.py")
 
 if "miniflux" in container and wanted("miniflux"):

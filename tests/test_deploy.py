@@ -126,3 +126,13 @@ def test_docker_dispatcher_restricts_partial_selection(monkeypatch):
     monkeypatch.setitem(sys.modules, "pyinfra", pyinfra)
     load_module("tasks/docker_container.py", "selected_docker_dispatcher")
     assert included == ["tasks/docker/miniflux.py"]
+
+
+def test_explicit_cleanup_and_cosmic_selection(monkeypatch):
+    monkeypatch.setenv("PYINFRA_TOOLKIT_TASKS", "tasks/docker_cleanup.py")
+    assert run_deploy(monkeypatch, {}) == ["tasks/docker_cleanup.py"]
+    monkeypatch.setenv("PYINFRA_TOOLKIT_TASKS", "tasks/workstation/cosmic/panel.py")
+    assert run_deploy(monkeypatch, {"cosmic": {"enabled": True}}) == [
+        "tasks/workstation/cosmic/deploy.py",
+    ]
+    assert not run_deploy(monkeypatch, {"cosmic": {"enabled": False}})
