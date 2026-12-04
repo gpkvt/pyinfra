@@ -1,5 +1,17 @@
 # Upstream pyinfra
 
+<div class="page-intro" markdown>
+  <div class="page-intro-copy">
+    <span class="page-eyebrow">THE UPSTREAM AUTOMATION ENGINE</span>
+    <p class="page-lead">pyinfra provides the automation engine used by this deployment repository. The upstream project is maintained separately.</p>
+  </div>
+  <div class="page-intro-grid">
+  <div class="page-intro-item"><strong>Engine</strong><span>Local and remote automation</span></div>
+  <div class="page-intro-item"><strong>Facts</strong><span>Inspect target state</span></div>
+  <div class="page-intro-item"><strong>Operations</strong><span>Reconcile system resources</span></div>
+  </div>
+</div>
+
 ## Project relationship
 
 [pyinfra](https://pyinfra.com/) is an open-source infrastructure automation tool maintained separately in the [pyinfra-dev/pyinfra repository](https://github.com/pyinfra-dev/pyinfra).
