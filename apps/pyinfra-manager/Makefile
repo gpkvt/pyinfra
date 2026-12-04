@@ -10,6 +10,7 @@ BINARY := $(CARGO_TARGET_DIR)/release/pyinfra-manager
 BINDIR := $(DESTDIR)$(PREFIX)/bin
 APPLICATIONSDIR := $(DESTDIR)$(PREFIX)/share/applications
 METAINFODIR := $(DESTDIR)$(PREFIX)/share/metainfo
+ICONDIR := $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps
 
 .PHONY: help build debug run fmt fmt-check type-check lint test check install uninstall clean upgrade
 
@@ -58,9 +59,10 @@ install: build
 	install -CDm755 "$(BINARY)" "$(BINDIR)/pyinfra-manager"
 	install -CDm644 resources/org.pyinfra.Manager.desktop "$(APPLICATIONSDIR)/org.pyinfra.Manager.desktop"
 	install -CDm644 resources/org.pyinfra.Manager.metainfo.xml "$(METAINFODIR)/org.pyinfra.Manager.metainfo.xml"
+	install -CDm644 resources/org.pyinfra.Manager.svg "$(ICONDIR)/org.pyinfra.Manager.svg"
 
 uninstall:
-	rm -f -- "$(BINDIR)/pyinfra-manager" "$(APPLICATIONSDIR)/org.pyinfra.Manager.desktop" "$(METAINFODIR)/org.pyinfra.Manager.metainfo.xml"
+	rm -f -- "$(BINDIR)/pyinfra-manager" "$(APPLICATIONSDIR)/org.pyinfra.Manager.desktop" "$(METAINFODIR)/org.pyinfra.Manager.metainfo.xml" "$(ICONDIR)/org.pyinfra.Manager.svg"
 
 clean:
 	$(CARGO) clean

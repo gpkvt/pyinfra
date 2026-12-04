@@ -93,6 +93,9 @@ def test_install_and_uninstall_preserve_unrelated_files(manager_checkout, staged
         prefix / "share/metainfo/org.pyinfra.Manager.metainfo.xml": (
             (app / "resources/org.pyinfra.Manager.metainfo.xml").read_bytes(), 0o644,
         ),
+        prefix / "share/icons/hicolor/scalable/apps/org.pyinfra.Manager.svg": (
+            (app / "resources/org.pyinfra.Manager.svg").read_bytes(), 0o644,
+        ),
     }
     backup = home / ".local/state/pyinfra-manager/backups/settings.bak"
     backup.parent.mkdir(parents=True)
@@ -103,6 +106,8 @@ def test_install_and_uninstall_preserve_unrelated_files(manager_checkout, staged
         assert file_path.stat().st_mode & 0o777 == mode
     unrelated = prefix / "bin/unrelated"
     unrelated.write_text("keep", encoding="utf-8")
+    unrelated_icon = prefix / "share/icons/hicolor/scalable/apps/unrelated.svg"
+    unrelated_icon.write_text("keep", encoding="utf-8")
     timestamps = {file_path: file_path.stat().st_mtime_ns for file_path in files}
     run_make(app, "install", *args)
     assert all(file_path.stat().st_mtime_ns == stamp for file_path, stamp in timestamps.items())
@@ -110,9 +115,11 @@ def test_install_and_uninstall_preserve_unrelated_files(manager_checkout, staged
         run_make(app, "uninstall", *args)
         assert all(not file_path.exists() for file_path in files)
         assert unrelated.read_text(encoding="utf-8") == "keep"
+        assert unrelated_icon.read_text(encoding="utf-8") == "keep"
         assert backup.read_text(encoding="utf-8") == "preserve"
     if staged:
         assert not (home / ".local/bin/pyinfra-manager").exists()
+    assert not (home / ".local/share/icons/hicolor/scalable/apps/org.pyinfra.Manager.svg").exists()
 
 
 def test_failed_build_does_not_install(manager_checkout, monkeypatch):

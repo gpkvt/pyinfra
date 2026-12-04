@@ -8,6 +8,8 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ### Added
 
+- Add a scalable Pyinfra Manager application icon and install it with the desktop metadata.
+
 - Support selected Docker services and workstation features through the existing deployment gates.
 
 - Add cached, path-filtered Rust formatting and type checks for Pyinfra Manager without release builds or desktop artifacts.
