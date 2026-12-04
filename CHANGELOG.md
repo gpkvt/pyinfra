@@ -8,6 +8,8 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ### Added
 
+- Discover selectable deployment entrypoints automatically, including infrastructure and individual COSMIC tasks.
+
 - Add a scalable Pyinfra Manager application icon and install it with the desktop metadata.
 
 - Support selected Docker services and workstation features through the existing deployment gates.

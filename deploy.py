@@ -15,65 +15,18 @@ host configuration, and configured secrets.
 """
 
 import os
+from pathlib import Path
 
 from pyinfra import host, local
 
 from common import initialize
+from task_selection import selectable_tasks
 from tasks.docker_config import resolve_docker_config
 
-# Select only explicitly supported independent entrypoints. Full deployment is unchanged.
-SELECTABLE_TASKS = frozenset((
-    "tasks/hosts.py",
-    "tasks/system.py",
-    "tasks/fonts.py",
-    "tasks/mc.py",
-    "tasks/scripts.py",
-    "tasks/cron.py",
-    "tasks/flatpak.py",
-    "tasks/ssh_config.py",
-    "tasks/zsh.py",
-    "tasks/tmux.py",
-    "tasks/powerline.py",
-    "tasks/apparmor.py",
-    "tasks/mullvad_extensions.py",
-    "tasks/vscodium.py",
-    "tasks/proton.py",
-    "tasks/apt.py",
-    "tasks/sudo.py",
-    "tasks/ssh_keys.py",
-    "tasks/git.py",
-    "tasks/workstation/backup.py",
-    "tasks/workstation/power.py",
-    "tasks/workstation/hardware.py",
-    "tasks/workstation/storage.py",
-    "tasks/workstation/peripherals.py",
-    "tasks/workstation/desktop.py",
-    "tasks/workstation/maintenance.py",
-    "tasks/workstation/limusic.py",
-    "tasks/workstation/cosmic/deploy.py",
-    "tasks/docker/miniflux.py",
-    "tasks/docker/huginn.py",
-    "tasks/docker/timetagger.py",
-    "tasks/docker/grav.py",
-    "tasks/docker/forgejo.py",
-    "tasks/docker/adguard_home.py",
-    "tasks/docker/portainer.py",
-    "tasks/docker/tasmoadmin.py",
-    "tasks/docker/wallabag.py",
-    "tasks/docker/vaultwarden.py",
-    "tasks/docker/nocodb.py",
-    "tasks/docker/linkwarden.py",
-    "tasks/docker/homepage.py",
-    "tasks/docker/appflowy.py",
-    "tasks/docker/paperless.py",
-    "tasks/docker/firefly-iii.py",
-    "tasks/docker/snipe-it.py",
-    "tasks/docker/wg-easy.py",
-    "tasks/docker/mdmesh.py",
-))
+# Discover selectable entrypoints from the orchestration itself.
 selection = os.environ.get("PYINFRA_TOOLKIT_TASKS")
 selected_tasks = set(selection.split(",")) if selection is not None else None
-if selected_tasks is not None and not selected_tasks <= SELECTABLE_TASKS:
+if selected_tasks is not None and not selected_tasks <= selectable_tasks(Path(__file__).resolve().parent):
     raise ValueError("Unsupported partial deployment task")
 
 
@@ -82,7 +35,14 @@ def include_selected(path):
     if selected_tasks is None or path in selected_tasks:
         local.include(path)
     elif path in ("tasks/docker.py", "tasks/docker_sablier.py", "tasks/docker_container.py"):
-        if any(task.startswith("tasks/docker/") for task in selected_tasks):
+        if (any(task.startswith("tasks/docker/") for task in selected_tasks)
+                or ("tasks/docker_container.py" in selected_tasks and path != "tasks/docker_container.py")
+                or (path == "tasks/docker.py" and selected_tasks.intersection(
+                    {"tasks/caddy.py", "tasks/docker_sablier.py", "tasks/docker_power.py"}
+                ))):
+            local.include(path)
+    elif path == "tasks/workstation/cosmic/deploy.py":
+        if any(task.startswith("tasks/workstation/cosmic/") for task in selected_tasks):
             local.include(path)
 
 
