@@ -183,3 +183,18 @@ def test_reviewable_configuration_diff(name, value, expected, capsys):
     """Ordinary configuration is visible without a category-specific allowlist."""
     report_inventory_changes("", f"{name} = {value!r}\n", diff=True)
     assert expected in capsys.readouterr().out
+
+
+def test_credential_bearing_mapping_key_blocks_write(tmp_path, capsys):
+    """Credential-bearing keys are never printed or written without protection."""
+    path = tmp_path / "@local.py"
+    original = "vscodium = {}\n"
+    credential = "github_pat_SYNTHETIC_12345"
+    proposed = f"vscodium = {{'settings': {{{credential!r}: True}}}}\n"
+    path.write_text(original)
+    report_inventory_changes(original, proposed, diff=True)
+    assert credential not in capsys.readouterr().out
+    with pytest.raises(ValueError, match="Sensitive"):
+        finish(path, original, proposed, True)
+    assert credential not in capsys.readouterr().out
+    assert path.read_text() == original
