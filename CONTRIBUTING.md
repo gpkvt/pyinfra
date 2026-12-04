@@ -22,9 +22,10 @@ Activate the environment when running tools interactively:
 source .venv/bin/activate
 ```
 
-After changing dependencies, run `uv sync --extra dev`. Keep exact dependency pins in
-`pyproject.toml`; the locally generated `uv.lock` is ignored by Git. Fresh
-environments can resolve different indirect dependency versions.
+After changing dependencies, run `make upgrade` and `make check`. Keep minimum
+supported versions and necessary compatibility constraints in `pyproject.toml`;
+let uv resolve transitive dependencies. The locally generated `uv.lock` is
+ignored by Git. Fresh environments can resolve different dependency versions.
 
 ## Repository structure
 

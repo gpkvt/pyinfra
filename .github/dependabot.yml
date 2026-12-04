@@ -11,14 +11,6 @@ updates:
       time: "08:00"
       timezone: Europe/Amsterdam
     open-pull-requests-limit: 5
-    # pyinfra currently requires cyclopts 4.x and python-dateutil 2.x.
-    ignore:
-      - dependency-name: cyclopts
-        update-types:
-          - version-update:semver-major
-      - dependency-name: python-dateutil
-        update-types:
-          - version-update:semver-major
     groups:
       python-dependencies:
         patterns:

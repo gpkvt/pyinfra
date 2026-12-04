@@ -103,7 +103,7 @@ uv sync
 source .venv/bin/activate
 ```
 
-For development and tests, use `uv sync --extra dev`; the `dev` extra is also selected by the development Makefile targets. Plain `uv sync` installs runtime dependencies only. All explicit dependency pins live in `pyproject.toml`; uv generates an ignored local lockfile. Fresh environments may resolve different indirect dependency versions.
+For development and tests, use `uv sync --extra dev`; the `dev` extra is also selected by the development Makefile targets. Plain `uv sync` installs runtime dependencies only. Dependency constraints live in `pyproject.toml`; uv resolves transitive dependencies and generates an ignored local lockfile. Run `uv sync --upgrade` for runtime upgrades or `make upgrade` for runtime and development upgrades, including the latest compatible stable pyinfra. Ordinary synchronization reuses the lockfile where possible. Review and test upgrades before deployment.
 
 ### 3. Create local configuration
 
