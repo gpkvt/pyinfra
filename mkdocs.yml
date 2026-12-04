@@ -2,7 +2,6 @@
 site_name: gpkvt/pyinfra
 site_description: >-
   Deployment configuration and task modules using upstream pyinfra.
-site_url: https://gpkvt.github.io/pyinfra/
 repo_url: https://github.com/gpkvt/pyinfra
 repo_name: gpkvt/pyinfra
 edit_uri: edit/main/docs/
@@ -14,7 +13,6 @@ theme:
   name: material
   language: en
   features:
-    - navigation.instant
     - navigation.tabs
     - navigation.tabs.sticky
     - navigation.sections
