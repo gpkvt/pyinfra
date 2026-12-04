@@ -137,17 +137,20 @@ def test_grouped_diff_ignores_package_and_mapping_order(capsys):
     assert capsys.readouterr().out == "apt_packages: 1 added\n"
 
 
-@pytest.mark.parametrize("flags,summary,detail", [
-    ([], True, False),
-    (["--diff"], False, False),
-    (["--verbose"], True, True),
-    (["--diff", "--verbose"], True, True),
+@pytest.mark.parametrize("flags,diff,summary,detail", [
+    ([], True, True, True),
+    (["--no-verbose"], True, False, False),
+    (["--no-diff"], False, True, True),
+    (["--no-diff", "--no-verbose"], False, True, False),
+    (["--diff", "--verbose"], True, True, True),
 ])
-def test_sync_reporting_modes(tmp_path, capsys, flags, summary, detail):
+def test_sync_reporting_modes(tmp_path, capsys, flags, diff, summary, detail):
     """Verbosity is independent of semantic changes and never writes inventory."""
     parser = argparse.ArgumentParser()
     add_sync_arguments(parser)
     args = parser.parse_args(flags)
+    assert args.diff is diff
+    assert args.verbose is detail
     path = tmp_path / "@local.py"
     source = "apt_packages = ['curl']\n"
     path.write_text(source)

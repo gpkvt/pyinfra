@@ -76,9 +76,9 @@ def test_vscodium_inventory_preview_write_and_noop(tmp_path, monkeypatch, capsys
     sync["main"](args)
     captured = capsys.readouterr()
     assert "Preview only" in captured.out
-    assert "vscodium: 2 added" in captured.out
-    assert "vendor.tool" not in captured.out
-    assert "Local extension: gpkvt.pyinfra-gpg-vault" not in captured.out
+    assert "+ extensions: 'vendor.tool'" in captured.out
+    assert "+ settings.editor.fontSize: 14" in captured.out
+    assert "Local extension: gpkvt.pyinfra-gpg-vault" in captured.out
     assert "Add: gpkvt.pyinfra-gpg-vault" not in captured.out
     assert "Settings excluded by portability filter: 1" in captured.out
     assert str(inventory) in captured.out
@@ -88,15 +88,17 @@ def test_vscodium_inventory_preview_write_and_noop(tmp_path, monkeypatch, capsys
     assert "vscodium.settings.custom.token" in captured.out
     assert inventory.read_text() == original
     assert secret not in inventory.read_text()
-    sync["main"]([*args, "--diff"])
+    sync["main"]([*args, "--no-verbose"])
     detailed = capsys.readouterr().out
     assert "+ extensions: 'vendor.tool'" in detailed
     assert "+ settings.editor.fontSize: 14" in detailed
     assert secret not in detailed
     assert "Repository-owned extensions excluded:" not in detailed
-    sync["main"]([*args, "--verbose"])
+    sync["main"]([*args, "--no-diff", "--no-verbose"])
     verbose = capsys.readouterr().out
-    assert "Local extension: gpkvt.pyinfra-gpg-vault" in verbose
+    assert "vscodium: 2 added" in verbose
+    assert "vendor.tool" not in verbose
+    assert "Local extension: gpkvt.pyinfra-gpg-vault" not in verbose
     assert secret not in verbose
     assert inventory.read_text() == original
     sync["main"]([*args, "--show-secrets"])
