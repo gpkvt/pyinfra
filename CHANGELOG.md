@@ -8,6 +8,8 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ### Fixed
 
+- Enable Material's offline search and local asset bundling by default; provide a standard HTTP build via `make docs-web`.
+
 - Use consistent responsive page introductions across the overview, task references, desktop manager and upstream guide.
 
 - Use the shared responsive page introduction on the Docker services guide.
