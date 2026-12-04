@@ -98,7 +98,7 @@ pub enum Page {
 }
 
 impl Page {
-    fn index(self) -> usize {
+    fn index(self) -> u16 {
         match self {
             Self::Overview => 0,
             Self::Tasks => 1,
