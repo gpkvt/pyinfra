@@ -1,10 +1,11 @@
-"""Regression tests for published documentation content."""
+"""Regression tests for local documentation content."""
 
 import shutil
 from pathlib import Path
 
 from mkdocs.commands.build import build
 from mkdocs.config import load_config
+import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -31,20 +32,30 @@ def test_changelog_page_is_generated_from_repository_changelog(tmp_path):
     scripts.mkdir()
     shutil.copyfile(ROOT / "scripts" / "mkdocs_changelog.py",
                     scripts / "mkdocs_changelog.py")
+    (docs / "index.md").write_text("# Home\n[Release guide](releasing.md#releasing)\n", encoding="utf-8")
+    settings = yaml.safe_load((ROOT / "mkdocs.yml").read_text(encoding="utf-8"))
     config_path = tmp_path / "mkdocs.yml"
     config_path.write_text(
         "site_name: Test\nstrict: true\n"
+        f"use_directory_urls: {str(settings['use_directory_urls']).lower()}\n"
         "hooks:\n  - scripts/mkdocs_changelog.py\n"
-        "nav:\n  - Changelog: changelog.md\n  - Releasing: releasing.md\n",
+        "nav:\n  - Home: index.md\n  - Changelog: changelog.md\n  - Releasing: releasing.md\n",
         encoding="utf-8",
     )
     source = tmp_path / "CHANGELOG.md"
     for heading in ("First entry", "Updated entry"):
         source.write_text(f"# {heading}\n[Releasing](docs/releasing.md)\n", encoding="utf-8")
         build(load_config(config_file=str(config_path)))
-        page = (tmp_path / "site" / "changelog" / "index.html").read_text(encoding="utf-8")
+        site = tmp_path / "site"
+        home = (site / "index.html").read_text(encoding="utf-8")
+        page = (site / "changelog.html").read_text(encoding="utf-8")
+        assert (site / "releasing.html").is_file()
+        assert 'href="releasing.html#releasing"' in home
+        assert 'href="changelog.html"' in home
+        assert 'href="index.html"' in page
+        assert not (site / "changelog" / "index.html").exists()
         assert heading in page
-        assert 'href="../releasing/"' in page
+        assert 'href="releasing.html"' in page
         assert 'href="docs/releasing.md"' not in page
         assert not (docs / "changelog.md").exists()
     assert "First entry" not in page
