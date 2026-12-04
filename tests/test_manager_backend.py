@@ -99,7 +99,7 @@ def test_deployment_rejects_hosts_outside_inventory(monkeypatch):
 def test_partial_deployment_rejects_helper_paths(monkeypatch):
     monkeypatch.setattr(manager, "configured_hosts", lambda: ["@local"])
     with pytest.raises(manager.ManagerError, match="Unsupported partial"):
-        manager.run_deployment("@local", tasks=["tasks/docker/miniflux.py"])
+        manager.run_deployment("@local", tasks=["tasks/docker/linkwarden_bookmarks.py"])
 
 
 def test_partial_deployment_passes_selection_without_shell(monkeypatch):
@@ -176,3 +176,11 @@ def test_overview_reads_metadata_without_initializing_config(monkeypatch, tmp_pa
         "workstation_config": False, "vault": {"encrypted": False, "plaintext": False},
     }
     assert not list(tmp_path.iterdir())
+
+
+def test_catalog_exposes_docker_services_but_not_manual_bookmark_sync():
+    catalog = {item["path"]: item for item in manager.discover_tasks()}
+    assert catalog["tasks/docker/miniflux.py"]["selectable"]
+    assert catalog["tasks/docker/forgejo.py"]["entrypoint"]
+    assert not catalog["tasks/docker/linkwarden_bookmarks.py"]["selectable"]
+    assert catalog["tasks/docker/miniflux.py"]["description"]

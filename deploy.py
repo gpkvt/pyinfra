@@ -38,6 +38,38 @@ SELECTABLE_TASKS = frozenset((
     "tasks/mullvad_extensions.py",
     "tasks/vscodium.py",
     "tasks/proton.py",
+    "tasks/apt.py",
+    "tasks/sudo.py",
+    "tasks/ssh_keys.py",
+    "tasks/git.py",
+    "tasks/workstation/backup.py",
+    "tasks/workstation/power.py",
+    "tasks/workstation/hardware.py",
+    "tasks/workstation/storage.py",
+    "tasks/workstation/peripherals.py",
+    "tasks/workstation/desktop.py",
+    "tasks/workstation/maintenance.py",
+    "tasks/workstation/limusic.py",
+    "tasks/workstation/cosmic/deploy.py",
+    "tasks/docker/miniflux.py",
+    "tasks/docker/huginn.py",
+    "tasks/docker/timetagger.py",
+    "tasks/docker/grav.py",
+    "tasks/docker/forgejo.py",
+    "tasks/docker/adguard_home.py",
+    "tasks/docker/portainer.py",
+    "tasks/docker/tasmoadmin.py",
+    "tasks/docker/wallabag.py",
+    "tasks/docker/vaultwarden.py",
+    "tasks/docker/nocodb.py",
+    "tasks/docker/linkwarden.py",
+    "tasks/docker/homepage.py",
+    "tasks/docker/appflowy.py",
+    "tasks/docker/paperless.py",
+    "tasks/docker/firefly-iii.py",
+    "tasks/docker/snipe-it.py",
+    "tasks/docker/wg-easy.py",
+    "tasks/docker/mdmesh.py",
 ))
 selection = os.environ.get("PYINFRA_TOOLKIT_TASKS")
 selected_tasks = set(selection.split(",")) if selection is not None else None
@@ -49,6 +81,9 @@ def include_selected(path):
     """Preserve the normal configuration gates and order for selected tasks."""
     if selected_tasks is None or path in selected_tasks:
         local.include(path)
+    elif path in ("tasks/docker.py", "tasks/docker_sablier.py", "tasks/docker_container.py"):
+        if any(task.startswith("tasks/docker/") for task in selected_tasks):
+            local.include(path)
 
 
 initialize(host, check_flatpak=True)
