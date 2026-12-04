@@ -78,7 +78,7 @@ These requirements apply throughout the repository. This project uses Python 3.1
 - Test both changed and unchanged states; verify no-op behavior explicitly. Cover relevant edge cases, optional configuration and failure conditions.
 - For Docker lifecycle changes, cover paused, stopped, running and absent containers as relevant, and verify persistent data is preserved.
 - Keep tests isolated from execution order, real credentials and machine-specific state.
-- Run the same required checks as CI through `make check`; follow repository formatting, linting and coding conventions. Review advisory complexity findings separately. Never reclassify a functional, security or correctness check as advisory merely to pass CI.
+- Run CI-required lint and tests, plus local syntax and documentation checks, through `make check`; follow repository formatting, linting and coding conventions. Review advisory complexity findings separately. Never reclassify a functional, security or correctness check as advisory merely to pass CI.
 - Assert behavior, resulting state and necessary/prohibited side effects. Exact operation counts, ordering or output text require a documented contract; do not make incidental implementation details merge blockers.
 - Use unique synthetic secret values in privacy tests; verify they are absent from output and persisted configuration. Avoid broad substring assertions that match harmless wording.
 - Test fixtures must be deterministic and explicitly represent relevant external state; distinguish unexpected fact requests from intentionally empty results.
@@ -93,7 +93,7 @@ These requirements apply throughout the repository. This project uses Python 3.1
 
 ## Documentation
 
-- Keep README.md, relevant files under docs/, configuration examples, task/function docstrings, changelog and GitHub Pages sources synchronized with implementation changes where applicable.
+- Keep README.md, relevant files under docs/, configuration examples, task/function docstrings, changelog and local documentation sources synchronized with implementation changes where applicable.
 - Document supported options, defaults, prerequisites, limitations and migrations.
 - Verify examples, commands and internal links against the actual implementation.
 - Keep documentation concise, technically accurate and free of marketing language.

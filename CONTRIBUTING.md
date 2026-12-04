@@ -88,9 +88,9 @@ make check
 ```
 
 The test suite mocks pyinfra host, fact and operation APIs; it does not deploy
-to a real host. GitHub Actions runs pytest, pre-commit and a strict MkDocs
-build on pull requests and changes to `main`, using the same Makefile targets.
-Complexity findings are advisory; required lint, tests and documentation checks must pass.
+to a real host. GitHub Actions runs pytest and pre-commit on pull requests and changes to
+`main`, using the same Makefile targets. Complexity findings are advisory;
+required lint and tests must pass. Strict MkDocs builds run locally only.
 Run `make check` locally, and use a disposable target for a two-pass
 idempotency deployment review. See [Development](docs/development.md) for the
 complete check inventory.

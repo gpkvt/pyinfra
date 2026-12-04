@@ -16,7 +16,6 @@ DEPLOY = ROOT / "deploy.py"
 CHECK_COMMANDS = {
     "pytest.yml": "make test",
     "pre-commit.yml": "make lint",
-    "docs.yml": "make docs",
 }
 
 
@@ -24,7 +23,7 @@ def test_actions_workflows_run_validation_on_prs_and_main():
     """Checks run on PRs and main without deploying or publishing."""
     found = {path.name for path in WORKFLOWS.glob("*.yml")}
     found.update(path.name for path in WORKFLOWS.glob("*.yaml"))
-    assert found == set(CHECK_COMMANDS) | {"publish-pages.yml"}
+    assert found == set(CHECK_COMMANDS)
 
     for filename, command in CHECK_COMMANDS.items():
         workflow = yaml.safe_load((WORKFLOWS / filename).read_text(encoding="utf-8"))
@@ -44,20 +43,8 @@ def test_actions_workflows_run_validation_on_prs_and_main():
                    for job in workflow["jobs"].values()), filename
         assert all("peaceiris/actions-gh-pages" not in step.get("uses", "")
                    and "pyinfra inventory.py deploy.py" not in step.get("run", "")
-                   and "make deploy" not in step.get("run", "") for step in steps), filename
-
-
-def test_docs_validate_distribution_uv_compatibility():
-    """Exercise the old uv version with the real documentation build."""
-    workflow = yaml.safe_load((WORKFLOWS / "docs.yml").read_text(encoding="utf-8"))
-    job = workflow["jobs"]["legacy-uv"]
-    commands = [step.get("run") for step in job["steps"]]
-    install = commands.index("python -m pip install uv==0.4.21")
-    sync = commands.index("uv sync --extra dev")
-    build = commands.index("make docs")
-    assert install < sync < build
-    assert not job.get("continue-on-error", False)
-    assert all(not step.get("continue-on-error", False) for step in job["steps"])
+                   and "make deploy" not in step.get("run", "")
+                   and "make docs" not in step.get("run", "") for step in steps), filename
 
 
 def test_only_complexity_is_an_advisory_ci_check():
@@ -81,26 +68,6 @@ def test_pytest_uploads_only_sanitized_results():
     assert any("pytest_report.py" in step.get("run", "") for step in steps)
 
 
-def test_pages_publication_is_manual_and_builds_main_before_publishing():
-    """Publication requires explicit dispatch and a main-branch checkout."""
-    workflow = yaml.safe_load((WORKFLOWS / "publish-pages.yml").read_text(encoding="utf-8"))
-    assert set(workflow["on"]) == {"workflow_dispatch"}
-    assert workflow["permissions"] == {"contents": "read"}
-    assert workflow["concurrency"] == {"group": "pages-publish", "cancel-in-progress": False}
-    job = workflow["jobs"]["publish"]
-    assert job["permissions"] == {"contents": "write"}
-    steps = job["steps"]
-    checkout = next(step for step in steps if step.get("uses", "").startswith("actions/checkout@"))
-    publish = next(step for step in steps if step.get("uses", "").startswith("peaceiris/actions-gh-pages@"))
-    build = next(step for step in steps if step.get("run") == "make docs")
-    assert any(step.get("run") == "uv sync --extra dev" for step in steps)
-    assert checkout["with"]["ref"] == "main"
-    assert steps.index(checkout) < steps.index(build) < steps.index(publish)
-    assert not build.get("continue-on-error", False)
-    assert publish["with"]["publish_branch"] == "gh-pages"
-    assert publish["with"]["publish_dir"] == "./site"
-
-
 def test_readme_badges_link_to_main_branch_check_results():
     """Automatic validation workflows have live main-branch status badges."""
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
@@ -108,8 +75,8 @@ def test_readme_badges_link_to_main_branch_check_results():
         url = f"https://github.com/gpkvt/pyinfra/actions/workflows/{filename}"
         assert f"{url}/badge.svg?branch=main" in readme
         assert f"]({url})" in readme
-    # Manual publication does not represent an automatic main-branch check.
-    assert "actions/workflows/publish-pages.yml/badge.svg" not in readme
+    for filename in ("docs.yml", "publish-pages.yml"):
+        assert f"actions/workflows/{filename}/badge.svg" not in readme
 
 
 def test_feature_reference_covers_every_task_python_module():
@@ -146,6 +113,6 @@ def test_feature_reference_documents_static_deploy_includes():
 
 
 def test_feature_reference_is_in_mkdocs_navigation():
-    """The complete feature index is reachable from the published site."""
+    """The complete feature index is reachable from the local documentation site."""
     navigation = MKDOCS.read_text(encoding="utf-8")
     assert "Feature reference: feature-reference.md" in navigation
