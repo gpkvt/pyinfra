@@ -8,6 +8,8 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ### Added
 
+- Select multiple enabled inventory hosts in Pyinfra Manager and use clearer project-directory terminology.
+
 - Add a scalable Pyinfra Manager application icon and install it with the desktop metadata.
 
 - Support selected Docker services and workstation features through the existing deployment gates.

@@ -184,3 +184,30 @@ def test_catalog_exposes_docker_services_but_not_manual_bookmark_sync():
     assert catalog["tasks/docker/forgejo.py"]["entrypoint"]
     assert not catalog["tasks/docker/linkwarden_bookmarks.py"]["selectable"]
     assert catalog["tasks/docker/miniflux.py"]["description"]
+
+
+def test_enabled_hosts_are_read_without_executing_inventory(monkeypatch, tmp_path):
+    monkeypatch.setattr(manager, "ROOT", tmp_path)
+    (tmp_path / "inventory.py").write_text(
+        "disabled_hosts = {'disabled'}\n_all_hosts = {'@local': {}, 'remote': {}, 'disabled': {}}\n"
+        "raise RuntimeError('must not execute')\n", encoding="utf-8",
+    )
+    assert manager.configured_hosts() == ["@local", "remote"]
+
+
+def test_multi_host_deployment_validates_every_target(monkeypatch):
+    monkeypatch.setattr(manager, "configured_hosts", lambda: ["@local", "remote"])
+    calls = []
+
+    def fake_run(command, **_kwargs):
+        calls.append(command)
+        return type("Result", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+
+    monkeypatch.setattr(manager.subprocess, "run", fake_run)
+    manager.run_deployment(["@local", "remote", "@local"])
+    assert calls[0][calls[0].index("--limit") + 1] == "@local,remote"
+    assert "--dry" in calls[0]
+    for targets in ([], ["@local", "disabled"], ["*"]):
+        with pytest.raises(manager.ManagerError):
+            manager.run_deployment(targets, apply=True)
+    assert len(calls) == 1

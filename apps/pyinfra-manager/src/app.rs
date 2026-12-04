@@ -7,7 +7,7 @@ use std::path::PathBuf;
 fn repository_root(path: &std::path::Path) -> Result<PathBuf, String> {
     let root = path.canonicalize().map_err(|error| {
         format!(
-            "Cannot access repository directory {}: {error}",
+            "Cannot access project directory {}: {error}",
             path.display()
         )
     })?;
@@ -26,7 +26,7 @@ fn repository_root(path: &std::path::Path) -> Result<PathBuf, String> {
         .collect();
     if !missing.is_empty() {
         return Err(format!(
-            "Not a pyinfra checkout ({}). Missing: {}",
+            "Invalid Pyinfra project ({}). Missing: {}",
             root.display(),
             missing.join(", ")
         ));
@@ -139,7 +139,8 @@ impl PageFeedback {
 pub enum Message {
     ProjectPathChanged(String),
     OpenCheckout,
-    HostSelected(usize),
+    HostSelected(String, bool),
+    SelectAllHosts(bool),
     TaskSelected(String),
     SelectAllTasks,
     ToggleTaskPicker,
@@ -173,7 +174,8 @@ pub struct AppModel {
     feedback: PageFeedback,
     confirm_apply: bool,
     hosts: Vec<String>,
-    host: Option<String>,
+    selected_hosts: Vec<String>,
+    hosts_initialized: bool,
     catalog: Vec<Value>,
     selected: Vec<String>,
     all_tasks: bool,
@@ -184,8 +186,10 @@ pub struct AppModel {
     vault: Value,
 }
 
-fn deployment_args(host: &str, selection: &str, apply: bool) -> Vec<String> {
-    let mut args = vec!["run".into(), host.trim().into()];
+fn deployment_args(hosts: &[String], selection: &str, apply: bool) -> Vec<String> {
+    let mut args = vec!["run".into()];
+    args.extend(hosts.iter().cloned());
+    let host_arg_count = args.len();
     for task in selection
         .split(',')
         .map(str::trim)
@@ -193,7 +197,7 @@ fn deployment_args(host: &str, selection: &str, apply: bool) -> Vec<String> {
     {
         args.extend(["--task".into(), task.into()]);
     }
-    if !selection.is_empty() && args.len() == 2 {
+    if !selection.is_empty() && args.len() == host_arg_count {
         args.extend(["--task".into(), String::new()]);
     }
     if apply {
@@ -453,19 +457,32 @@ impl AppModel {
     }
 
     fn host_controls(&self) -> Element<'_, Message> {
-        let selected = self
-            .host
-            .as_ref()
-            .and_then(|host| self.hosts.iter().position(|item| item == host));
-        widget::column::with_capacity(2)
-            .push(widget::text::heading("Inventory host"))
-            .push(
-                widget::dropdown(self.hosts.as_slice(), selected, Message::HostSelected)
-                    .width(Length::Fill),
-            )
-            .spacing(cosmic::theme::spacing().space_s)
+        let mut section = widget::column::with_capacity(self.hosts.len() + 3)
+            .push(widget::text::heading("Target hosts"))
+            .spacing(cosmic::theme::spacing().space_s);
+        if self.hosts.is_empty() {
+            return section.push(widget::text("No enabled inventory hosts")).into();
+        }
+        let all_selected = self.selected_hosts.len() == self.hosts.len();
+        section = section.push(
+            widget::checkbox("All enabled hosts", all_selected).on_toggle(Message::SelectAllHosts),
+        );
+        for host in &self.hosts {
+            let name = host.clone();
+            section = section.push(
+                widget::checkbox(host.as_str(), self.selected_hosts.contains(host))
+                    .on_toggle(move |checked| Message::HostSelected(name.clone(), checked)),
+            );
+        }
+        section
+            .push(widget::text::caption(format!(
+                "{} of {} enabled hosts selected",
+                self.selected_hosts.len(),
+                self.hosts.len()
+            )))
             .into()
     }
+
 }
 
 impl cosmic::Application for AppModel {
@@ -508,7 +525,8 @@ impl cosmic::Application for AppModel {
             feedback: PageFeedback::default(),
             confirm_apply: false,
             hosts: Vec::new(),
-            host: None,
+            selected_hosts: Vec::new(),
+            hosts_initialized: false,
             catalog: Vec::new(),
             selected: Vec::new(),
             all_tasks: false,
@@ -548,20 +566,20 @@ impl cosmic::Application for AppModel {
             Page::Overview => {
                 body = body
                     .push(widget::text::title2("Overview"))
-                    .push(widget::text("Repository checkout"))
+                    .push(widget::text("Pyinfra project"))
                     .push(
-                        widget::text_input("Repository path", &self.project_path)
+                        widget::text_input("Project directory", &self.project_path)
                             .on_input(Message::ProjectPathChanged),
                     )
                     .push(
-                        widget::button::suggested("Open checkout")
+                        widget::button::suggested("Open project")
                             .on_press_maybe((!self.running).then_some(Message::OpenCheckout)),
                     );
                 if let Some(hosts) = self.overview["hosts"].as_array() {
                     body = body
                         .push(widget::text::heading("Infrastructure"))
                         .push(widget::text(format!(
-                            "{} inventory hosts · {} task modules",
+                            "{} enabled inventory hosts · {} task modules",
                             hosts.len(),
                             self.overview["tasks"]
                         )))
@@ -587,12 +605,12 @@ impl cosmic::Application for AppModel {
                 body = body
                     .push(widget::text::title2("Deploy"))
                     .push(widget::text(
-                        "Choose a target and the tasks to run. Preview changes before applying.",
+                        "Choose target hosts and the tasks to run. Preview changes before applying.",
                     ))
                     .push(widget::settings::section().add(self.host_controls()))
                     .push(widget::settings::section().add(self.task_controls()));
                 let ready = !busy
-                    && self.host.is_some()
+                    && !self.selected_hosts.is_empty()
                     && !self.catalog.is_empty()
                     && (self.all_tasks || !self.selected.is_empty());
                 body = body.push(
@@ -616,7 +634,7 @@ impl cosmic::Application for AppModel {
                             } else {
                                 format!("{} selected tasks", self.selected.len())
                             },
-                            self.host.as_deref().unwrap_or("no host")
+                            self.selected_hosts.join(", ")
                         )))
                         .push(
                             widget::row::with_capacity(2)
@@ -726,7 +744,8 @@ impl cosmic::Application for AppModel {
                     self.search.clear();
                     self.catalog.clear();
                     self.hosts.clear();
-                    self.host = None;
+                    self.hosts_initialized = false;
+                    self.selected_hosts.clear();
                     self.selected.clear();
                     self.all_tasks = false;
                     self.settings.clear();
@@ -737,9 +756,24 @@ impl cosmic::Application for AppModel {
                 }
                 Err(error) => self.feedback.set(Page::Overview, error),
             },
-            Message::HostSelected(index) => {
-                self.host = self.hosts.get(index).cloned();
-                self.confirm_apply = false;
+            Message::HostSelected(host, checked) => {
+                if !self.loading && self.hosts.contains(&host) {
+                    self.selected_hosts.retain(|item| item != &host);
+                    if checked {
+                        self.selected_hosts.push(host);
+                    }
+                    self.confirm_apply = false;
+                }
+            }
+            Message::SelectAllHosts(checked) => {
+                if !self.loading {
+                    self.selected_hosts = if checked {
+                        self.hosts.clone()
+                    } else {
+                        Vec::new()
+                    };
+                    self.confirm_apply = false;
+                }
             }
             Message::SearchTasks(query) => self.search = query,
             Message::ToggleTaskPicker => {
@@ -780,9 +814,9 @@ impl cosmic::Application for AppModel {
                 {
                     return Task::none();
                 }
-                if let Some(host) = &self.host {
+                if !self.selected_hosts.is_empty() {
                     let args = deployment_args(
-                        host,
+                        &self.selected_hosts,
                         &self.selected.join(","),
                         matches!(message, Message::ConfirmApply),
                     );
@@ -793,7 +827,7 @@ impl cosmic::Application for AppModel {
             }
             Message::RequestApply => {
                 self.confirm_apply = !self.loading
-                    && self.host.is_some()
+                    && !self.selected_hosts.is_empty()
                     && (self.all_tasks || !self.selected.is_empty())
             }
             Message::CancelApply => self.confirm_apply = false,
@@ -865,12 +899,10 @@ impl cosmic::Application for AppModel {
                                 .flatten()
                                 .filter_map(|value| value.as_str().map(str::to_owned))
                                 .collect();
-                            if self
-                                .host
-                                .as_ref()
-                                .is_none_or(|host| !self.hosts.contains(host))
-                            {
-                                self.host = self.hosts.first().cloned();
+                            self.selected_hosts.retain(|host| self.hosts.contains(host));
+                            if !self.hosts_initialized {
+                                self.selected_hosts = self.hosts.first().cloned().into_iter().collect();
+                                self.hosts_initialized = true;
                             }
                             if self.selected.iter().any(|path| {
                                 !self.catalog.iter().any(|task| {
@@ -881,7 +913,7 @@ impl cosmic::Application for AppModel {
                                 self.selected.clear();
                                 self.all_tasks = false;
                                 self.feedback.set(page, "Task availability changed. Review the selection before deploying.".into());
-                                self.host = None;
+                                self.selected_hosts.clear();
                             }
                         }
                         Page::Settings => {
@@ -905,7 +937,8 @@ impl cosmic::Application for AppModel {
                     },
                     Err(error) => {
                         if matches!(page, Page::Deploy) {
-                            self.host = None;
+                            self.hosts.clear();
+                            self.selected_hosts.clear();
                         }
                         if page == Page::Settings {
                             self.settings.clear();
@@ -957,12 +990,20 @@ mod tests {
     #[test]
     fn selected_task_arguments_never_fall_back_to_full_deployment() {
         assert_eq!(
-            deployment_args("@local", " , ", false),
+            deployment_args(&["@local".into()], " , ", false),
             vec!["run", "@local", "--task", ""]
         );
         assert_eq!(
-            deployment_args("@local", "tasks/system.py", true),
+            deployment_args(&["@local".into()], "tasks/system.py", true),
             vec!["run", "@local", "--task", "tasks/system.py", "--apply"]
+        );
+    }
+
+    #[test]
+    fn deployment_arguments_include_every_selected_host() {
+        assert_eq!(
+            deployment_args(&["@local".into(), "server".into()], "", false),
+            vec!["run", "@local", "server"]
         );
     }
 
@@ -984,7 +1025,7 @@ mod tests {
         let result = repository_root(&path);
         std::fs::remove_dir_all(&path).expect("remove test directory");
         assert!(result.is_err());
-        assert!(result.unwrap_err().contains("Not a pyinfra checkout"));
+        assert!(result.unwrap_err().contains("Invalid Pyinfra project"));
     }
 
     #[test]
