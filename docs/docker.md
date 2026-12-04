@@ -1,12 +1,15 @@
 # Docker services
 
-Deploy and operate containerized applications with a shared Compose and systemd workflow. Each service is opt-in through `host.data.docker`; persistent state lives in the configured user's home directory.
-
-<div class="docker-stats">
-<div class="docker-stat"><span class="docker-stat-value">19</span><span class="docker-stat-label">documented services</span></div>
-<div class="docker-stat"><span class="docker-stat-value">~/.docker/</span><span class="docker-stat-label">persistent host storage</span></div>
-<div class="docker-stat"><span class="docker-stat-value">127.0.0.1</span><span class="docker-stat-label">default web binding</span></div>
-<div class="docker-stat"><span class="docker-stat-value">systemd</span><span class="docker-stat-label">user service lifecycle</span></div>
+<div class="page-intro" markdown>
+  <div class="page-intro-copy">
+    <span class="page-eyebrow">DEPLOY AND OPERATE CONTAINER SERVICES</span>
+    <p class="page-lead">Deploy opt-in containerized applications through a shared Compose and systemd workflow. Persistent application data stays in the configured user's home directory.</p>
+  </div>
+  <div class="page-intro-grid">
+  <div class="page-intro-item"><strong>~/.docker/</strong><span>Persistent host storage</span></div>
+  <div class="page-intro-item"><strong>127.0.0.1</strong><span>Default web binding where applicable</span></div>
+  <div class="page-intro-item"><strong>systemd</strong><span>User service lifecycle</span></div>
+  </div>
 </div>
 
 ## Service catalog
