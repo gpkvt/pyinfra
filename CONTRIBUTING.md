@@ -1,6 +1,6 @@
 # Contributing
 
-Thank you for considering contributing to pyinfra. Contributions are welcome,
+Thank you for considering contributing to pyinfra-toolkit. Contributions are welcome,
 including task improvements, configuration changes, documentation, tests and
 bug reports.
 

@@ -30,7 +30,7 @@ def test_upstream_page_distinguishes_engine_from_deployment_repository():
     upstream = UPSTREAM.read_text(encoding="utf-8")
 
     assert "pyinfra-dev/pyinfra" in upstream
-    assert "This repository, `gpkvt/pyinfra`" in upstream
+    assert "This repository, `gpkvt/pyinfra-toolkit`" in upstream
     assert "Inventory" in upstream
     assert "Operations" in upstream
     assert "Connectors" in upstream

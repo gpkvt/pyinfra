@@ -30,7 +30,7 @@ def test_homepage_is_a_technical_repository_overview():
     homepage = HOMEPAGE.read_text(encoding="utf-8")
 
     for section in (
-        "# gpkvt/pyinfra",
+        "# gpkvt/pyinfra-toolkit",
         "## Repository contents",
         "## Requirements",
         "## Deployment",

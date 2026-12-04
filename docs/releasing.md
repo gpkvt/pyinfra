@@ -29,7 +29,7 @@ publishing step.
 4. Create the GitHub Release manually from the pushed tag. Add release notes
    from the corresponding `CHANGELOG.md` entry.
 5. Review the published release at
-   [GitHub Releases](https://github.com/gpkvt/pyinfra/releases).
+   [GitHub Releases](https://github.com/gpkvt/pyinfra-toolkit/releases).
 
 Use `vMAJOR.MINOR.PATCH` tags. Pre-release and build metadata are accepted,
 for example `v1.1.0-rc.1` and `v1.1.0+build.2`. The release process does not build or upload Python distribution artifacts.

@@ -1,15 +1,15 @@
-# pyinfra
+# pyinfra-toolkit
 
-[![License](https://img.shields.io/github/license/gpkvt/pyinfra?label=license)](LICENSE)
-[![Issues](https://img.shields.io/github/issues/gpkvt/pyinfra?logo=github)](https://github.com/gpkvt/pyinfra/issues)
+[![License](https://img.shields.io/github/license/gpkvt/pyinfra-toolkit?label=license)](LICENSE)
+[![Issues](https://img.shields.io/github/issues/gpkvt/pyinfra-toolkit?logo=github)](https://github.com/gpkvt/pyinfra-toolkit/issues)
 [![Python](https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Platforms](https://img.shields.io/badge/platforms-Debian%20%7C%20Ubuntu-A81D33?logo=debian&logoColor=white)](https://www.debian.org/)
-[![Pytest](https://github.com/gpkvt/pyinfra/actions/workflows/pytest.yml/badge.svg?branch=main)](https://github.com/gpkvt/pyinfra/actions/workflows/pytest.yml)
-[![Pre-commit](https://github.com/gpkvt/pyinfra/actions/workflows/pre-commit.yml/badge.svg?branch=main)](https://github.com/gpkvt/pyinfra/actions/workflows/pre-commit.yml)
+[![Pytest](https://github.com/gpkvt/pyinfra-toolkit/actions/workflows/pytest.yml/badge.svg?branch=main)](https://github.com/gpkvt/pyinfra-toolkit/actions/workflows/pytest.yml)
+[![Pre-commit](https://github.com/gpkvt/pyinfra-toolkit/actions/workflows/pre-commit.yml/badge.svg?branch=main)](https://github.com/gpkvt/pyinfra-toolkit/actions/workflows/pre-commit.yml)
 
 **Declarative Linux infrastructure and workstation automation, powered by [pyinfra](https://pyinfra.com/).**
 
-pyinfra brings server setup, desktop configuration and application deployment together in one version-controlled automation repository. Reusable tasks describe the desired state; inventory and host data determine where and how those tasks run.
+pyinfra-toolkit brings server setup, desktop configuration and application deployment together in one version-controlled automation repository. Reusable tasks describe the desired state; inventory and host data determine where and how those tasks run.
 
 The project primarily targets Debian and Ubuntu. It is an opinionated, configurable toolkit rather than a ready-made image: review the examples, adapt the host configuration and preview every deployment before applying it.
 
@@ -90,8 +90,8 @@ For the complete module list and feature details, see the [task reference](docs/
 ### 1. Clone the repository
 
 ```bash
-git clone https://github.com/gpkvt/pyinfra.git
-cd pyinfra
+git clone https://github.com/gpkvt/pyinfra-toolkit.git
+cd pyinfra-toolkit
 ```
 
 ### 2. Install the environment

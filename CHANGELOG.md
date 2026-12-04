@@ -6,6 +6,10 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ## [04.12.2026]
 
+### Changed
+
+- Rename repository references and project metadata to `pyinfra-toolkit`; retain upstream pyinfra commands, dependencies and existing application identifiers.
+
 ### Fixed
 
 - Enable Material's offline search and local asset bundling by default; provide a standard HTTP build via `make docs-web`.
@@ -136,8 +140,8 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ### Added
 
-- Retire obsolete pyinfra-managed Compose projects, including paused containers, while preserving persistent data and reporting the names of removed containers ([#411](https://github.com/gpkvt/pyinfra/pull/411), [#412](https://github.com/gpkvt/pyinfra/pull/412)).
-- Discover the default Mullvad Browser profile and synchronize portable preferences while preserving unmanaged settings ([#413](https://github.com/gpkvt/pyinfra/pull/413)).
+- Retire obsolete pyinfra-managed Compose projects, including paused containers, while preserving persistent data and reporting the names of removed containers ([#411](https://github.com/gpkvt/pyinfra-toolkit/pull/411), [#412](https://github.com/gpkvt/pyinfra-toolkit/pull/412)).
+- Discover the default Mullvad Browser profile and synchronize portable preferences while preserving unmanaged settings ([#413](https://github.com/gpkvt/pyinfra-toolkit/pull/413)).
 
 - Add an executable `scripts/stop-paused-containers.sh` maintenance command to unpause and gracefully stop paused Docker containers, report results, and preserve persistent service data without explicit container or volume removal.
 
@@ -183,59 +187,59 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ### Added
 
-- Added a native COSMIC desktop manager for browsing tasks, editing settings, validating configuration and running deployments with dry-run as the default ([#351](https://github.com/gpkvt/pyinfra/pull/351)).
-- Added a Linux x86_64 build workflow for the COSMIC desktop manager, packaging the executable, desktop entry and AppStream metadata as a downloadable archive ([#352](https://github.com/gpkvt/pyinfra/pull/352)).
-- Added an opt-in UFW example for public AdGuard Home DNS access, documenting TCP/UDP, IPv6 and open-resolver risks while keeping public access disabled by default ([#354](https://github.com/gpkvt/pyinfra/pull/354)).
+- Added a native COSMIC desktop manager for browsing tasks, editing settings, validating configuration and running deployments with dry-run as the default ([#351](https://github.com/gpkvt/pyinfra-toolkit/pull/351)).
+- Added a Linux x86_64 build workflow for the COSMIC desktop manager, packaging the executable, desktop entry and AppStream metadata as a downloadable archive ([#352](https://github.com/gpkvt/pyinfra-toolkit/pull/352)).
+- Added an opt-in UFW example for public AdGuard Home DNS access, documenting TCP/UDP, IPv6 and open-resolver risks while keeping public access disabled by default ([#354](https://github.com/gpkvt/pyinfra-toolkit/pull/354)).
 
 ### Changed
 
-- Reduced Flatpak application and runtime discovery to one remote-listing query across all configured user remotes, preserving explicit remote selection ([#377](https://github.com/gpkvt/pyinfra/pull/377)).
-- Added configurable AdGuard Home web UI port handling under `docker.adguard_home.web_port`; reconcile only the listen address, preserve other settings and restart the service only when the address changes ([#355](https://github.com/gpkvt/pyinfra/pull/355), [#356](https://github.com/gpkvt/pyinfra/pull/356), [#358](https://github.com/gpkvt/pyinfra/pull/358)).
-- Improved desktop-manager checkout discovery using environment, saved configuration, launch directory and executable parent directories, with validation and persistence of usable paths ([#368](https://github.com/gpkvt/pyinfra/pull/368)).
+- Reduced Flatpak application and runtime discovery to one remote-listing query across all configured user remotes, preserving explicit remote selection ([#377](https://github.com/gpkvt/pyinfra-toolkit/pull/377)).
+- Added configurable AdGuard Home web UI port handling under `docker.adguard_home.web_port`; reconcile only the listen address, preserve other settings and restart the service only when the address changes ([#355](https://github.com/gpkvt/pyinfra-toolkit/pull/355), [#356](https://github.com/gpkvt/pyinfra-toolkit/pull/356), [#358](https://github.com/gpkvt/pyinfra-toolkit/pull/358)).
+- Improved desktop-manager checkout discovery using environment, saved configuration, launch directory and executable parent directories, with validation and persistence of usable paths ([#368](https://github.com/gpkvt/pyinfra-toolkit/pull/368)).
 
 ### Fixed
 
-- Fixed deployment initialization by avoiding host-fact calls before pyinfra binds the host context; corrected local-host secret selection and CI shell command handling ([#363](https://github.com/gpkvt/pyinfra/pull/363)).
-- Fixed host-secret lookup to fall back to the inventory alias when no explicit/system-hostname entry exists, while preserving explicit-hostname precedence and shared-secret merging ([#364](https://github.com/gpkvt/pyinfra/pull/364)).
-- Fixed MkDocs homepage heading rendering and strict documentation builds, including nested HTML/Markdown sections ([#361](https://github.com/gpkvt/pyinfra/pull/361), [#366](https://github.com/gpkvt/pyinfra/pull/366), [#367](https://github.com/gpkvt/pyinfra/pull/367)).
+- Fixed deployment initialization by avoiding host-fact calls before pyinfra binds the host context; corrected local-host secret selection and CI shell command handling ([#363](https://github.com/gpkvt/pyinfra-toolkit/pull/363)).
+- Fixed host-secret lookup to fall back to the inventory alias when no explicit/system-hostname entry exists, while preserving explicit-hostname precedence and shared-secret merging ([#364](https://github.com/gpkvt/pyinfra-toolkit/pull/364)).
+- Fixed MkDocs homepage heading rendering and strict documentation builds, including nested HTML/Markdown sections ([#361](https://github.com/gpkvt/pyinfra-toolkit/pull/361), [#366](https://github.com/gpkvt/pyinfra-toolkit/pull/366), [#367](https://github.com/gpkvt/pyinfra-toolkit/pull/367)).
 
 ### Documentation
 
 - Added a complete feature and configuration reference indexing every task module, optional inclusion gate, workstation/COSMIC feature, Docker application and top-level configuration family; restored automatic GitHub Pages publishing on every main update.
-- Added a Docker guide covering services, endpoints, storage, deployment lifecycle and security; expanded the task reference and homepage navigation ([#331](https://github.com/gpkvt/pyinfra/pull/331), [#333](https://github.com/gpkvt/pyinfra/pull/333)).
-- Added a MkDocs-based project website and GitHub Pages publishing workflow, with strict build validation and PR builds that do not publish ([#322](https://github.com/gpkvt/pyinfra/pull/322), [#337](https://github.com/gpkvt/pyinfra/pull/337)).
-- Added GitHub issue forms for bug reports and feature requests, and documented safe reporting and contribution guidance ([#321](https://github.com/gpkvt/pyinfra/pull/321), [#371](https://github.com/gpkvt/pyinfra/pull/371)).
-- Documented GitHub Releases for semantic-version tags and the manual release process ([#338](https://github.com/gpkvt/pyinfra/pull/338)).
+- Added a Docker guide covering services, endpoints, storage, deployment lifecycle and security; expanded the task reference and homepage navigation ([#331](https://github.com/gpkvt/pyinfra-toolkit/pull/331), [#333](https://github.com/gpkvt/pyinfra-toolkit/pull/333)).
+- Added a MkDocs-based project website and GitHub Pages publishing workflow, with strict build validation and PR builds that do not publish ([#322](https://github.com/gpkvt/pyinfra-toolkit/pull/322), [#337](https://github.com/gpkvt/pyinfra-toolkit/pull/337)).
+- Added GitHub issue forms for bug reports and feature requests, and documented safe reporting and contribution guidance ([#321](https://github.com/gpkvt/pyinfra-toolkit/pull/321), [#371](https://github.com/gpkvt/pyinfra-toolkit/pull/371)).
+- Documented GitHub Releases for semantic-version tags and the manual release process ([#338](https://github.com/gpkvt/pyinfra-toolkit/pull/338)).
 
 ## [14.11.2026]
 
 ### Added
 
-- Added a Paperless consume-directory link at `~/Paperless` ([#214](https://github.com/gpkvt/pyinfra/pull/214)).
-- Added LiMusic AppImage deployment with checksum verification, an application icon and a COSMIC launcher ([#196](https://github.com/gpkvt/pyinfra/pull/196), [#197](https://github.com/gpkvt/pyinfra/pull/197)).
-- Added LiMusic now-playing metadata integration for HyFetch ([#209](https://github.com/gpkvt/pyinfra/pull/209), [#210](https://github.com/gpkvt/pyinfra/pull/210), [#211](https://github.com/gpkvt/pyinfra/pull/211)).
-- Added configurable cron jobs ([#187](https://github.com/gpkvt/pyinfra/pull/187)).
+- Added a Paperless consume-directory link at `~/Paperless` ([#214](https://github.com/gpkvt/pyinfra-toolkit/pull/214)).
+- Added LiMusic AppImage deployment with checksum verification, an application icon and a COSMIC launcher ([#196](https://github.com/gpkvt/pyinfra-toolkit/pull/196), [#197](https://github.com/gpkvt/pyinfra-toolkit/pull/197)).
+- Added LiMusic now-playing metadata integration for HyFetch ([#209](https://github.com/gpkvt/pyinfra-toolkit/pull/209), [#210](https://github.com/gpkvt/pyinfra-toolkit/pull/210), [#211](https://github.com/gpkvt/pyinfra-toolkit/pull/211)).
+- Added configurable cron jobs ([#187](https://github.com/gpkvt/pyinfra-toolkit/pull/187)).
 
 ### Changed
 
 - Replaced duplicated Dehydrated domain definitions with hostname-derived certificates, an explicit DNS-zone allowlist, manual hostname/IP exclusions, wildcard overrides and an automatic-discovery opt-out.
-- Changed Sablier's default idle strategy to pause containers ([#256](https://github.com/gpkvt/pyinfra/pull/256)).
-- Changed cron deployment so removal-only changes do not start or restart the cron daemon ([#255](https://github.com/gpkvt/pyinfra/pull/255)).
-- Changed `hostnames` configuration to use lists; an empty list removes that IP's `/etc/hosts` entries ([#298](https://github.com/gpkvt/pyinfra/pull/298)).
-- Expanded COSMIC applet configuration and adjusted configuration-directory handling; expanded Docker application-service configuration ([#241](https://github.com/gpkvt/pyinfra/pull/241), [#251](https://github.com/gpkvt/pyinfra/pull/251), [#253](https://github.com/gpkvt/pyinfra/pull/253), [#254](https://github.com/gpkvt/pyinfra/pull/254)).
+- Changed Sablier's default idle strategy to pause containers ([#256](https://github.com/gpkvt/pyinfra-toolkit/pull/256)).
+- Changed cron deployment so removal-only changes do not start or restart the cron daemon ([#255](https://github.com/gpkvt/pyinfra-toolkit/pull/255)).
+- Changed `hostnames` configuration to use lists; an empty list removes that IP's `/etc/hosts` entries ([#298](https://github.com/gpkvt/pyinfra-toolkit/pull/298)).
+- Expanded COSMIC applet configuration and adjusted configuration-directory handling; expanded Docker application-service configuration ([#241](https://github.com/gpkvt/pyinfra-toolkit/pull/241), [#251](https://github.com/gpkvt/pyinfra-toolkit/pull/251), [#253](https://github.com/gpkvt/pyinfra-toolkit/pull/253), [#254](https://github.com/gpkvt/pyinfra-toolkit/pull/254)).
 
 ### Fixed
 
-- Fixed Samba systemd state checks to use pyinfra's `Command` fact and normalize its line-based output ([#264](https://github.com/gpkvt/pyinfra/issues/264)).
-- Fixed fact-output handling and deployment idempotency across multiple tasks, including Docker, Caddy, Proton, LiMusic, Sablier and Syncthing ([#219](https://github.com/gpkvt/pyinfra/pull/219)).
-- Corrected `runas` shell argument handling, X11 cleanup, Mullvad Browser configuration and privileged script links ([#223](https://github.com/gpkvt/pyinfra/pull/223), [#224](https://github.com/gpkvt/pyinfra/pull/224), [#225](https://github.com/gpkvt/pyinfra/pull/225)).
-- Added validation for APT signing keys and sources, WireGuard, UFW, Docker power-save configuration and SSH key pairs ([#226](https://github.com/gpkvt/pyinfra/pull/226), [#227](https://github.com/gpkvt/pyinfra/pull/227), [#230](https://github.com/gpkvt/pyinfra/pull/230), [#231](https://github.com/gpkvt/pyinfra/pull/231), [#235](https://github.com/gpkvt/pyinfra/pull/235), [#242](https://github.com/gpkvt/pyinfra/pull/242), [#243](https://github.com/gpkvt/pyinfra/pull/243), [#249](https://github.com/gpkvt/pyinfra/pull/249), [#250](https://github.com/gpkvt/pyinfra/pull/250)).
-- Corrected Git credential file attributes, sudoers metadata, Flatpak update error handling, USBGuard restart behavior and Dehydrated certificate-expiry handling ([#228](https://github.com/gpkvt/pyinfra/pull/228), [#229](https://github.com/gpkvt/pyinfra/pull/229), [#232](https://github.com/gpkvt/pyinfra/pull/232), [#233](https://github.com/gpkvt/pyinfra/pull/233), [#252](https://github.com/gpkvt/pyinfra/pull/252)).
-- Fixed COSMIC applet configuration formatting and newline handling, Docker battery-stop retry behavior and configuration-directory creation ([#241](https://github.com/gpkvt/pyinfra/pull/241), [#251](https://github.com/gpkvt/pyinfra/pull/251)).
+- Fixed Samba systemd state checks to use pyinfra's `Command` fact and normalize its line-based output ([#264](https://github.com/gpkvt/pyinfra-toolkit/issues/264)).
+- Fixed fact-output handling and deployment idempotency across multiple tasks, including Docker, Caddy, Proton, LiMusic, Sablier and Syncthing ([#219](https://github.com/gpkvt/pyinfra-toolkit/pull/219)).
+- Corrected `runas` shell argument handling, X11 cleanup, Mullvad Browser configuration and privileged script links ([#223](https://github.com/gpkvt/pyinfra-toolkit/pull/223), [#224](https://github.com/gpkvt/pyinfra-toolkit/pull/224), [#225](https://github.com/gpkvt/pyinfra-toolkit/pull/225)).
+- Added validation for APT signing keys and sources, WireGuard, UFW, Docker power-save configuration and SSH key pairs ([#226](https://github.com/gpkvt/pyinfra-toolkit/pull/226), [#227](https://github.com/gpkvt/pyinfra-toolkit/pull/227), [#230](https://github.com/gpkvt/pyinfra-toolkit/pull/230), [#231](https://github.com/gpkvt/pyinfra-toolkit/pull/231), [#235](https://github.com/gpkvt/pyinfra-toolkit/pull/235), [#242](https://github.com/gpkvt/pyinfra-toolkit/pull/242), [#243](https://github.com/gpkvt/pyinfra-toolkit/pull/243), [#249](https://github.com/gpkvt/pyinfra-toolkit/pull/249), [#250](https://github.com/gpkvt/pyinfra-toolkit/pull/250)).
+- Corrected Git credential file attributes, sudoers metadata, Flatpak update error handling, USBGuard restart behavior and Dehydrated certificate-expiry handling ([#228](https://github.com/gpkvt/pyinfra-toolkit/pull/228), [#229](https://github.com/gpkvt/pyinfra-toolkit/pull/229), [#232](https://github.com/gpkvt/pyinfra-toolkit/pull/232), [#233](https://github.com/gpkvt/pyinfra-toolkit/pull/233), [#252](https://github.com/gpkvt/pyinfra-toolkit/pull/252)).
+- Fixed COSMIC applet configuration formatting and newline handling, Docker battery-stop retry behavior and configuration-directory creation ([#241](https://github.com/gpkvt/pyinfra-toolkit/pull/241), [#251](https://github.com/gpkvt/pyinfra-toolkit/pull/251)).
 
 ### Documentation
 
-- Updated group-data examples and deployment documentation, including COSMIC, SSH, UFW and Sablier guidance ([#221](https://github.com/gpkvt/pyinfra/pull/221), [#236](https://github.com/gpkvt/pyinfra/pull/236), [#238](https://github.com/gpkvt/pyinfra/pull/238), [#239](https://github.com/gpkvt/pyinfra/pull/239), [#247](https://github.com/gpkvt/pyinfra/pull/247)).
+- Updated group-data examples and deployment documentation, including COSMIC, SSH, UFW and Sablier guidance ([#221](https://github.com/gpkvt/pyinfra-toolkit/pull/221), [#236](https://github.com/gpkvt/pyinfra-toolkit/pull/236), [#238](https://github.com/gpkvt/pyinfra-toolkit/pull/238), [#239](https://github.com/gpkvt/pyinfra-toolkit/pull/239), [#247](https://github.com/gpkvt/pyinfra-toolkit/pull/247)).
 ## [13.11.2026]
 
 ### Added
@@ -244,19 +248,19 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ### Changed
 
-- Changed COSMIC workstation settings to use the nested configuration structure and expanded configurable appearance, input and keyboard-shortcut settings ([#207](https://github.com/gpkvt/pyinfra/pull/207), [#208](https://github.com/gpkvt/pyinfra/pull/208), [#212](https://github.com/gpkvt/pyinfra/pull/212)).
-- Changed Flatpak installation to use the user scope, prefer Flathub and manage required runtimes ([#198](https://github.com/gpkvt/pyinfra/pull/198), [#199](https://github.com/gpkvt/pyinfra/pull/199), [#200](https://github.com/gpkvt/pyinfra/pull/200), [#201](https://github.com/gpkvt/pyinfra/pull/201), [#202](https://github.com/gpkvt/pyinfra/pull/202), [#203](https://github.com/gpkvt/pyinfra/pull/203)).
-- Increased the default Sablier inactivity duration from 10 to 30 minutes ([#188](https://github.com/gpkvt/pyinfra/pull/188)).
+- Changed COSMIC workstation settings to use the nested configuration structure and expanded configurable appearance, input and keyboard-shortcut settings ([#207](https://github.com/gpkvt/pyinfra-toolkit/pull/207), [#208](https://github.com/gpkvt/pyinfra-toolkit/pull/208), [#212](https://github.com/gpkvt/pyinfra-toolkit/pull/212)).
+- Changed Flatpak installation to use the user scope, prefer Flathub and manage required runtimes ([#198](https://github.com/gpkvt/pyinfra-toolkit/pull/198), [#199](https://github.com/gpkvt/pyinfra-toolkit/pull/199), [#200](https://github.com/gpkvt/pyinfra-toolkit/pull/200), [#201](https://github.com/gpkvt/pyinfra-toolkit/pull/201), [#202](https://github.com/gpkvt/pyinfra-toolkit/pull/202), [#203](https://github.com/gpkvt/pyinfra-toolkit/pull/203)).
+- Increased the default Sablier inactivity duration from 10 to 30 minutes ([#188](https://github.com/gpkvt/pyinfra-toolkit/pull/188)).
 
 ### Fixed
 
-- Improved AppFlowy first-deployment handling and corrected Docker, Redis, Sablier and Caddy integration issues ([#159](https://github.com/gpkvt/pyinfra/pull/159), [#160](https://github.com/gpkvt/pyinfra/pull/160), [#161](https://github.com/gpkvt/pyinfra/pull/161), [#181](https://github.com/gpkvt/pyinfra/pull/181), [#182](https://github.com/gpkvt/pyinfra/pull/182), [#183](https://github.com/gpkvt/pyinfra/pull/183)).
-- Corrected Linkwarden API handling and improved manual synchronization, collection grouping, filtering and favicon handling ([#162](https://github.com/gpkvt/pyinfra/pull/162), [#164](https://github.com/gpkvt/pyinfra/pull/164), [#165](https://github.com/gpkvt/pyinfra/pull/165), [#175](https://github.com/gpkvt/pyinfra/pull/175), [#178](https://github.com/gpkvt/pyinfra/pull/178), [#186](https://github.com/gpkvt/pyinfra/pull/186), [#193](https://github.com/gpkvt/pyinfra/pull/193), [#194](https://github.com/gpkvt/pyinfra/pull/194)).
-- Corrected Docker systemd handling, LiMusic locale metadata and Homepage integration; added no-op detection to avoid unnecessary deployment operations ([#166](https://github.com/gpkvt/pyinfra/pull/166), [#180](https://github.com/gpkvt/pyinfra/pull/180)).
+- Improved AppFlowy first-deployment handling and corrected Docker, Redis, Sablier and Caddy integration issues ([#159](https://github.com/gpkvt/pyinfra-toolkit/pull/159), [#160](https://github.com/gpkvt/pyinfra-toolkit/pull/160), [#161](https://github.com/gpkvt/pyinfra-toolkit/pull/161), [#181](https://github.com/gpkvt/pyinfra-toolkit/pull/181), [#182](https://github.com/gpkvt/pyinfra-toolkit/pull/182), [#183](https://github.com/gpkvt/pyinfra-toolkit/pull/183)).
+- Corrected Linkwarden API handling and improved manual synchronization, collection grouping, filtering and favicon handling ([#162](https://github.com/gpkvt/pyinfra-toolkit/pull/162), [#164](https://github.com/gpkvt/pyinfra-toolkit/pull/164), [#165](https://github.com/gpkvt/pyinfra-toolkit/pull/165), [#175](https://github.com/gpkvt/pyinfra-toolkit/pull/175), [#178](https://github.com/gpkvt/pyinfra-toolkit/pull/178), [#186](https://github.com/gpkvt/pyinfra-toolkit/pull/186), [#193](https://github.com/gpkvt/pyinfra-toolkit/pull/193), [#194](https://github.com/gpkvt/pyinfra-toolkit/pull/194)).
+- Corrected Docker systemd handling, LiMusic locale metadata and Homepage integration; added no-op detection to avoid unnecessary deployment operations ([#166](https://github.com/gpkvt/pyinfra-toolkit/pull/166), [#180](https://github.com/gpkvt/pyinfra-toolkit/pull/180)).
 
 ### Tests
 
-- Expanded automated checks and behavioral coverage for the recent deployment changes ([#189](https://github.com/gpkvt/pyinfra/pull/189), [#190](https://github.com/gpkvt/pyinfra/pull/190), [#191](https://github.com/gpkvt/pyinfra/pull/191), [#192](https://github.com/gpkvt/pyinfra/pull/192)).
+- Expanded automated checks and behavioral coverage for the recent deployment changes ([#189](https://github.com/gpkvt/pyinfra-toolkit/pull/189), [#190](https://github.com/gpkvt/pyinfra-toolkit/pull/190), [#191](https://github.com/gpkvt/pyinfra-toolkit/pull/191), [#192](https://github.com/gpkvt/pyinfra-toolkit/pull/192)).
 
 
 ## [12.11.2026]
@@ -295,19 +299,19 @@ Changes are tracked in date-based entries in this changelog and published as Git
 - Added the WG-Easy Docker service with persistent WireGuard configuration under `~/.docker/wg-easy/`, loopback-only administration UI publishing and Caddy reverse proxy integration.
 - Expanded Homepage bookmarks with personal links grouped into Misc, Social, Entertainment and Proton categories, including locally stored service icons.
 - Added local Homepage icon assets and idempotent synchronization to the dashboard's public icon directory.
-- Added Homepage widgets for Miniflux, Forgejo and Portainer, with API credentials sourced from encrypted secrets ([#67](https://github.com/gpkvt/pyinfra/pull/67), [#68](https://github.com/gpkvt/pyinfra/pull/68), [#73](https://github.com/gpkvt/pyinfra/pull/73)).
-- Added the OpenWeatherMap widget with configurable API key and location ([#77](https://github.com/gpkvt/pyinfra/pull/77)).
+- Added Homepage widgets for Miniflux, Forgejo and Portainer, with API credentials sourced from encrypted secrets ([#67](https://github.com/gpkvt/pyinfra-toolkit/pull/67), [#68](https://github.com/gpkvt/pyinfra-toolkit/pull/68), [#73](https://github.com/gpkvt/pyinfra-toolkit/pull/73)).
+- Added the OpenWeatherMap widget with configurable API key and location ([#77](https://github.com/gpkvt/pyinfra-toolkit/pull/77)).
 
 ### Changed
 
-- Centralized Docker-to-host UFW rules in the local host configuration ([#75](https://github.com/gpkvt/pyinfra/pull/75)).
-- Updated Homepage Docker networking to support HTTPS access to host-based services ([#74](https://github.com/gpkvt/pyinfra/pull/74)).
-- Changed the Homepage weather location to Cologne, Germany ([#80](https://github.com/gpkvt/pyinfra/pull/80)).
+- Centralized Docker-to-host UFW rules in the local host configuration ([#75](https://github.com/gpkvt/pyinfra-toolkit/pull/75)).
+- Updated Homepage Docker networking to support HTTPS access to host-based services ([#74](https://github.com/gpkvt/pyinfra-toolkit/pull/74)).
+- Changed the Homepage weather location to Cologne, Germany ([#80](https://github.com/gpkvt/pyinfra-toolkit/pull/80)).
 
 ### Fixed
 
-- Corrected the Mullvad configuration structure ([#78](https://github.com/gpkvt/pyinfra/pull/78)).
-- Fixed a missing host import in the Homepage task ([#79](https://github.com/gpkvt/pyinfra/pull/79)).
+- Corrected the Mullvad configuration structure ([#78](https://github.com/gpkvt/pyinfra-toolkit/pull/78)).
+- Fixed a missing host import in the Homepage task ([#79](https://github.com/gpkvt/pyinfra-toolkit/pull/79)).
 - Aligned Homepage icon directory and file permissions with the running container, preventing repeated permission changes on subsequent deployments.
 
 ### Documentation
@@ -321,37 +325,37 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 - Added Linkwarden with PostgreSQL and Meilisearch, persistent Docker volumes under `~/.docker/linkwarden/`, configurable credentials, loopback publishing and Caddy integration.
 - Added shared and per-host secret scopes with recursive host-over-shared merging, while retaining support for the legacy flat secrets format.
-- Added the VS Code GPG Vault extension for file and selection encryption/decryption, including a keyboard shortcut to toggle file encryption ([#21](https://github.com/gpkvt/pyinfra/pull/21)).
-- Added VPN task integration with the Zsh configuration workflow ([#19](https://github.com/gpkvt/pyinfra/pull/19)).
-- Added the `gpg-vault` command-line helper for creating, editing, viewing, encrypting, decrypting and rekeying the GPG-encrypted secrets file. The helper is deployed with the user scripts and does not replace deployment-time secret loading ([#13](https://github.com/gpkvt/pyinfra/pull/13)).
-- Added a `uv` project configuration with a Python 3.12 development environment and a development dependency group for pytest, coverage, pre-commit and deptry ([#15](https://github.com/gpkvt/pyinfra/pull/15)).
-- Added Docker services for Forgejo, Portainer, TasmoAdmin, Wallabag and Vaultwarden, including persistent storage, local hostnames and Caddy reverse proxy integration ([#31](https://github.com/gpkvt/pyinfra/pull/31), [#34](https://github.com/gpkvt/pyinfra/pull/34), [#36](https://github.com/gpkvt/pyinfra/pull/36), [#39](https://github.com/gpkvt/pyinfra/pull/39), [#41](https://github.com/gpkvt/pyinfra/pull/41)).
+- Added the VS Code GPG Vault extension for file and selection encryption/decryption, including a keyboard shortcut to toggle file encryption ([#21](https://github.com/gpkvt/pyinfra-toolkit/pull/21)).
+- Added VPN task integration with the Zsh configuration workflow ([#19](https://github.com/gpkvt/pyinfra-toolkit/pull/19)).
+- Added the `gpg-vault` command-line helper for creating, editing, viewing, encrypting, decrypting and rekeying the GPG-encrypted secrets file. The helper is deployed with the user scripts and does not replace deployment-time secret loading ([#13](https://github.com/gpkvt/pyinfra-toolkit/pull/13)).
+- Added a `uv` project configuration with a Python 3.12 development environment and a development dependency group for pytest, coverage, pre-commit and deptry ([#15](https://github.com/gpkvt/pyinfra-toolkit/pull/15)).
+- Added Docker services for Forgejo, Portainer, TasmoAdmin, Wallabag and Vaultwarden, including persistent storage, local hostnames and Caddy reverse proxy integration ([#31](https://github.com/gpkvt/pyinfra-toolkit/pull/31), [#34](https://github.com/gpkvt/pyinfra-toolkit/pull/34), [#36](https://github.com/gpkvt/pyinfra-toolkit/pull/36), [#39](https://github.com/gpkvt/pyinfra-toolkit/pull/39), [#41](https://github.com/gpkvt/pyinfra-toolkit/pull/41)).
 - Added a script to temporarily disable the keyboard for 60 seconds.
 - Added Chromecast and DLNA firewall rules.
 - Added task and module docstrings to improve documentation and discoverability.
-- Added an opt-in workstation role with separate configuration for backup, power management, hardware, storage, peripherals, desktop utilities, and maintenance ([#4](https://github.com/gpkvt/pyinfra/pull/4)).
-- Added workstation backup tooling (Restic, Borg, Borgmatic, and rsync) and a configurable Borgmatic template with exclusion and retention settings ([#4](https://github.com/gpkvt/pyinfra/pull/4)).
+- Added an opt-in workstation role with separate configuration for backup, power management, hardware, storage, peripherals, desktop utilities, and maintenance ([#4](https://github.com/gpkvt/pyinfra-toolkit/pull/4)).
+- Added workstation backup tooling (Restic, Borg, Borgmatic, and rsync) and a configurable Borgmatic template with exclusion and retention settings ([#4](https://github.com/gpkvt/pyinfra-toolkit/pull/4)).
 
 ### Changed
 
-- Updated the Docker service storage layout to use persistent volume directories and corrected service-specific volume mappings, including Wallabag and TimeTagger ([#42](https://github.com/gpkvt/pyinfra/pull/42), [#43](https://github.com/gpkvt/pyinfra/pull/43), [#47](https://github.com/gpkvt/pyinfra/pull/47)).
-- Replaced Wallabag bind-mounted application storage with Docker-managed named volumes to resolve SQLite permission problems; existing data requires manual migration ([#40](https://github.com/gpkvt/pyinfra/pull/40)).
-- Corrected TasmoAdmin's persistent data directory and container mount path ([#37](https://github.com/gpkvt/pyinfra/pull/37), [#38](https://github.com/gpkvt/pyinfra/pull/38)).
-- Updated Forgejo SSH configuration and local hostname handling ([#32](https://github.com/gpkvt/pyinfra/pull/32), [#33](https://github.com/gpkvt/pyinfra/pull/33)).
-- Updated the Miniflux local hostname configuration ([#35](https://github.com/gpkvt/pyinfra/pull/35)).
-- Switched GPG Vault encryption output to ASCII-armored format while retaining compatibility with existing binary ciphertext ([#45](https://github.com/gpkvt/pyinfra/pull/45)).
-- Corrected the UFW active-state fact handling ([#20](https://github.com/gpkvt/pyinfra/pull/20)).
-- Added JSON linting to the configured development checks ([#22](https://github.com/gpkvt/pyinfra/pull/22)).
+- Updated the Docker service storage layout to use persistent volume directories and corrected service-specific volume mappings, including Wallabag and TimeTagger ([#42](https://github.com/gpkvt/pyinfra-toolkit/pull/42), [#43](https://github.com/gpkvt/pyinfra-toolkit/pull/43), [#47](https://github.com/gpkvt/pyinfra-toolkit/pull/47)).
+- Replaced Wallabag bind-mounted application storage with Docker-managed named volumes to resolve SQLite permission problems; existing data requires manual migration ([#40](https://github.com/gpkvt/pyinfra-toolkit/pull/40)).
+- Corrected TasmoAdmin's persistent data directory and container mount path ([#37](https://github.com/gpkvt/pyinfra-toolkit/pull/37), [#38](https://github.com/gpkvt/pyinfra-toolkit/pull/38)).
+- Updated Forgejo SSH configuration and local hostname handling ([#32](https://github.com/gpkvt/pyinfra-toolkit/pull/32), [#33](https://github.com/gpkvt/pyinfra-toolkit/pull/33)).
+- Updated the Miniflux local hostname configuration ([#35](https://github.com/gpkvt/pyinfra-toolkit/pull/35)).
+- Switched GPG Vault encryption output to ASCII-armored format while retaining compatibility with existing binary ciphertext ([#45](https://github.com/gpkvt/pyinfra-toolkit/pull/45)).
+- Corrected the UFW active-state fact handling ([#20](https://github.com/gpkvt/pyinfra-toolkit/pull/20)).
+- Added JSON linting to the configured development checks ([#22](https://github.com/gpkvt/pyinfra-toolkit/pull/22)).
 - Updated the VS Code GPG Vault workflow to replace existing destination files without prompting and remove plaintext after successful encryption.
-- Updated the pinned pip dependency from 24.0 to 26.2 ([#16](https://github.com/gpkvt/pyinfra/pull/16)).
+- Updated the pinned pip dependency from 24.0 to 26.2 ([#16](https://github.com/gpkvt/pyinfra-toolkit/pull/16)).
 - Improved APT repository handling, including automatic source renewal when repository configuration changes.
 - Improved SSH key handling and generation.
 - Improved documentation for deployment, system configuration, secrets, udev and USBGuard.
-- Consolidated configured APT and Flatpak application installation into batch operations instead of creating one operation per package ([#4](https://github.com/gpkvt/pyinfra/pull/4)).
+- Consolidated configured APT and Flatpak application installation into batch operations instead of creating one operation per package ([#4](https://github.com/gpkvt/pyinfra-toolkit/pull/4)).
 
 ### Security
 
-- Restricted the deployed Borgmatic configuration file permissions from `0644` to `0600`, limiting access to the root-owned file ([#17](https://github.com/gpkvt/pyinfra/pull/17)).
+- Restricted the deployed Borgmatic configuration file permissions from `0644` to `0600`, limiting access to the root-owned file ([#17](https://github.com/gpkvt/pyinfra-toolkit/pull/17)).
 
 ### Tests
 
@@ -359,17 +363,17 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ### Documentation
 
-- Expanded deployment and task documentation to cover Docker service dispatch, UFW rules and remote lockout risk, mocked pytest coverage and its GitHub Actions workflow, and the Borgmatic template's fallback-passphrase warning ([#14](https://github.com/gpkvt/pyinfra/pull/14)).
-- Documented the `gpg-vault` workflow, its commands, deployment, and security considerations ([#13](https://github.com/gpkvt/pyinfra/pull/13)).
-- Improved the Docker task reference, clarified service-specific configuration and storage behavior, and documented volume migration considerations ([#46](https://github.com/gpkvt/pyinfra/pull/46), [#48](https://github.com/gpkvt/pyinfra/pull/48)).
+- Expanded deployment and task documentation to cover Docker service dispatch, UFW rules and remote lockout risk, mocked pytest coverage and its GitHub Actions workflow, and the Borgmatic template's fallback-passphrase warning ([#14](https://github.com/gpkvt/pyinfra-toolkit/pull/14)).
+- Documented the `gpg-vault` workflow, its commands, deployment, and security considerations ([#13](https://github.com/gpkvt/pyinfra-toolkit/pull/13)).
+- Improved the Docker task reference, clarified service-specific configuration and storage behavior, and documented volume migration considerations ([#46](https://github.com/gpkvt/pyinfra-toolkit/pull/46), [#48](https://github.com/gpkvt/pyinfra-toolkit/pull/48)).
 - Added usage instructions for udev and USBGuard.
 - Added contribution guidelines and a security policy.
 - Improved the README and deployment documentation.
-- Reworked the README and expanded the task, system, and template documentation ([#1](https://github.com/gpkvt/pyinfra/pull/1), [#3](https://github.com/gpkvt/pyinfra/pull/3)).
+- Reworked the README and expanded the task, system, and template documentation ([#1](https://github.com/gpkvt/pyinfra-toolkit/pull/1), [#3](https://github.com/gpkvt/pyinfra-toolkit/pull/3)).
 
 ### Fixed
 
-- Separated Docker container-specific deployment from the main Docker setup and added it to the deployment entry point ([#4](https://github.com/gpkvt/pyinfra/pull/4)). This avoids the multiple execution of deployment steps.
+- Separated Docker container-specific deployment from the main Docker setup and added it to the deployment entry point ([#4](https://github.com/gpkvt/pyinfra-toolkit/pull/4)). This avoids the multiple execution of deployment steps.
 
 ## [09.11.2026]
 

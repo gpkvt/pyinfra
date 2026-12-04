@@ -15,7 +15,8 @@ def test_homepage_uses_plain_markdown_for_technical_content():
     homepage = (ROOT / "docs" / "index.md").read_text(encoding="utf-8")
     config = (ROOT / "mkdocs.yml").read_text(encoding="utf-8")
 
-    assert "# gpkvt/pyinfra" in homepage
+    assert "# gpkvt/pyinfra-toolkit" in homepage
+    assert "repo_url: https://github.com/gpkvt/pyinfra-toolkit\n" in config
     assert "## Repository contents" in homepage
     assert "## Deployment" in homepage
     assert '<div class="site-hero"' not in homepage
