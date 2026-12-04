@@ -46,7 +46,8 @@ The repository root includes a `Makefile` for common development and deployment 
 | `make hooks` | Install the pre-commit Git hooks. |
 | `make lint` | Run required pre-commit hooks against tracked files. |
 | `make lint-advisory` | Report complexity findings without making them required merge checks. |
-| `make docs` | Build documentation in strict mode. |
+| `make docs` | Build offline documentation in strict mode. |
+| `make docs-web` | Build documentation for HTTP hosting in strict mode. |
 | `make test` | Run the pytest suite. |
 | `make compile` | Check Python and shell syntax, to check syntax. |
 | `make check` | Run required lint, tests, syntax and documentation checks, then report advisory complexity findings. |
@@ -92,7 +93,7 @@ The tests stub pyinfra host, fact and operation APIs. They check task-module eva
 
 The website changelog is generated directly from the root `CHANGELOG.md` by a MkDocs hook. Edit only that source; no duplicate Markdown file is maintained under `docs/`.
 
-Check the documentation site with `make docs` (MkDocs Material is included in the `dev` optional dependency extra). Open `site/index.html` directly in your browser without a web server; navigation and internal links use explicit HTML filenames. Search may require serving the site over HTTP because browsers restrict local-file requests. Generated files in `site/` are ignored by Git; commit only documentation sources, not the generated site. Documentation generation is local only; GitHub Pages publishing and dedicated MkDocs CI builds are disabled. For local desktop application builds, see [Pyinfra Manager](pyinfra-manager.md).
+Check the documentation site with `make docs` (MkDocs Material is included in the `dev` optional dependency extra). Open `site/index.html` directly in your browser without a web server; navigation and internal links use explicit HTML filenames. Material's offline and privacy plugins bundle the search index, worker shim and external assets for filesystem use. The initial build may require internet access; downloaded assets are cached locally. Use `make docs-web` for a standard HTTP-hosted build with the same search settings, without offline asset bundling. Both builds replace the generated `site/` output. Generated files in `site/` are ignored by Git; commit only documentation sources, not the generated site. Documentation generation is local only; GitHub Pages publishing and dedicated MkDocs CI builds are disabled. For local desktop application builds, see [Pyinfra Manager](pyinfra-manager.md).
 
 The coverage inventory in `.github/ci/task_coverage.json` enumerates every Python task module and every file under `files/scripts/` and `scripts/`. The `tests/test_task_coverage.py` checks that the inventory cannot silently omit new or removed files, that every task module is explicitly classified, and that Python and shell utility sources pass syntax validation. It also evaluates every deployment module in a mocked pyinfra context with safe fixtures and requires each module to schedule at least one operation; dispatchers must include at least one child task. The `helper` classification is reserved for shared code that does not itself schedule pyinfra operations. These module smoke tests validate deployment preparation and operation scheduling, not changes on a live host. Use a disposable target for any real deployment validation. Measured line and branch coverage replaces the manual function-to-test map. `make test` reports uncovered lines and writes `reports/coverage.xml`; CI retains the report for seven days. The initial coverage baseline is informational until reviewed, rather than an arbitrary minimum. All existing behavioral tests and task-level coverage checks remain required.
 
