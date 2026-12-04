@@ -40,6 +40,7 @@ def test_ufw_sync_excludes_managed_and_transient_rules(tmp_path, monkeypatch, ca
             "Added user rules (see 'ufw status' for running firewall):\n"
             "ufw allow in 22/tcp\nufw allow to any port 443 proto tcp\n"
             "ufw allow from 192.0.2.0/24 to any port 445 proto tcp\n"
+            "ufw allow 445/tcp\n"
             "ufw allow LocalSend\nufw deny 22/tcp comment 'manual rule'\n"
             "ufw deny in 22/tcp\nufw limit 2222/tcp\n"
         ))
@@ -48,10 +49,11 @@ def test_ufw_sync_excludes_managed_and_transient_rules(tmp_path, monkeypatch, ca
     sync["main"]([])
     assert inventory.read_text() == original
     output = capsys.readouterr().out
-    assert "1 to import, 4 managed/excluded, 1 duplicates, 1 unsupported/skipped" in output
+    assert "1 to import, 5 managed/excluded, 1 duplicates, 1 unsupported/skipped" in output
     assert "+ Deny 22/tcp comment" in output
     assert "manual rule" in output
     assert "value hidden" not in output
+    assert "+ Allow 445/tcp" not in output
     sync["main"](["--write"])
     updated = inventory.read_text()
     assert "# keep SSH" in updated
@@ -97,3 +99,39 @@ def test_ufw_diff_groups_rules_and_protects_credentials(capsys):
     assert "+ Deny 8080/tcp" in output
     assert "test-credential-123" not in output
     assert "value hidden" in output
+
+
+@pytest.mark.parametrize("rule,excluded", [
+    ("allow 445/tcp", True),
+    ("allow 445", True),
+    ("allow 139/tcp", True),
+    ("allow 137/udp", True),
+    ("allow 138/udp", True),
+    ("allow 137,138/udp", True),
+    ("allow 440:450/tcp", True),
+    ("allow Samba", True),
+    ("allow microsoft-ds", True),
+    ("allow in on eth0 to any port 445 proto tcp", True),
+    ("allow from 2001:db8::/64 to any port 445 proto tcp", True),
+    ("allow from 192.0.2.0/24 to any app Samba", True),
+    ("deny 445/tcp", False),
+    ("deny Samba", False),
+    ("allow 445/udp", False),
+    ("allow 1445/tcp", False),
+    ("allow 443/tcp comment 'Samba 445'", False),
+    ("allow out 445/tcp", False),
+    ("allow from any port 445 to any port 443 proto tcp", False),
+])
+def test_samba_allowance_is_not_imported(rule, excluded):
+    """Match destination service and protocol, not comments or source ports."""
+    selected, counts = load_sync()["select_rules"]("ufw " + rule, set(), set())
+    assert bool(selected) is not excluded
+    assert counts["managed"] == int(excluded)
+
+
+def test_existing_samba_rule_is_preserved():
+    """Excluding new Samba allowances must not remove configured rules."""
+    sync = load_sync()
+    original = "ufw = {'existing': {'action': 'Allow', 'rule': '445/tcp'}}\n"
+    selected, _ = sync["select_rules"]("ufw allow 445/tcp", set(), set())
+    assert sync["update_inventory"](original, selected) == original
