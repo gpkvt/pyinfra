@@ -164,3 +164,15 @@ def test_vault_edit_rejects_plaintext_and_existing_create(monkeypatch, tmp_path)
     (tmp_path / "secrets.json").touch()
     with pytest.raises(manager.ManagerError, match="Plaintext"):
         manager.edit_vault()
+
+
+def test_overview_reads_metadata_without_initializing_config(monkeypatch, tmp_path):
+    monkeypatch.setattr(manager, "ROOT", tmp_path)
+    monkeypatch.setattr(manager, "configured_hosts", lambda: ["@local"])
+    monkeypatch.setattr(manager, "discover_tasks", lambda: [{"path": "tasks/system.py"}])
+    monkeypatch.setattr(manager, "_safe_config_path", lambda key: tmp_path / key)
+    assert manager.overview() == {
+        "hosts": ["@local"], "tasks": 1, "local_config": False,
+        "workstation_config": False, "vault": {"encrypted": False, "plaintext": False},
+    }
+    assert not list(tmp_path.iterdir())

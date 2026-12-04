@@ -21,7 +21,7 @@
    directly in the path field. A valid checkout must contain `deploy.py`,
    `inventory.py`, `pyproject.toml`, `group_data/`, `tasks/`, and the
    manager backend. Valid paths are remembered for the next launch.
-2. Open **Tasks** and load the catalog. It includes literal includes from
+2. Open **Tasks**; the catalog loads automatically. It includes literal includes from
    `deploy.py`, the workstation task loop parsed from that file, and Python
    modules found below `tasks/`. The `entrypoint` field distinguishes modules
    included by the deployment from implementation/helper modules.
@@ -33,7 +33,7 @@
 5. Select a host under **Deploy** and review **Preview (dry-run)** output.
    Applying changes is a separate two-step action.
 
-The Tasks page supports selecting one or more explicitly allowlisted task paths, separated by commas. Preview is read-only and apply requires confirmation on Deploy. An empty selection on Deploy runs the full orchestration. Configuration gates and initialization remain in effect. Docker dispatchers, cleanup and other dependency-sensitive tasks are excluded from partial execution. The catalog marks supported paths with `selectable`.
+The Tasks page supports selecting one or more independently supported tasks from a searchable dropdown. Preview is read-only and apply requires confirmation on Deploy. An empty selection on Deploy runs the full orchestration. Configuration gates and initialization remain in effect. Docker dispatchers, cleanup and other dependency-sensitive tasks are excluded from partial execution. The catalog marks supported paths with `selectable`.
 
 ## Local backend
 
@@ -140,12 +140,14 @@ Makefile is tested with isolated simulated Cargo commands in the Python suite.
 
 ## Page feedback
 
-Navigation uses a sidebar. Backend results stay on the page that initiated the operation; deployment output remains available on Deploy. While an operation runs, navigation remains available but additional operations and checkout changes are blocked. Changing the checkout clears previous results.
+Navigation uses the native COSMIC navigation model. Pages automatically load read-only information on entry; the overview loads on startup. Backend results stay on the page that initiated the operation; deployment output remains available on Deploy. While an operation runs, navigation remains available but additional operations and checkout changes are blocked. Changing the checkout clears previous results.
 
 ## Basic settings editor
 
-Settings can display and change existing literal assignments for hostname, timezone, locale, editor, visual_editor, zsh, tmux and powerline. Enter true or false for boolean options. Comments and unrelated source are preserved; computed values and unsupported settings require the external editor. Saving uses the existing private backup and atomic replacement mechanism (an existing fixed backup must be reviewed and moved before another changed save).
+Settings can display and change existing literal assignments for hostname, timezone, locale, editor, visual_editor, zsh, tmux and powerline. Boolean settings use an Enabled/Disabled dropdown; other scalar settings use individual input fields. Comments and unrelated source are preserved; computed values and unsupported settings require the external editor. Saving uses the existing private backup and atomic replacement mechanism (an existing fixed backup must be reviewed and moved before another changed save).
 
 ## Secrets
 
-The Secrets page reports encrypted/plaintext file presence and opens the existing `gpg-vault` helper in COSMIC Terminal for creating or editing the vault. GPG handles passphrases; the manager never reads decrypted values or captures editor output. A launch is not a successful save: refresh status after the terminal closes. Existing plaintext files and symlinked vault files are rejected. This initial integration requires `cosmic-term` and retains the helper's private temporary-file workflow; it is not an embedded masked secret editor.
+The Secrets page reports encrypted/plaintext file presence and opens the existing `gpg-vault` helper in COSMIC Terminal for creating or editing the vault. GPG handles passphrases; the manager never reads decrypted values or captures editor output. A launch is not a successful save: reopen the Secrets page after the terminal closes. Existing plaintext files and symlinked vault files are rejected. This initial integration requires `cosmic-term` and retains the helper's private temporary-file workflow; it is not an embedded masked secret editor.
+
+The task and deployment pages share the selected inventory host and task list. Select All configured tasks explicitly for full deployment; add individual tasks from the dropdown and remove them individually. Internal helpers and dependency-sensitive modules cannot be selected. A checkout change clears cached data and invalidates earlier asynchronous results.
