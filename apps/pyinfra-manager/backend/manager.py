@@ -103,14 +103,7 @@ def save_config(key: str, source: str) -> bool:
     if old == source:
         return False
 
-    state_home = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))
-    backup_dir = state_home / "pyinfra-manager" / "backups"
-    backup_dir.mkdir(parents=True, exist_ok=True)
-    backup = backup_dir / f"{path.name}.bak"
-    if backup.exists():
-        raise ManagerError(f"Backup already exists; move it before saving: {backup}")
-    shutil.copy2(path, backup)
-    backup.chmod(0o600)
+    backup_config(key)
     fd, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as stream:
@@ -183,6 +176,165 @@ def scalar_settings() -> dict[str, object]:
                     and isinstance(node.value.value, EDITABLE_SETTINGS.get(target.id, ()))):
                 result[target.id] = node.value.value
     return result
+
+
+
+def settings_schema():
+    """Load the explicit non-secret settings allowlist."""
+    return json.loads(Path(__file__).with_name("settings_schema.json").read_text(encoding="utf-8"))
+
+
+def setting_node(tree, path):
+    """Locate a unique assignment and literal dictionary path without evaluating code."""
+    name, *keys = path.split(".")
+    matches = [
+        node.value for node in tree.body
+        if isinstance(node, ast.Assign) and len(node.targets) == 1
+        and isinstance(node.targets[0], ast.Name) and node.targets[0].id == name
+    ]
+    if not matches:
+        return None
+    if len(matches) != 1:
+        raise ManagerError("Ambiguous setting assignment; use the external editor")
+    node = matches[0]
+    for key in keys:
+        if not isinstance(node, ast.Dict) or any(
+            not isinstance(item, ast.Constant) or not isinstance(item.value, str)
+            for item in node.keys
+        ):
+            raise ManagerError("Computed mapping; use the external editor")
+        matches = [value for item, value in zip(node.keys, node.values) if item.value == key]
+        if len(matches) > 1:
+            raise ManagerError("Duplicate mapping key; use the external editor")
+        if not matches:
+            return None
+        node = matches[0]
+    return node
+
+
+def setting_value(spec, value):
+    """Validate a typed, non-secret setting without coercing arbitrary input."""
+    kind = spec["kind"]
+    if value is None and spec["default"] is None:
+        return value
+    valid = (
+        (kind == "boolean" and isinstance(value, bool))
+        or (kind == "integer" and isinstance(value, int) and not isinstance(value, bool) and value >= 0)
+        or (kind == "text" and isinstance(value, str))
+        or (kind == "choice" and value in spec["choices"])
+        or (kind == "list" and isinstance(value, list) and all(isinstance(item, str) for item in value))
+    )
+    if not valid:
+        raise ManagerError(f"Invalid value for {spec['label']}")
+    return value
+
+
+def setting_catalog():
+    """Expose typed settings and clearly distinguish absent or computed values."""
+    trees = {}
+    for scope in CONFIG_FILES:
+        path = _safe_config_path(scope)
+        trees[scope] = ast.parse(read_config(scope)) if path.is_file() else None
+    result = []
+    for spec in settings_schema():
+        tree = trees[spec["scope"]]
+        row = dict(spec, value=spec["default"], present=False, editable=tree is not None)
+        if tree is not None:
+            try:
+                node = setting_node(tree, spec["path"])
+                if node is not None:
+                    row["present"] = True
+                    row["value"] = setting_value(spec, ast.literal_eval(node))
+            except (ManagerError, ValueError, TypeError):
+                row.update(editable=False, value=None, present=True)
+        result.append(row)
+    return result
+
+
+def replace_setting(source, spec, value):
+    """Replace or insert one literal, preserving untouched source bytes."""
+    tree = ast.parse(source)
+    path = spec["path"]
+    node = setting_node(tree, path)
+    if node is not None:
+        try:
+            old = setting_value(spec, ast.literal_eval(node))
+        except (ValueError, TypeError) as error:
+            raise ManagerError("Computed setting; use the external editor") from error
+        if old == value:
+            return source
+        if isinstance(node, ast.List) and node.elts and any(
+            "#" in line for line in ast.get_source_segment(source, node).splitlines()
+        ):
+            raise ManagerError("Commented list; use the external editor to preserve comments")
+        return replace_node(source, node, repr(value))
+    if value == spec["default"]:
+        return source
+    parts = path.split(".")
+    pending = value
+    while len(parts) > 1:
+        key = parts.pop()
+        parent = setting_node(tree, ".".join(parts))
+        if parent is not None:
+            if not isinstance(parent, ast.Dict):
+                raise ManagerError("Computed mapping; use the external editor")
+            # Insert before the first key (or closing brace for an empty mapping),
+            # retaining all existing comments, whitespace and expressions.
+            if parent.keys:
+                first = parent.keys[0]
+                return insert_at(source, first.lineno, first.col_offset, f"{key!r}: {pending!r}, ")
+            return insert_at(source, parent.end_lineno, parent.end_col_offset - 1, f"{key!r}: {pending!r}")
+        pending = {key: pending}
+    return source.rstrip("\n") + f"\n{parts[0]} = {pending!r}\n"
+
+
+def insert_at(source, line, column, value):
+    encoded = source.encode("utf-8")
+    offset = sum(map(len, encoded.splitlines(keepends=True)[:line - 1])) + column
+    return (encoded[:offset] + value.encode("utf-8") + encoded[offset:]).decode("utf-8")
+
+
+def replace_node(source, node, replacement):
+    encoded = source.encode("utf-8")
+    lines = encoded.splitlines(keepends=True)
+    start = sum(map(len, lines[:node.lineno - 1])) + node.col_offset
+    end = sum(map(len, lines[:node.end_lineno - 1])) + node.end_col_offset
+    return (encoded[:start] + replacement.encode("utf-8") + encoded[end:]).decode("utf-8")
+
+
+def save_settings(changes):
+    """Validate the entire requested batch before writing each changed file."""
+    if not isinstance(changes, list):
+        raise ManagerError("Expected a list of setting edits")
+    schema = {spec["id"]: spec for spec in settings_schema()}
+    sources = {}
+    originals = {}
+    seen = set()
+    for change in changes:
+        if not isinstance(change, dict) or set(change) != {"id", "value", "expected", "present"}:
+            raise ManagerError("Invalid setting edit")
+        ident = change["id"]
+        if not isinstance(ident, str) or ident not in schema or ident in seen:
+            raise ManagerError("Unknown or duplicate setting")
+        seen.add(ident)
+        spec = schema[ident]
+        scope = spec["scope"]
+        if scope not in sources:
+            sources[scope] = originals[scope] = read_config(scope)
+        node = setting_node(ast.parse(originals[scope]), spec["path"])
+        actual = spec["default"] if node is None else setting_value(spec, ast.literal_eval(node))
+        if actual != change["expected"] or (node is not None) != change["present"]:
+            raise ManagerError("Configuration changed externally; reload settings")
+        value = setting_value(spec, change["value"])
+        sources[scope] = replace_setting(sources[scope], spec, value)
+    for scope, source in sources.items():
+        validate_config(source, scope)
+        if read_config(scope) != originals[scope]:
+            raise ManagerError("Configuration changed externally; reload settings")
+    changed = False
+    for scope, source in sources.items():
+        changed = save_config(scope, source) or changed
+    return changed
 
 
 def vault_status() -> dict[str, bool]:
@@ -396,6 +548,9 @@ def main() -> int:
     sub.add_parser("vault-edit")
     sub.add_parser("vault-create")
     sub.add_parser("scalar-settings")
+    sub.add_parser("settings-catalog")
+    batch = sub.add_parser("save-settings")
+    batch.add_argument("changes")
     edit = sub.add_parser("edit-setting")
     edit.add_argument("name", choices=EDITABLE_SETTINGS)
     edit.add_argument("value")
@@ -418,6 +573,10 @@ def main() -> int:
             result = discover_tasks()
         elif args.action == "overview":
             result = overview()
+        elif args.action == "settings-catalog":
+            result = setting_catalog()
+        elif args.action == "save-settings":
+            result = {"changed": save_settings(json.loads(args.changes))}
         elif args.action == "scalar-settings":
             result = scalar_settings()
         elif args.action == "edit-setting":
@@ -441,7 +600,7 @@ def main() -> int:
             result = run_deployment(args.host, args.apply, args.tasks)
         print(result if isinstance(result, str) else json.dumps(result, indent=2))
         return 0 if not isinstance(result, dict) or result.get("returncode", 0) == 0 else 1
-    except (ManagerError, OSError) as exc:
+    except (ManagerError, OSError, ValueError, SyntaxError) as exc:
         print(json.dumps({"error": str(exc)}), file=sys.stderr)
         return 2
 
