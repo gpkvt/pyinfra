@@ -182,8 +182,16 @@ def test_catalog_exposes_docker_services_but_not_manual_bookmark_sync():
     catalog = {item["path"]: item for item in manager.discover_tasks()}
     assert catalog["tasks/docker/miniflux.py"]["selectable"]
     assert catalog["tasks/docker/forgejo.py"]["entrypoint"]
-    assert not catalog["tasks/docker/linkwarden_bookmarks.py"]["selectable"]
+    assert "tasks/docker/linkwarden_bookmarks.py" not in catalog
     assert catalog["tasks/docker/miniflux.py"]["description"]
+
+
+def test_catalog_contains_infrastructure_and_cosmic_entrypoints_only():
+    catalog = {item["path"] for item in manager.discover_tasks()}
+    assert {"tasks/docker.py", "tasks/docker_cleanup.py", "tasks/caddy.py",
+            "tasks/ufw.py", "tasks/workstation/cosmic/panel.py"} <= catalog
+    assert "tasks/docker_config.py" not in catalog
+    assert "tasks/docker/ci-smoke.py" not in catalog
 
 
 def test_enabled_hosts_are_read_without_executing_inventory(monkeypatch, tmp_path):

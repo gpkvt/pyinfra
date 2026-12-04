@@ -13,8 +13,8 @@ from pyinfra.facts.server import Command
 from pyinfra.operations import files, server
 
 from common import command_output_text, compose_configuration_matches, initialize
-from tasks.homepage_config import homepage_api_exclusions
-from tasks.docker_config import resolve_docker_config
+from helpers.homepage_config import homepage_api_exclusions
+from helpers.docker_config import resolve_docker_config
 
 def required_version(config, key, setting):
     """Resolve a stable release unless an explicit version is configured."""

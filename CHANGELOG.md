@@ -10,6 +10,8 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 - Select multiple enabled inventory hosts in Pyinfra Manager and use clearer project-directory terminology.
 
+- Discover selectable deployment entrypoints automatically, including infrastructure and individual COSMIC tasks.
+
 - Add a scalable Pyinfra Manager application icon and install it with the desktop metadata.
 
 - Support selected Docker services and workstation features through the existing deployment gates.
@@ -21,6 +23,8 @@ Changes are tracked in date-based entries in this changelog and published as Git
 - Add a local Pyinfra Manager Makefile for building, checking, running, installing and upgrading the desktop app, with root-level build and check shortcuts.
 
 ### Changed
+
+- Move shared configuration helpers to `helpers/`, Linkwarden synchronization to `scripts/sync-linkwarden.py` (preview by default; `--write` applies), and the Docker smoke fixture to `tests/fixtures/`.
 
 - Allow latest compatible stable Python dependencies, require pyinfra 3.11.3 or newer for upstream APT fixes, and add `make upgrade` to refresh the local environment explicitly.
 

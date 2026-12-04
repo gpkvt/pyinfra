@@ -528,8 +528,9 @@ def main():
         "--list-links", action="store_true",
         help="list all Linkwarden link IDs, categories, titles and URLs without syncing",
     )
+    parser.add_argument("--write", action="store_true", help="apply the synchronization")
     args = parser.parse_args()
-    root = Path(__file__).resolve().parents[2]
+    root = Path(__file__).resolve().parents[1]
     sys.path.insert(0, str(root))
     config = runpy.run_path(str(root / "group_data" / "@local.py"))
     decrypted = subprocess.run(
@@ -557,7 +558,7 @@ def main():
         exclude_categories=config.get("docker", {}).get("linkwarden", {}).get(
             "exclude_categories", []
         ),
-        dry_run=args.dry_run,
+        dry_run=args.dry_run or not args.write,
     )
 
 

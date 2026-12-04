@@ -17,6 +17,8 @@ import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[3]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 CONFIG_FILES = {
     "local": ("group_data/@local.py.example", "group_data/@local.py"),
     "workstation": ("group_data/workstation.py.example", "group_data/workstation.py"),
@@ -224,18 +226,9 @@ def _is_include(call: ast.Call) -> bool:
 
 
 def selectable_tasks() -> set[str]:
-    """Read the explicit partial-deployment allowlist without evaluating deploy.py."""
-    tree = ast.parse((ROOT / "deploy.py").read_text(encoding="utf-8"))
-    for node in tree.body:
-        if isinstance(node, ast.Assign) and any(
-            isinstance(target, ast.Name) and target.id == "SELECTABLE_TASKS"
-            for target in node.targets
-        ):
-            call = node.value
-            if (isinstance(call, ast.Call) and isinstance(call.func, ast.Name)
-                    and call.func.id == "frozenset" and len(call.args) == 1):
-                return set(ast.literal_eval(call.args[0]))
-    raise ManagerError("Partial deployment allowlist unavailable")
+    """Use the same static entrypoint discovery as deploy.py."""
+    from helpers.task_selection import selectable_tasks as discover  # pylint: disable=import-outside-toplevel
+    return discover(ROOT)
 
 
 def _literal_includes(tree: ast.AST) -> set[str]:
@@ -285,22 +278,13 @@ def discover_tasks() -> list[dict[str, object]]:
     """Discover task and implementation modules from the repository tree."""
     source = (ROOT / "deploy.py").read_text(encoding="utf-8")
     tree = ast.parse(source, filename="deploy.py")
-    all_includes = _literal_includes(tree)
     default_includes = _unconditional_includes(tree)
-    workstation_paths = _workstation_task_paths(tree)
-    docker_paths = _literal_includes(ast.parse((ROOT / "tasks/docker_container.py").read_text(encoding="utf-8")))
-    all_modules = {
-        path.relative_to(ROOT).as_posix()
-        for path in (ROOT / "tasks").rglob("*.py")
-        if path.name != "__init__.py"
-    }
-    task_paths = all_includes | workstation_paths | all_modules
+    task_paths = selectable_tasks()
     core = {
         "tasks/apt.py", "tasks/hosts.py", "tasks/sudo.py",
         "tasks/system.py", "tasks/ssh_keys.py", "tasks/git.py",
         "tasks/fonts.py", "tasks/scripts.py", "tasks/mc.py",
     }
-    supported = selectable_tasks()
     tasks = []
     for relative in sorted(task_paths):
         if not relative.startswith("tasks/") or not relative.endswith(".py"):
@@ -308,7 +292,6 @@ def discover_tasks() -> list[dict[str, object]]:
         path = ROOT / relative
         if not path.is_file():
             continue
-        entrypoint = relative in all_includes or relative in workstation_paths or relative in docker_paths
         if relative in core:
             group = "Core"
         elif relative.startswith("tasks/workstation/"):
@@ -322,8 +305,8 @@ def discover_tasks() -> list[dict[str, object]]:
             "name": path.stem.replace("_", " ").title(),
             "group": group,
             "included_by_default": relative in default_includes,
-            "entrypoint": entrypoint,
-            "selectable": relative in supported,
+            "entrypoint": True,
+            "selectable": True,
             "description": (ast.get_docstring(ast.parse(path.read_text(encoding="utf-8"))) or "").split("\n\n", 1)[0].replace("\n", " "),
         })
     return tasks
