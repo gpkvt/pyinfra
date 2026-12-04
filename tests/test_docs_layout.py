@@ -1,5 +1,6 @@
 """Regression tests for the shared documentation page layout."""
 
+import re
 from pathlib import Path
 
 
@@ -30,7 +31,8 @@ def test_technical_pages_have_consistent_introductions():
 def test_shared_page_intro_styles_are_responsive():
     """The shared intro component has desktop and mobile layouts."""
     stylesheet = (DOCS / "stylesheets" / "extra.css").read_text()
-    assert ".page-intro {" in stylesheet
-    assert ".page-intro-grid {" in stylesheet
-    assert "@media (max-width: 850px)" in stylesheet
-    assert "@media (max-width: 600px)" in stylesheet
+    intro = re.findall(r"(?m)^\s*\.page-intro\s*\{([^}]+)\}", stylesheet)
+    grid = re.findall(r"(?m)^\s*\.page-intro-grid\s*\{([^}]+)\}", stylesheet)
+    assert len(intro) == len(grid) == 1
+    assert "grid-template-columns: minmax(0, 1fr);" in intro[0]
+    assert "grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));" in grid[0]
