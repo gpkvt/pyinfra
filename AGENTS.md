@@ -2,6 +2,16 @@
 
 These requirements apply throughout the repository. pyinfra-toolkit uses Python 3.12+ and pyinfra to manage Debian and Ubuntu systems. Prioritize reliability, security, idempotency, maintainability and deployment performance.
 
+## Autonomous execution and completion
+
+- Once a task is authorized, complete all agreed steps within scope without repeated approval. Continue across implementation, tests, fixes, PR creation and any authorized merges.
+- Intermediate milestones, successful PR creation, pending CI and unavailable local tools are not reasons to terminate execution. Distinguish verification limitations from genuine blockers; attempt feasible alternative checks without weakening quality gates.
+- Continue independent workstreams when another workstream is blocked. Make reasonable reversible decisions independently and disclose them in the final report.
+- Progress updates must not end execution or require another user message. Never finish with only an acknowledgment, plan, intermediate status or promise to continue later.
+- Before finishing, compare actual results against every authorized requirement and complete remaining feasible work. Do not silently substitute reduced functionality or treat an initial implementation as completion.
+- Stop affected work only when indispensable information, missing authorization, consequential unresolved risk or another genuine blocker prevents safe progress. Explain the specific blocker and alternatives attempted; never invent completion or test results.
+- Provide a consolidated completion report with verified PR links, checks, outstanding requirements and independent decisions. Do not promise background work.
+
 ## Repository workflow
 
 - Inspect the current default branch, relevant implementation, existing helpers, tests and open pull requests before making changes.
