@@ -123,6 +123,66 @@ def save_config(key: str, source: str) -> bool:
     return True
 
 
+# Only ordinary, explicitly supported scalar settings are editable here.
+EDITABLE_SETTINGS = {
+    "hostname": str,
+    "timezone": str,
+    "locale": str,
+    "editor": str,
+    "visual_editor": str,
+    "zsh": bool,
+    "tmux": bool,
+    "powerline": bool,
+}
+
+
+def edit_scalar_setting(name: str, raw: str) -> bool:
+    """Replace one existing literal assignment without rewriting other source."""
+    expected = EDITABLE_SETTINGS.get(name)
+    if expected is None:
+        raise ManagerError("Unsupported structured setting")
+    source = read_config("local")
+    tree = ast.parse(source)
+    matches = [
+        node.value for node in tree.body
+        if isinstance(node, ast.Assign) and len(node.targets) == 1
+        and isinstance(node.targets[0], ast.Name) and node.targets[0].id == name
+    ]
+    if len(matches) != 1 or not isinstance(matches[0], ast.Constant):
+        raise ManagerError("Setting is missing or not a unique literal; use the external editor")
+    node = matches[0]
+    if type(node.value) is not expected:
+        raise ManagerError("Setting has an unsupported type; use the external editor")
+    if expected is bool:
+        if raw.lower() not in ("true", "false"):
+            raise ManagerError("Enter true or false")
+        value = raw.lower() == "true"
+    else:
+        value = raw
+    if value == node.value:
+        return False
+    # AST offsets count UTF-8 bytes, not Unicode characters.
+    lines = source.encode("utf-8").splitlines(keepends=True)
+    start = sum(map(len, lines[:node.lineno - 1])) + node.col_offset
+    end = sum(map(len, lines[:node.end_lineno - 1])) + node.end_col_offset
+    encoded = source.encode("utf-8")
+    updated = (encoded[:start] + repr(value).encode("utf-8") + encoded[end:]).decode("utf-8")
+    return save_config("local", updated)
+
+
+def scalar_settings() -> dict[str, object]:
+    """Report only supported literal settings; never execute configuration."""
+    tree = ast.parse(read_config("local"))
+    result = {}
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and len(node.targets) == 1:
+            target = node.targets[0]
+            if (isinstance(target, ast.Name) and isinstance(node.value, ast.Constant)
+                    and type(node.value.value) is EDITABLE_SETTINGS.get(target.id)):
+                result[target.id] = node.value.value
+    return result
+
+
 def _is_include(call: ast.Call) -> bool:
     return (
         isinstance(call.func, ast.Attribute) and call.func.attr == "include"
@@ -291,6 +351,10 @@ def main() -> int:
     sub = parser.add_subparsers(dest="action", required=True)
     sub.add_parser("catalog")
     sub.add_parser("hosts")
+    sub.add_parser("scalar-settings")
+    edit = sub.add_parser("edit-setting")
+    edit.add_argument("name", choices=EDITABLE_SETTINGS)
+    edit.add_argument("value")
     sub.add_parser("init-config")
     backup = sub.add_parser("backup-config")
     backup.add_argument("key", choices=CONFIG_FILES)
@@ -308,6 +372,10 @@ def main() -> int:
     try:
         if args.action == "catalog":
             result = discover_tasks()
+        elif args.action == "scalar-settings":
+            result = scalar_settings()
+        elif args.action == "edit-setting":
+            result = {"changed": edit_scalar_setting(args.name, args.value)}
         elif args.action == "hosts":
             result = configured_hosts()
         elif args.action == "init-config":

@@ -137,3 +137,7 @@ Makefile is tested with isolated simulated Cargo commands in the Python suite.
 ## Page feedback
 
 Navigation uses a sidebar. Backend results stay on the page that initiated the operation; deployment output remains available on Deploy. While an operation runs, navigation remains available but additional operations and checkout changes are blocked. Changing the checkout clears previous results.
+
+## Basic settings editor
+
+Settings can display and change existing literal assignments for hostname, timezone, locale, editor, visual_editor, zsh, tmux and powerline. Enter true or false for boolean options. Comments and unrelated source are preserved; computed values and unsupported settings require the external editor. Saving uses the existing private backup and atomic replacement mechanism (an existing fixed backup must be reviewed and moved before another changed save).

@@ -94,6 +94,8 @@ pub struct AppModel {
     running: Option<Page>,
     confirm_apply: bool,
     task_selection: String,
+    setting_name: String,
+    setting_value: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -144,6 +146,10 @@ pub enum Message {
     OpenSettings,
     OpenWorkstationSettings,
     ValidateSettings,
+    LoadScalarSettings,
+    SettingNameChanged(String),
+    SettingValueChanged(String),
+    SaveScalarSetting,
     PreviewDeployment,
     RequestApply,
     ConfirmApply,
@@ -271,6 +277,8 @@ impl cosmic::Application for AppModel {
                 running: None,
                 confirm_apply: false,
                 task_selection: String::new(),
+                setting_name: String::new(),
+                setting_value: String::new(),
             },
             Task::none(),
         )
@@ -313,8 +321,16 @@ impl cosmic::Application for AppModel {
                 .push(widget::button::text("Preview selected tasks").on_press(Message::PreviewTasks))
                 .push(widget::button::text("Prepare selected task apply").on_press(Message::RequestTaskApply))
                 .into(),
-            Page::Settings => widget::column::with_capacity(4)
+            Page::Settings => widget::column::with_capacity(10)
                 .push(widget::text::title2("Host and workstation settings"))
+                .push(widget::text("Basic settings"))
+                .push(widget::button::text("Show current basic settings").on_press(Message::LoadScalarSettings))
+                .push(widget::text_input("Setting name (e.g. timezone)", &self.setting_name)
+                    .on_input(Message::SettingNameChanged))
+                .push(widget::text_input("New value (true / false for toggles)", &self.setting_value)
+                    .on_input(Message::SettingValueChanged))
+                .push(widget::button::text("Save setting").on_press(Message::SaveScalarSetting))
+                .push(widget::text("Advanced configuration"))
                 .push(widget::text(
                     "Choose a file to open it in your system's configured editor.",
                 ))
@@ -405,6 +421,8 @@ impl cosmic::Application for AppModel {
                 self.project_path = path;
                 self.feedback = PageFeedback::default();
                 self.task_selection.clear();
+                self.setting_name.clear();
+                self.setting_value.clear();
                 self.confirm_apply = false;
                 if let Ok(root) = repository_root(&PathBuf::from(&self.project_path)) {
                     remember_project(&root);
@@ -449,6 +467,22 @@ impl cosmic::Application for AppModel {
                 return Task::perform(
                     backend_command(project, vec!["catalog".into()]),
                     |output| Message::BackendOutput(Page::Tasks, output),
+                )
+                .map(cosmic::Action::App);
+            }
+            Message::SettingNameChanged(value) => self.setting_name = value,
+            Message::SettingValueChanged(value) => self.setting_value = value,
+            Message::LoadScalarSettings | Message::SaveScalarSetting => {
+                let args = if matches!(message, Message::SaveScalarSetting) {
+                    vec!["edit-setting".into(), self.setting_name.clone(), self.setting_value.clone()]
+                } else {
+                    vec!["scalar-settings".into()]
+                };
+                self.running = Some(Page::Settings);
+                self.feedback.set(Page::Settings, String::new());
+                return Task::perform(
+                    backend_command(self.project_path.clone(), args),
+                    |output| Message::BackendOutput(Page::Settings, output),
                 )
                 .map(cosmic::Action::App);
             }
