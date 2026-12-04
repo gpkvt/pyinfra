@@ -513,7 +513,10 @@ impl AppModel {
             .into()
         } else if kind == "choice" {
             let name = id.to_owned();
-            let mut choices = vec![String::new()];
+            let mut choices = Vec::new();
+            if setting["default"].is_null() {
+                choices.push(String::new());
+            }
             choices.extend(
                 setting["choices"]
                     .as_array()
@@ -529,19 +532,16 @@ impl AppModel {
             .into()
         } else {
             let name = id.to_owned();
-            widget::text_input(
-                if kind == "list" {
-                    "JSON string list"
-                } else {
-                    ""
-                },
-                value,
-            )
-            .on_input(move |value| Message::SettingChanged(name.clone(), value))
-            .into()
+            widget::text_input("", value)
+                .on_input(move |value| Message::SettingChanged(name.clone(), value))
+                .width(Length::Fill)
+                .into()
         };
         widget::column::with_capacity(2)
-            .push(widget::settings::item(label, input))
+            .push(widget::settings::item(
+                label,
+                widget::container(input).width(Length::Fixed(280.0)),
+            ))
             .push(widget::text::caption(format!(
                 "{} · {}{}",
                 scope,
@@ -833,6 +833,9 @@ impl cosmic::Application for AppModel {
                             .spacing(spacing.space_s),
                     )
                     .push(widget::text::heading("Advanced configuration"))
+                    .push(widget::text(
+                        "Edit package lists, extensions and Zplug plugins in the host configuration.",
+                    ))
                     .push(
                         widget::button::standard("Edit host configuration")
                             .on_press_maybe((!busy).then_some(Message::OpenSettings)),

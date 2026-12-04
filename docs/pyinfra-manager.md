@@ -58,6 +58,14 @@ The settings menu manages only these ignored local files:
 - `group_data/@local.py` — host-specific configuration.
 - `group_data/workstation.py` — shared workstation-role configuration.
 
+Settings uses searchable groups and consistently sized controls. Timezone choices
+come from the local IANA timezone database; locale choices come from the
+distribution's supported UTF-8 locale list (not just already-generated locales).
+If the locale list is unavailable, only C.UTF-8 is offered. Existing values
+outside the local catalog are preserved unless explicitly changed. Package
+lists, VSCodium extensions and Zplug plugins remain in the external host
+configuration editor; no JSON escaping or list conversion is required.
+
 Missing files are initialized from tracked `.example` templates without
 overwriting existing files. Before opening a file in an external editor, the
 backend creates a timestamped mode-`0600` backup under

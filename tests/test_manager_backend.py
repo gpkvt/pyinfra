@@ -223,6 +223,7 @@ def test_multi_host_deployment_validates_every_target(monkeypatch):
 
 
 def test_settings_batch_preserves_comments_and_rejects_stale_edits(monkeypatch, tmp_path):
+    monkeypatch.setattr(manager, "available_timezones", lambda: {"UTC", "Europe/Amsterdam"})
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     monkeypatch.setattr(manager, "_safe_config_path", lambda key: tmp_path / key)
     local = tmp_path / "local"
@@ -262,3 +263,35 @@ def test_setting_value_rejects_invalid_numeric_types(kind, value):
     spec = {"kind": kind, "default": 0, "choices": [], "label": "Test setting"}
     with pytest.raises(manager.ManagerError, match="Invalid value"):
         manager.setting_value(spec, value)
+
+
+def test_supported_locales_uses_generatable_utf8_names(tmp_path):
+    supported = tmp_path / "SUPPORTED"
+    supported.write_text(
+        "en_US.UTF-8 UTF-8\nnl_NL.UTF-8 UTF-8\nen_US ISO-8859-1\n"
+        "bad/locale.UTF-8 UTF-8\ninvalid UTF-8\n", encoding="utf-8",
+    )
+    assert manager.supported_locales(supported) == ["C.UTF-8", "en_US.UTF-8", "nl_NL.UTF-8"]
+    assert manager.supported_locales(tmp_path / "missing") == ["C.UTF-8"]
+
+
+def test_system_choices_and_removed_lists_preserve_configuration(monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setattr(manager, "_safe_config_path", lambda key: tmp_path / key)
+    monkeypatch.setattr(manager, "available_timezones", lambda: {"UTC", "Europe/Amsterdam"})
+    monkeypatch.setattr(manager, "supported_locales", lambda: ["C.UTF-8", "nl_NL.UTF-8"])
+    local = tmp_path / "local"
+    source = "timezone = 'UTC'\nlocale = 'en_US.UTF-8'\napt_packages = ['git']\nzplug_plugins = ['a, as:\"command\"']\n"
+    local.write_text(source, encoding="utf-8")
+    rows = {row["id"]: row for row in manager.setting_catalog()}
+    assert rows["local:timezone"]["kind"] == "choice"
+    assert rows["local:timezone"]["choices"] == ["Europe/Amsterdam", "UTC"]
+    assert rows["local:locale"]["choices"] == ["C.UTF-8", "nl_NL.UTF-8"]
+    assert rows["local:locale"]["value"] == "en_US.UTF-8"
+    assert not any(row["kind"] == "list" for row in rows.values())
+    edit = {"id": "local:timezone", "expected": "UTC", "present": True}
+    with pytest.raises(manager.ManagerError, match="supported"):
+        manager.save_settings([dict(edit, value="Invalid/Timezone")])
+    assert local.read_text(encoding="utf-8") == source
+    assert manager.save_settings([dict(edit, value="Europe/Amsterdam")])
+    assert local.read_text(encoding="utf-8") == source.replace("'UTC'", "'Europe/Amsterdam'")
