@@ -227,7 +227,7 @@ def _is_include(call: ast.Call) -> bool:
 
 def selectable_tasks() -> set[str]:
     """Use the same static entrypoint discovery as deploy.py."""
-    from task_selection import selectable_tasks as discover  # pylint: disable=import-outside-toplevel
+    from helpers.task_selection import selectable_tasks as discover  # pylint: disable=import-outside-toplevel
     return discover(ROOT)
 
 

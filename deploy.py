@@ -20,8 +20,8 @@ from pathlib import Path
 from pyinfra import host, local
 
 from common import initialize
-from task_selection import selectable_tasks
-from tasks.docker_config import resolve_docker_config
+from helpers.task_selection import selectable_tasks
+from helpers.docker_config import resolve_docker_config
 
 # Discover selectable entrypoints from the orchestration itself.
 selection = os.environ.get("PYINFRA_TOOLKIT_TASKS")

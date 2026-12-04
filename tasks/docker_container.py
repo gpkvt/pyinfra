@@ -16,7 +16,7 @@ def wanted(service):
 
 
 if "ci-smoke" in container and selected is None:
-    local.include("tasks/docker/ci-smoke.py")
+    local.include("tests/fixtures/ci-smoke.py")
 
 if "miniflux" in container and wanted("miniflux"):
     local.include("tasks/docker/miniflux.py")
@@ -55,8 +55,6 @@ if "linkwarden" in container and wanted("linkwarden"):
     local.include("tasks/docker/linkwarden.py")
 
 if "homepage" in container and wanted("homepage"):
-    if selected is None and "linkwarden" in container:
-        local.include("tasks/docker/linkwarden_bookmarks.py")
     local.include("tasks/docker/homepage.py")
 
 if "appflowy" in container and wanted("appflowy"):

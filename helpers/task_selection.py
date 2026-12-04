@@ -59,4 +59,4 @@ def selectable_tasks(root):
     paths = _literal_includes(tree) | _workstation_task_paths(tree)
     for dispatcher in ("tasks/docker_container.py", "tasks/workstation/cosmic/deploy.py"):
         paths.update(_literal_includes(ast.parse((root / dispatcher).read_text(encoding="utf-8"))))
-    return paths - {"tasks/docker/ci-smoke.py", "tasks/docker/linkwarden_bookmarks.py"}
+    return {path for path in paths if path.startswith("tasks/") and path.endswith(".py")}
