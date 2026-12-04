@@ -85,8 +85,8 @@ fn discover_project() -> Option<PathBuf> {
 
 use tokio::process::Command;
 
-use serde_json::Value;
 use cosmic::widget::nav_bar;
+use serde_json::Value;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
@@ -196,7 +196,11 @@ pub struct AppModel {
 
 fn deployment_args(host: &str, selection: &str, apply: bool) -> Vec<String> {
     let mut args = vec!["run".into(), host.trim().into()];
-    for task in selection.split(',').map(str::trim).filter(|task| !task.is_empty()) {
+    for task in selection
+        .split(',')
+        .map(str::trim)
+        .filter(|task| !task.is_empty())
+    {
         args.extend(["--task".into(), task.into()]);
     }
     if !selection.is_empty() && args.len() == 2 {
@@ -223,10 +227,14 @@ async fn backend(project: String, args: Vec<String>) -> Result<Value, String> {
         if let Ok(value) = parsed
             && let Some(stdout) = value.get("stdout").and_then(Value::as_str)
         {
-            return Err(format!("Deployment failed.\\n{stdout}\\n{}", value["stderr"].as_str().unwrap_or("")));
+            return Err(format!(
+                "Deployment failed.\\n{stdout}\\n{}",
+                value["stderr"].as_str().unwrap_or("")
+            ));
         }
         let stderr = String::from_utf8_lossy(&output.stderr);
-        let message = serde_json::from_str::<Value>(&stderr).ok()
+        let message = serde_json::from_str::<Value>(&stderr)
+            .ok()
             .and_then(|value| value["error"].as_str().map(str::to_owned));
         return Err(message.unwrap_or_else(|| stderr.into_owned()));
     }
@@ -246,17 +254,23 @@ fn task_path(task: &Value) -> &str {
 }
 
 fn task_label(task: &Value) -> String {
-    format!("{} · {}", task["group"].as_str().unwrap_or("Other"),
-        task["name"].as_str().unwrap_or("Unnamed task"))
+    format!(
+        "{} · {}",
+        task["group"].as_str().unwrap_or("Other"),
+        task["name"].as_str().unwrap_or("Unnamed task")
+    )
 }
 
 fn task_options<'a>(catalog: &'a [Value], search: &str) -> Vec<&'a Value> {
     let query = search.to_lowercase();
-    catalog.iter().filter(|task| {
-        task["selectable"].as_bool() == Some(true)
-            && !task_path(task).is_empty()
-            && task_label(task).to_lowercase().contains(&query)
-    }).collect()
+    catalog
+        .iter()
+        .filter(|task| {
+            task["selectable"].as_bool() == Some(true)
+                && !task_path(task).is_empty()
+                && task_label(task).to_lowercase().contains(&query)
+        })
+        .collect()
 }
 
 async fn open_settings(
@@ -321,25 +335,38 @@ impl AppModel {
         self.loading = true;
         Task::perform(load_page(self.checkout.clone(), page), move |result| {
             Message::Loaded(generation, page, result)
-        }).map(cosmic::Action::App)
+        })
+        .map(cosmic::Action::App)
     }
 
     fn execute(&mut self, page: Page, args: Vec<String>) -> Task<cosmic::Action<Message>> {
         self.running = true;
         self.feedback.set(page, String::new());
         let project = self.checkout.clone();
-        Task::perform(async move {
-            let value = backend(project, args).await?;
-            if let Some(stdout) = value["stdout"].as_str() {
-                Ok(format!("{stdout}\\n{}", value["stderr"].as_str().unwrap_or("")))
-            } else if let Some(changed) = value["changed"].as_bool() {
-                Ok(if changed { "Setting saved." } else { "No changes needed." }.into())
-            } else if value["launched"].as_bool() == Some(true) {
-                Ok("Vault editor opened in a separate terminal.".into())
-            } else {
-                Ok("Completed.".into())
-            }
-        }, move |result| Message::Finished(page, result)).map(cosmic::Action::App)
+        Task::perform(
+            async move {
+                let value = backend(project, args).await?;
+                if let Some(stdout) = value["stdout"].as_str() {
+                    Ok(format!(
+                        "{stdout}\\n{}",
+                        value["stderr"].as_str().unwrap_or("")
+                    ))
+                } else if let Some(changed) = value["changed"].as_bool() {
+                    Ok(if changed {
+                        "Setting saved."
+                    } else {
+                        "No changes needed."
+                    }
+                    .into())
+                } else if value["launched"].as_bool() == Some(true) {
+                    Ok("Vault editor opened in a separate terminal.".into())
+                } else {
+                    Ok("Completed.".into())
+                }
+            },
+            move |result| Message::Finished(page, result),
+        )
+        .map(cosmic::Action::App)
     }
 
     fn task_controls(&self) -> Element<'_, Message> {
@@ -354,21 +381,34 @@ impl AppModel {
             .spacing(cosmic::theme::spacing().space_s);
         for path in &self.selected {
             if let Some(task) = self.catalog.iter().find(|task| task_path(task) == path) {
-                section = section.push(widget::row::with_capacity(2)
-                    .push(widget::text(task_label(task)))
-                    .push(widget::button::text("Remove").on_press(Message::RemoveTask(path.clone())))
-                    .spacing(cosmic::theme::spacing().space_s));
+                section = section.push(
+                    widget::row::with_capacity(2)
+                        .push(widget::text(task_label(task)))
+                        .push(
+                            widget::button::text("Remove")
+                                .on_press(Message::RemoveTask(path.clone())),
+                        )
+                        .spacing(cosmic::theme::spacing().space_s),
+                );
             }
         }
         section.into()
     }
 
     fn host_controls(&self) -> Element<'_, Message> {
-        let selected = self.host.as_ref().and_then(|host| self.hosts.iter().position(|item| item == host));
+        let selected = self
+            .host
+            .as_ref()
+            .and_then(|host| self.hosts.iter().position(|item| item == host));
         widget::column::with_capacity(2)
             .push(widget::text::heading("Inventory host"))
-            .push(widget::dropdown(self.hosts.as_slice(), selected, Message::HostSelected))
-            .spacing(cosmic::theme::spacing().space_s).into()
+            .push(widget::dropdown(
+                self.hosts.as_slice(),
+                selected,
+                Message::HostSelected,
+            ))
+            .spacing(cosmic::theme::spacing().space_s)
+            .into()
     }
 }
 
@@ -378,33 +418,57 @@ impl cosmic::Application for AppModel {
     type Message = Message;
     const APP_ID: &'static str = "org.pyinfra.Manager";
 
-    fn core(&self) -> &cosmic::Core { &self.core }
-    fn core_mut(&mut self) -> &mut cosmic::Core { &mut self.core }
+    fn core(&self) -> &cosmic::Core {
+        &self.core
+    }
+    fn core_mut(&mut self) -> &mut cosmic::Core {
+        &mut self.core
+    }
 
     fn init(core: cosmic::Core, _flags: ()) -> (Self, Task<cosmic::Action<Message>>) {
         let checkout = discover_project()
             .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")))
-            .display().to_string();
+            .display()
+            .to_string();
         let mut nav = nav_bar::Model::builder().build();
         for (page, label) in [
-            (Page::Overview, "Overview"), (Page::Tasks, "Tasks"),
-            (Page::Settings, "Settings"), (Page::Secrets, "Secrets"), (Page::Deploy, "Deploy"),
+            (Page::Overview, "Overview"),
+            (Page::Tasks, "Tasks"),
+            (Page::Settings, "Settings"),
+            (Page::Secrets, "Secrets"),
+            (Page::Deploy, "Deploy"),
         ] {
             nav.insert().text(label).data(page);
         }
         nav.activate_position(0);
         let mut app = Self {
-            core, nav, page: Page::Overview, project_path: checkout.clone(), checkout,
-            generation: 0, loading: false, running: false, feedback: PageFeedback::default(),
-            confirm_apply: false, hosts: Vec::new(), host: None, catalog: Vec::new(),
-            selected: Vec::new(), all_tasks: false, search: String::new(), settings: Vec::new(),
-            overview: Value::Null, vault: Value::Null,
+            core,
+            nav,
+            page: Page::Overview,
+            project_path: checkout.clone(),
+            checkout,
+            generation: 0,
+            loading: false,
+            running: false,
+            feedback: PageFeedback::default(),
+            confirm_apply: false,
+            hosts: Vec::new(),
+            host: None,
+            catalog: Vec::new(),
+            selected: Vec::new(),
+            all_tasks: false,
+            search: String::new(),
+            settings: Vec::new(),
+            overview: Value::Null,
+            vault: Value::Null,
         };
         let task = app.reload();
         (app, task)
     }
 
-    fn nav_model(&self) -> Option<&nav_bar::Model> { Some(&self.nav) }
+    fn nav_model(&self) -> Option<&nav_bar::Model> {
+        Some(&self.nav)
+    }
 
     fn on_nav_select(&mut self, id: nav_bar::Id) -> Task<cosmic::Action<Message>> {
         self.nav.activate(id);
@@ -418,19 +482,47 @@ impl cosmic::Application for AppModel {
 
     fn view(&self) -> Element<'_, Message> {
         let spacing = cosmic::theme::spacing();
-        let mut body = widget::column::with_capacity(12).spacing(spacing.space_m).width(Length::Fill);
+        let mut body = widget::column::with_capacity(12)
+            .spacing(spacing.space_m)
+            .width(Length::Fill);
         let busy = self.running || self.loading;
         match self.page {
             Page::Overview => {
-                body = body.push(widget::text::title2("Overview"))
+                body = body
+                    .push(widget::text::title2("Overview"))
                     .push(widget::text("Repository checkout"))
-                    .push(widget::text_input("Repository path", &self.project_path).on_input(Message::ProjectPathChanged))
-                    .push(widget::button::suggested("Open checkout").on_press_maybe((!self.running).then_some(Message::OpenCheckout)));
+                    .push(
+                        widget::text_input("Repository path", &self.project_path)
+                            .on_input(Message::ProjectPathChanged),
+                    )
+                    .push(
+                        widget::button::suggested("Open checkout")
+                            .on_press_maybe((!self.running).then_some(Message::OpenCheckout)),
+                    );
                 if let Some(hosts) = self.overview["hosts"].as_array() {
-                    body = body.push(widget::text::heading("Infrastructure"))
-                        .push(widget::text(format!("{} inventory hosts · {} task modules", hosts.len(), self.overview["tasks"])))
-                        .push(widget::text(format!("Host configuration: {}", if self.overview["local_config"].as_bool() == Some(true) { "Present" } else { "Not initialized" })))
-                        .push(widget::text(format!("Workstation configuration: {}", if self.overview["workstation_config"].as_bool() == Some(true) { "Present" } else { "Not initialized" })));
+                    body = body
+                        .push(widget::text::heading("Infrastructure"))
+                        .push(widget::text(format!(
+                            "{} inventory hosts · {} task modules",
+                            hosts.len(),
+                            self.overview["tasks"]
+                        )))
+                        .push(widget::text(format!(
+                            "Host configuration: {}",
+                            if self.overview["local_config"].as_bool() == Some(true) {
+                                "Present"
+                            } else {
+                                "Not initialized"
+                            }
+                        )))
+                        .push(widget::text(format!(
+                            "Workstation configuration: {}",
+                            if self.overview["workstation_config"].as_bool() == Some(true) {
+                                "Present"
+                            } else {
+                                "Not initialized"
+                            }
+                        )));
                 }
             }
             Page::Tasks | Page::Deploy => {
@@ -438,44 +530,104 @@ impl cosmic::Application for AppModel {
                     .push(self.host_controls()).push(self.task_controls())
                     .push(widget::text("Only independently supported tasks can be selected. All configured tasks runs the full deployment."));
                 if self.page == Page::Tasks {
-                    let unavailable = self.catalog.iter().filter(|task| task["selectable"].as_bool() != Some(true)).count();
-                    body = body.push(widget::text(format!("{unavailable} modules require full deployment or are internal helpers.")));
+                    let unavailable = self
+                        .catalog
+                        .iter()
+                        .filter(|task| task["selectable"].as_bool() != Some(true))
+                        .count();
+                    body = body.push(widget::text(format!(
+                        "{unavailable} modules require full deployment or are internal helpers."
+                    )));
                 }
-                let ready = !busy && self.host.is_some() && !self.catalog.is_empty()
+                let ready = !busy
+                    && self.host.is_some()
+                    && !self.catalog.is_empty()
                     && (self.all_tasks || !self.selected.is_empty());
-                body = body.push(widget::row::with_capacity(2)
-                    .push(widget::button::suggested("Preview changes").on_press_maybe(ready.then_some(Message::Preview)))
-                    .push(widget::button::standard("Apply…").on_press_maybe(ready.then_some(Message::RequestApply)))
-                    .spacing(spacing.space_s));
+                body = body.push(
+                    widget::row::with_capacity(2)
+                        .push(
+                            widget::button::suggested("Preview changes")
+                                .on_press_maybe(ready.then_some(Message::Preview)),
+                        )
+                        .push(
+                            widget::button::standard("Apply…")
+                                .on_press_maybe(ready.then_some(Message::RequestApply)),
+                        )
+                        .spacing(spacing.space_s),
+                );
                 if self.confirm_apply {
-                    body = body.push(widget::text(format!("Apply {} to {}?", if self.all_tasks { "all configured tasks".into() } else { format!("{} selected tasks", self.selected.len()) }, self.host.as_deref().unwrap_or("no host"))))
-                        .push(widget::row::with_capacity(2)
-                            .push(widget::button::suggested("Confirm apply").on_press_maybe(ready.then_some(Message::ConfirmApply)))
-                            .push(widget::button::standard("Cancel").on_press(Message::CancelApply))
-                            .spacing(spacing.space_s));
+                    body = body
+                        .push(widget::text(format!(
+                            "Apply {} to {}?",
+                            if self.all_tasks {
+                                "all configured tasks".into()
+                            } else {
+                                format!("{} selected tasks", self.selected.len())
+                            },
+                            self.host.as_deref().unwrap_or("no host")
+                        )))
+                        .push(
+                            widget::row::with_capacity(2)
+                                .push(
+                                    widget::button::suggested("Confirm apply")
+                                        .on_press_maybe(ready.then_some(Message::ConfirmApply)),
+                                )
+                                .push(
+                                    widget::button::standard("Cancel")
+                                        .on_press(Message::CancelApply),
+                                )
+                                .spacing(spacing.space_s),
+                        );
                 }
             }
             Page::Settings => {
-                body = body.push(widget::text::title2("Settings")).push(widget::text::heading("Basic configuration"));
+                body = body
+                    .push(widget::text::title2("Settings"))
+                    .push(widget::text::heading("Basic configuration"));
                 for (name, value, boolean) in &self.settings {
                     let label = name.replace('_', " ");
                     let input: Element<'_, Message> = if *boolean {
                         let name = name.clone();
-                        widget::dropdown(vec!["Disabled", "Enabled"], Some(usize::from(value == "true")),
-                            move |index| Message::SettingChanged(name.clone(), (index == 1).to_string())).into()
+                        widget::dropdown(
+                            vec!["Disabled", "Enabled"],
+                            Some(usize::from(value == "true")),
+                            move |index| {
+                                Message::SettingChanged(name.clone(), (index == 1).to_string())
+                            },
+                        )
+                        .into()
                     } else {
                         let name = name.clone();
-                        widget::text_input("", value).on_input(move |value| Message::SettingChanged(name.clone(), value)).into()
+                        widget::text_input("", value)
+                            .on_input(move |value| Message::SettingChanged(name.clone(), value))
+                            .into()
                     };
-                    body = body.push(widget::settings::section().add(
-                        widget::settings::item(label, widget::row::with_capacity(2).push(input)
-                            .push(widget::button::standard("Save").on_press_maybe((!busy).then(|| Message::SaveSetting(name.clone()))))
-                            .spacing(spacing.space_s))));
+                    body = body.push(
+                        widget::settings::section().add(widget::settings::item(
+                            label,
+                            widget::row::with_capacity(2)
+                                .push(input)
+                                .push(widget::button::standard("Save").on_press_maybe(
+                                    (!busy).then(|| Message::SaveSetting(name.clone())),
+                                ))
+                                .spacing(spacing.space_s),
+                        )),
+                    );
                 }
-                body = body.push(widget::text::heading("Advanced configuration"))
-                    .push(widget::button::standard("Edit host configuration").on_press_maybe((!busy).then_some(Message::OpenSettings)))
-                    .push(widget::button::standard("Edit workstation configuration").on_press_maybe((!busy).then_some(Message::OpenWorkstationSettings)))
-                    .push(widget::button::standard("Validate configuration").on_press_maybe((!busy).then_some(Message::ValidateSettings)));
+                body = body
+                    .push(widget::text::heading("Advanced configuration"))
+                    .push(
+                        widget::button::standard("Edit host configuration")
+                            .on_press_maybe((!busy).then_some(Message::OpenSettings)),
+                    )
+                    .push(
+                        widget::button::standard("Edit workstation configuration")
+                            .on_press_maybe((!busy).then_some(Message::OpenWorkstationSettings)),
+                    )
+                    .push(
+                        widget::button::standard("Validate configuration")
+                            .on_press_maybe((!busy).then_some(Message::ValidateSettings)),
+                    );
             }
             Page::Secrets => {
                 body = body.push(widget::text::title2("Encrypted secrets"));
@@ -487,10 +639,16 @@ impl cosmic::Application for AppModel {
                     .push(widget::button::standard("Create vault").on_press_maybe((!busy && encrypted == Some(false) && plaintext == Some(false)).then_some(Message::VaultCreate)));
             }
         }
-        if busy { body = body.push(widget::text("Working…")); }
+        if busy {
+            body = body.push(widget::text("Working…"));
+        }
         let feedback = self.feedback.get(self.page);
-        if !feedback.is_empty() { body = body.push(widget::text(feedback)); }
-        widget::scrollable(body.padding(spacing.space_m)).height(Length::Fill).into()
+        if !feedback.is_empty() {
+            body = body.push(widget::text(feedback));
+        }
+        widget::scrollable(body.padding(spacing.space_m))
+            .height(Length::Fill)
+            .into()
     }
 
     fn update(&mut self, message: Message) -> Task<cosmic::Action<Message>> {
@@ -499,32 +657,40 @@ impl cosmic::Application for AppModel {
         }
         match message {
             Message::ProjectPathChanged(path) => self.project_path = path,
-            Message::OpenCheckout => {
-                match repository_root(&PathBuf::from(&self.project_path)) {
-                    Ok(root) => {
-                        remember_project(&root);
-                        self.checkout = root.display().to_string();
-                        self.feedback = PageFeedback::default();
-                        self.catalog.clear(); self.hosts.clear(); self.host = None;
-                        self.selected.clear(); self.all_tasks = false; self.settings.clear();
-                        self.overview = Value::Null; self.vault = Value::Null;
-                        self.confirm_apply = false;
-                        return self.reload();
-                    }
-                    Err(error) => self.feedback.set(Page::Overview, error),
+            Message::OpenCheckout => match repository_root(&PathBuf::from(&self.project_path)) {
+                Ok(root) => {
+                    remember_project(&root);
+                    self.checkout = root.display().to_string();
+                    self.feedback = PageFeedback::default();
+                    self.catalog.clear();
+                    self.hosts.clear();
+                    self.host = None;
+                    self.selected.clear();
+                    self.all_tasks = false;
+                    self.settings.clear();
+                    self.overview = Value::Null;
+                    self.vault = Value::Null;
+                    self.confirm_apply = false;
+                    return self.reload();
                 }
-            }
+                Err(error) => self.feedback.set(Page::Overview, error),
+            },
             Message::HostSelected(index) => {
                 self.host = self.hosts.get(index).cloned();
                 self.confirm_apply = false;
             }
             Message::SearchTasks(query) => self.search = query,
             Message::TaskSelected(index) => {
-                if index == 0 { self.selected.clear(); self.all_tasks = true; }
-                else if let Some(task) = task_options(&self.catalog, &self.search).get(index - 1) {
+                if index == 0 {
+                    self.selected.clear();
+                    self.all_tasks = true;
+                } else if let Some(task) = task_options(&self.catalog, &self.search).get(index - 1)
+                {
                     let path = task_path(task).to_owned();
                     self.all_tasks = false;
-                    if !self.selected.contains(&path) { self.selected.push(path); }
+                    if !self.selected.contains(&path) {
+                        self.selected.push(path);
+                    }
                 }
                 self.confirm_apply = false;
             }
@@ -533,56 +699,111 @@ impl cosmic::Application for AppModel {
                 self.confirm_apply = false;
             }
             Message::Preview | Message::ConfirmApply => {
-                if self.loading || (!self.all_tasks && self.selected.is_empty()) || (matches!(message, Message::ConfirmApply) && !self.confirm_apply) { return Task::none(); }
+                if self.loading
+                    || (!self.all_tasks && self.selected.is_empty())
+                    || (matches!(message, Message::ConfirmApply) && !self.confirm_apply)
+                {
+                    return Task::none();
+                }
                 if let Some(host) = &self.host {
-                    let args = deployment_args(host, &self.selected.join(","), matches!(message, Message::ConfirmApply));
+                    let args = deployment_args(
+                        host,
+                        &self.selected.join(","),
+                        matches!(message, Message::ConfirmApply),
+                    );
                     self.confirm_apply = false;
                     self.page = Page::Deploy;
                     self.nav.activate_position(Page::Deploy.index());
                     return self.execute(Page::Deploy, args);
                 }
             }
-            Message::RequestApply => self.confirm_apply = !self.loading && self.host.is_some()
-                && (self.all_tasks || !self.selected.is_empty()),
+            Message::RequestApply => {
+                self.confirm_apply = !self.loading
+                    && self.host.is_some()
+                    && (self.all_tasks || !self.selected.is_empty())
+            }
             Message::CancelApply => self.confirm_apply = false,
             Message::SettingChanged(name, value) => {
-                if let Some(setting) = self.settings.iter_mut().find(|item| item.0 == name) { setting.1 = value; }
+                if let Some(setting) = self.settings.iter_mut().find(|item| item.0 == name) {
+                    setting.1 = value;
+                }
             }
             Message::SaveSetting(name) => {
-                if !self.loading && let Some(setting) = self.settings.iter().find(|item| item.0 == name) {
-                    return self.execute(Page::Settings, vec!["edit-setting".into(), name, setting.1.clone()]);
+                if !self.loading
+                    && let Some(setting) = self.settings.iter().find(|item| item.0 == name)
+                {
+                    return self.execute(
+                        Page::Settings,
+                        vec!["edit-setting".into(), name, setting.1.clone()],
+                    );
                 }
             }
             Message::OpenSettings | Message::OpenWorkstationSettings => {
-                let (file, key) = if matches!(message, Message::OpenSettings) { ("@local.py", "local") } else { ("workstation.py", "workstation") };
+                let (file, key) = if matches!(message, Message::OpenSettings) {
+                    ("@local.py", "local")
+                } else {
+                    ("workstation.py", "workstation")
+                };
                 self.running = true;
-                return Task::perform(open_settings(self.checkout.clone(), file, key), |output| Message::Finished(Page::Settings, Ok(output))).map(cosmic::Action::App);
+                return Task::perform(open_settings(self.checkout.clone(), file, key), |output| {
+                    Message::Finished(Page::Settings, Ok(output))
+                })
+                .map(cosmic::Action::App);
             }
             Message::ValidateSettings => {
                 self.running = true;
                 let project = self.checkout.clone();
-                return Task::perform(async move {
-                    for (key, file) in [("local", "group_data/@local.py"), ("workstation", "group_data/workstation.py")] {
-                        backend(project.clone(), vec!["validate-config".into(), key.into(), file.into()]).await?;
-                    }
-                    Ok("Both configuration files are valid.".into())
-                }, |result| Message::Finished(Page::Settings, result)).map(cosmic::Action::App);
+                return Task::perform(
+                    async move {
+                        for (key, file) in [
+                            ("local", "group_data/@local.py"),
+                            ("workstation", "group_data/workstation.py"),
+                        ] {
+                            backend(
+                                project.clone(),
+                                vec!["validate-config".into(), key.into(), file.into()],
+                            )
+                            .await?;
+                        }
+                        Ok("Both configuration files are valid.".into())
+                    },
+                    |result| Message::Finished(Page::Settings, result),
+                )
+                .map(cosmic::Action::App);
             }
             Message::VaultEdit => return self.execute(Page::Secrets, vec!["vault-edit".into()]),
-            Message::VaultCreate => return self.execute(Page::Secrets, vec!["vault-create".into()]),
+            Message::VaultCreate => {
+                return self.execute(Page::Secrets, vec!["vault-create".into()]);
+            }
             Message::Loaded(generation, page, result) => {
-                if generation != self.generation || page != self.page { return Task::none(); }
+                if generation != self.generation || page != self.page {
+                    return Task::none();
+                }
                 self.loading = false;
                 match result {
                     Ok(values) => match page {
                         Page::Overview => self.overview = values[0].clone(),
                         Page::Tasks | Page::Deploy => {
                             self.catalog = values[0].as_array().cloned().unwrap_or_default();
-                            self.hosts = values[1].as_array().into_iter().flatten().filter_map(|value| value.as_str().map(str::to_owned)).collect();
-                            if self.host.as_ref().is_none_or(|host| !self.hosts.contains(host)) {
+                            self.hosts = values[1]
+                                .as_array()
+                                .into_iter()
+                                .flatten()
+                                .filter_map(|value| value.as_str().map(str::to_owned))
+                                .collect();
+                            if self
+                                .host
+                                .as_ref()
+                                .is_none_or(|host| !self.hosts.contains(host))
+                            {
                                 self.host = self.hosts.first().cloned();
                             }
-                            if self.selected.iter().any(|path| !self.catalog.iter().any(|task| task_path(task) == path && task["selectable"].as_bool() == Some(true))) {
+                            if self.selected.iter().any(|path| {
+                                !self.catalog.iter().any(|task| {
+                                    task_path(task) == path
+                                        && task["selectable"].as_bool() == Some(true)
+                                })
+                            }) {
                                 self.selected.clear();
                                 self.all_tasks = false;
                                 self.feedback.set(page, "Task availability changed. Review the selection before deploying.".into());
@@ -590,22 +811,47 @@ impl cosmic::Application for AppModel {
                             }
                         }
                         Page::Settings => {
-                            self.settings = values[0].as_object().into_iter().flatten().map(|(name, value)| (name.clone(), value.as_str().map(str::to_owned).unwrap_or_else(|| value.to_string()), value.is_boolean())).collect();
+                            self.settings = values[0]
+                                .as_object()
+                                .into_iter()
+                                .flatten()
+                                .map(|(name, value)| {
+                                    (
+                                        name.clone(),
+                                        value
+                                            .as_str()
+                                            .map(str::to_owned)
+                                            .unwrap_or_else(|| value.to_string()),
+                                        value.is_boolean(),
+                                    )
+                                })
+                                .collect();
                         }
                         Page::Secrets => self.vault = values[0].clone(),
                     },
                     Err(error) => {
-                        if matches!(page, Page::Tasks | Page::Deploy) { self.host = None; }
-                        if page == Page::Settings { self.settings.clear(); }
-                        if page == Page::Secrets { self.vault = Value::Null; }
+                        if matches!(page, Page::Tasks | Page::Deploy) {
+                            self.host = None;
+                        }
+                        if page == Page::Settings {
+                            self.settings.clear();
+                        }
+                        if page == Page::Secrets {
+                            self.vault = Value::Null;
+                        }
                         self.feedback.set(page, error);
                     }
                 }
             }
             Message::Finished(page, result) => {
                 self.running = false;
-                self.feedback.set(page, result.unwrap_or_else(|error| format!("Error: {error}")));
-                if self.page == page && matches!(page, Page::Settings | Page::Secrets) { return self.reload(); }
+                self.feedback.set(
+                    page,
+                    result.unwrap_or_else(|error| format!("Error: {error}")),
+                );
+                if self.page == page && matches!(page, Page::Settings | Page::Secrets) {
+                    return self.reload();
+                }
             }
         }
         Task::none()
@@ -624,16 +870,23 @@ mod tests {
             serde_json::json!({"path":"tasks/docker/helper.py","name":"Helper","group":"Docker","selectable":false}),
         ];
         assert_eq!(task_options(&catalog, "").len(), 1);
-        assert_eq!(task_path(task_options(&catalog, "SYSTEM")[0]), "tasks/system.py");
+        assert_eq!(
+            task_path(task_options(&catalog, "SYSTEM")[0]),
+            "tasks/system.py"
+        );
         assert!(task_options(&catalog, "Helper").is_empty());
     }
 
     #[test]
     fn selected_task_arguments_never_fall_back_to_full_deployment() {
-        assert_eq!(deployment_args("@local", " , ", false),
-                   vec!["run", "@local", "--task", ""]);
-        assert_eq!(deployment_args("@local", "tasks/system.py", true),
-                   vec!["run", "@local", "--task", "tasks/system.py", "--apply"]);
+        assert_eq!(
+            deployment_args("@local", " , ", false),
+            vec!["run", "@local", "--task", ""]
+        );
+        assert_eq!(
+            deployment_args("@local", "tasks/system.py", true),
+            vec!["run", "@local", "--task", "tasks/system.py", "--apply"]
+        );
     }
 
     #[test]
