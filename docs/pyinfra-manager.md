@@ -139,3 +139,7 @@ The repository has no GitHub Actions desktop-build workflow or downloadable
 Actions build artifact. The root `make manager-check` runs the app checks;
 `make check` continues to run the Python repository checks only. The app
 Makefile is tested with isolated simulated Cargo commands in the Python suite.
+
+## Page feedback
+
+Navigation uses a sidebar. Backend results stay on the page that initiated the operation; deployment output remains available on Deploy. While an operation runs, navigation remains available but additional operations and checkout changes are blocked. Changing the checkout clears previous results.
