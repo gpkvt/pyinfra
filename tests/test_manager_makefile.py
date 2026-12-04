@@ -119,7 +119,7 @@ def test_install_and_uninstall_preserve_unrelated_files(manager_checkout, staged
         assert backup.read_text(encoding="utf-8") == "preserve"
     if staged:
         assert not (home / ".local/bin/pyinfra-manager").exists()
-    assert not (home / ".local/share/icons/hicolor/scalable/apps/org.pyinfra.Manager.svg").exists()
+        assert not (home / ".local/share/icons/hicolor/scalable/apps/org.pyinfra.Manager.svg").exists()
 
 
 def test_failed_build_does_not_install(manager_checkout, monkeypatch):
@@ -127,3 +127,4 @@ def test_failed_build_does_not_install(manager_checkout, monkeypatch):
     monkeypatch.setenv("FAIL_BUILD", "1")
     assert run_make(app, "install", check=False).returncode != 0
     assert not (home / ".local/bin/pyinfra-manager").exists()
+    assert not (home / ".local/share/icons/hicolor/scalable/apps/org.pyinfra.Manager.svg").exists()
