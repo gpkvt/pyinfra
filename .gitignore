@@ -20,3 +20,4 @@ uv.lock
 
 # Generated MkDocs documentation.
 /site/
+/.cache/plugin/privacy/
