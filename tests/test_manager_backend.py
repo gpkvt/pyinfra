@@ -94,3 +94,23 @@ def test_deployment_rejects_hosts_outside_inventory(monkeypatch):
     monkeypatch.setattr(manager, "configured_hosts", lambda: ["@local"])
     with pytest.raises(manager.ManagerError, match="Unknown inventory host"):
         manager.run_deployment("untrusted-host")
+
+
+def test_partial_deployment_rejects_helper_paths(monkeypatch):
+    monkeypatch.setattr(manager, "configured_hosts", lambda: ["@local"])
+    with pytest.raises(manager.ManagerError, match="Unsupported partial"):
+        manager.run_deployment("@local", tasks=["tasks/docker/miniflux.py"])
+
+
+def test_partial_deployment_passes_selection_without_shell(monkeypatch):
+    monkeypatch.setattr(manager, "configured_hosts", lambda: ["@local"])
+    captured = {}
+
+    def fake_run(command, **kwargs):
+        captured.update(kwargs)
+        assert "--dry" in command
+        return type("Result", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+
+    monkeypatch.setattr(manager.subprocess, "run", fake_run)
+    manager.run_deployment("@local", tasks=["tasks/system.py"])
+    assert captured["env"]["PYINFRA_TOOLKIT_TASKS"] == "tasks/system.py"

@@ -33,10 +33,7 @@
 5. Select a host under **Deploy** and review **Preview (dry-run)** output.
    Applying changes is a separate two-step action.
 
-The application currently runs the full `deploy.py` orchestration for the
-selected host. Feature inclusion remains controlled by the configuration
-gates in `deploy.py`; the task catalog is an inventory, not a second feature
-switchboard.
+The Tasks page supports selecting one or more explicitly allowlisted task paths, separated by commas. Preview is read-only and apply requires confirmation on Deploy. An empty selection on Deploy runs the full orchestration. Configuration gates and initialization remain in effect. Docker dispatchers, cleanup and other dependency-sensitive tasks are excluded from partial execution. The catalog marks supported paths with `selectable`.
 
 ## Local backend
 
@@ -52,6 +49,7 @@ uv run python apps/pyinfra-manager/backend/manager.py run @local
 uv run python apps/pyinfra-manager/backend/manager.py run @local --apply
 ```
 
+Use repeated `--task tasks/system.py` arguments to select supported entrypoints.
 The deployment command is a dry-run by default. The `--apply` flag is required
 to make changes.
 
