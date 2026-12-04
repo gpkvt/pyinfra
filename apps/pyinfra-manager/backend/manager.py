@@ -151,7 +151,7 @@ def edit_scalar_setting(name: str, raw: str) -> bool:
     if len(matches) != 1 or not isinstance(matches[0], ast.Constant):
         raise ManagerError("Setting is missing or not a unique literal; use the external editor")
     node = matches[0]
-    if type(node.value) is not expected:
+    if not isinstance(node.value, expected):
         raise ManagerError("Setting has an unsupported type; use the external editor")
     if expected is bool:
         if raw.lower() not in ("true", "false"):
@@ -178,7 +178,7 @@ def scalar_settings() -> dict[str, object]:
         if isinstance(node, ast.Assign) and len(node.targets) == 1:
             target = node.targets[0]
             if (isinstance(target, ast.Name) and isinstance(node.value, ast.Constant)
-                    and type(node.value.value) is EDITABLE_SETTINGS.get(target.id)):
+                    and isinstance(node.value.value, EDITABLE_SETTINGS.get(target.id, ()))):
                 result[target.id] = node.value.value
     return result
 
