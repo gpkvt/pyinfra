@@ -248,7 +248,7 @@ Run the checks before submitting a change:
 make check
 ```
 
-Most pytest tests mock pyinfra APIs; the COSMIC integration test runs real pyinfra only against a generated temporary home without sudo. Run the regression suite locally before submitting changes. Use `make test`, `make lint` or `make lint-advisory` to reproduce individual CI checks. Build documentation locally with `make docs`. Complexity findings are advisory; required checks still block merges. `make test` also measures line and branch coverage.
+Most pytest tests mock pyinfra APIs; the COSMIC integration test runs real pyinfra only against a generated temporary home without sudo. Run the regression suite locally before submitting changes. Use `make test`, `make lint` or `make lint-advisory` to reproduce individual CI checks. Build documentation with offline search using `make docs` and open `site/index.html`, or use `make docs-web` for HTTP hosting. Complexity findings are advisory; required checks still block merges. `make test` also measures line and branch coverage.
 
 Please keep task changes idempotent: a second run against an already-correct target should not report changes or repeat unnecessary work. Add or update tests and documentation alongside task behavior changes. See [Development](docs/development.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
 

@@ -11,7 +11,7 @@ INVENTORY ?= inventory.py
 DEPLOY ?= deploy.py
 TARGET_ARGS ?= --limit @local
 
-.PHONY: help sync hooks lint lint-advisory test compile docs check dry-run deploy
+.PHONY: help sync hooks lint lint-advisory test compile docs docs-web check dry-run deploy
 
 help:
 	@echo "Available targets:"
@@ -20,7 +20,8 @@ help:
 	@echo "  lint       Run required pre-commit checks"
 	@echo "  lint-advisory  Report advisory Pylint complexity findings"
 	@echo "  test       Run pytest with a concise failure report"
-	@echo "  docs       Build documentation in strict mode"
+	@echo "  docs       Build offline documentation in strict mode"
+	@echo "  docs-web   Build documentation for HTTP hosting"
 	@echo "  compile    Validate Python and shell syntax"
 	@echo "  check      Run required checks and report advisory complexity findings"
 	@echo "  dry-run    Preview deployment against selected targets"
@@ -45,6 +46,9 @@ test:
 
 docs:
 	$(MKDOCS) build --strict
+
+docs-web:
+	$(MKDOCS) build --strict --config-file mkdocs-web.yml
 
 compile:
 	$(PYTHON) -m compileall -q tasks scripts files/scripts/translate.py

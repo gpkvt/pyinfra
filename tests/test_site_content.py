@@ -62,3 +62,15 @@ def test_changelog_page_is_generated_from_repository_changelog(tmp_path):
     assert not (ROOT / "docs" / "changelog.md").exists()
     assert "Changelog: changelog.md" in (ROOT / "mkdocs.yml").read_text(encoding="utf-8")
     assert "scripts/mkdocs_changelog.py" in (ROOT / "mkdocs.yml").read_text(encoding="utf-8")
+
+
+def test_documentation_build_modes_keep_same_search(tmp_path):
+    """Load both real configs without downloading assets or building the site."""
+    offline = load_config(config_file=str(ROOT / "mkdocs.yml"), site_dir=str(tmp_path / "offline"))
+    web = load_config(config_file=str(ROOT / "mkdocs-web.yml"), site_dir=str(tmp_path / "web"))
+    assert offline.plugins["material/search"].config == web.plugins["material/search"].config
+    assert offline.plugins["material/offline"].config.enabled
+    assert offline.plugins["material/privacy"].config.enabled
+    assert "material/offline" not in web.plugins
+    assert "material/privacy" not in web.plugins
+    assert not offline.use_directory_urls and not web.use_directory_urls
