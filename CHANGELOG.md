@@ -8,6 +8,8 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ### Changed
 
+- Allow latest compatible stable Python dependencies, require pyinfra 3.11.3 or newer for upstream APT fixes, and add `make upgrade` to refresh the local environment explicitly.
+
 - Rename repository references and project metadata to `pyinfra-toolkit`; retain upstream pyinfra commands, dependencies and existing application identifiers.
 
 ### Fixed

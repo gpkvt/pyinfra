@@ -11,11 +11,12 @@ INVENTORY ?= inventory.py
 DEPLOY ?= deploy.py
 TARGET_ARGS ?= --limit @local
 
-.PHONY: help sync hooks lint lint-advisory test compile docs docs-web check dry-run deploy
+.PHONY: help sync upgrade hooks lint lint-advisory test compile docs docs-web check dry-run deploy
 
 help:
 	@echo "Available targets:"
 	@echo "  sync       Install runtime and development dependencies"
+	@echo "  upgrade    Resolve and install latest compatible stable dependencies"
 	@echo "  hooks      Install pre-commit Git hooks"
 	@echo "  lint       Run required pre-commit checks"
 	@echo "  lint-advisory  Report advisory Pylint complexity findings"
@@ -29,6 +30,9 @@ help:
 
 sync:
 	$(UV) sync --extra dev
+
+upgrade:
+	$(UV) sync --extra dev --upgrade
 
 hooks:
 	$(PRE_COMMIT) install

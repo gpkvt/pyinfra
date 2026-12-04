@@ -89,7 +89,7 @@ These requirements apply throughout the repository. pyinfra-toolkit uses Python 
 - Use measured line and branch coverage to identify missing behavioral tests. Keep task-level smoke coverage; do not require manual mappings for every helper function.
 - New fact-driven behavioral tests should use explicit strict fixture responses, including deliberately empty states. Set independent operation results to verify execution-time conditions.
 
-- Keep Python dependency declarations in `pyproject.toml` only. Retain exact explicit pins, resolve with uv, and verify compatibility; do not commit generated Python lockfiles or requirements exports.
+- Keep Python dependency declarations in `pyproject.toml` only. Prefer minimum supported versions and latest compatible stable releases, especially pyinfra. Leave transitive dependencies to uv unless a verified compatibility constraint is required. Verify upgrades with the existing checks; do not commit generated Python lockfiles or requirements exports.
 
 ## Documentation
 

@@ -3,54 +3,58 @@
 import shlex
 import subprocess
 import tomllib
-from importlib.metadata import version
+from importlib.metadata import requires, version
 from pathlib import Path
 
 from packaging.requirements import Requirement
-from packaging.specifiers import SpecifierSet
 from packaging.utils import canonicalize_name
 import pytest
 import yaml
 
 
 ROOT = Path(__file__).resolve().parents[1]
-PYINFRA_REQUIREMENTS = {
-    "cyclopts": SpecifierSet(">=4,<5"),
-    "python-dateutil": SpecifierSet(">2,<3"),
-}
-
-
-def test_declared_dependencies_are_exactly_pinned_and_installed():
-    """Validate actual installed versions against the single manifest."""
+def test_declared_dependencies_are_compatible_and_installed():
+    """Validate installed versions against the manifest and upstream requirements."""
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     declarations = project["project"]["dependencies"] + project["project"]["optional-dependencies"]["dev"]
-    pins = {}
+    declared = set()
     for declaration in declarations:
         requirement = Requirement(declaration)
         name = canonicalize_name(requirement.name)
-        assert name not in pins, name
-        specifiers = list(requirement.specifier)
-        assert len(specifiers) == 1 and specifiers[0].operator == "==", declaration
-        assert "*" not in specifiers[0].version, declaration
-        pins[name] = specifiers[0].version
-        assert version(name) == pins[name], declaration
+        assert name not in declared, name
+        declared.add(name)
+        assert requirement.specifier.contains(version(name)), declaration
 
-    for name, supported in PYINFRA_REQUIREMENTS.items():
-        assert pins[name] in supported, f"{name}=={pins[name]} is incompatible with pyinfra"
+    for declaration in requires("pyinfra") or []:
+        requirement = Requirement(declaration)
+        if requirement.marker is None or requirement.marker.evaluate({"extra": ""}):
+            assert requirement.specifier.contains(version(requirement.name)), declaration
+
+
+def test_pyinfra_allows_future_stable_releases():
+    """Exclude the affected APT release without imposing a maximum version."""
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    requirement = next(
+        Requirement(item) for item in project["project"]["dependencies"]
+        if Requirement(item).name == "pyinfra"
+    )
+    assert not requirement.specifier.contains("3.11.2")
+    assert requirement.specifier.contains("3.11.3")
+    assert requirement.specifier.contains("4.0.0")
+    assert not requirement.specifier.contains("4.1.0rc1")
 
 
 def test_dependabot_updates_the_python_manifest():
-    """Retain dependency updates and reviewed compatibility constraints."""
+    """Retain dependency updates for the single manifest."""
     config = yaml.safe_load((ROOT / ".github/dependabot.yml").read_text(encoding="utf-8"))
     python = next(update for update in config["updates"] if update["package-ecosystem"] == "pip")
     assert python["directory"] == "/"
-    ignored = {entry["dependency-name"]: entry["update-types"] for entry in python["ignore"]}
-    for name in PYINFRA_REQUIREMENTS:
-        assert "version-update:semver-major" in ignored[name]
+    assert not any(entry["dependency-name"] == "pyinfra" for entry in python.get("ignore", []))
 
 
 @pytest.mark.parametrize(("target", "command", "extra"), [
     ("sync", ["sync"], True),
+    ("upgrade", ["sync", "--upgrade"], True),
     ("hooks", ["run", "pre-commit"], True),
     ("lint", ["run", "pre-commit"], True),
     ("lint-advisory", ["run", "python", "-m", "pylint"], True),
@@ -82,3 +86,5 @@ def test_make_selects_development_extra_only_for_development_tools(target, comma
             assert "--extra" not in args, args
         invocations.append(args)
     assert any(args[:len(command)] == command for args in invocations)
+    if target != "upgrade":
+        assert all("--upgrade" not in args for args in invocations)
