@@ -28,13 +28,13 @@ help:
 	@echo "  upgrade    Update Cargo dependencies"
 
 build:
-	$(CARGO) build --release
+	$(CARGO) build --locked --release
 
 debug:
-	$(CARGO) build
+	$(CARGO) build --locked
 
 run:
-	$(CARGO) run
+	$(CARGO) run --locked
 
 fmt:
 	$(CARGO) fmt --all
@@ -43,10 +43,10 @@ fmt-check:
 	$(CARGO) fmt --all -- --check
 
 lint:
-	$(CARGO) clippy --all-targets -- -D warnings
+	$(CARGO) clippy --locked --all-targets -- -D warnings
 
 test:
-	$(CARGO) test
+	$(CARGO) test --locked
 
 check: fmt-check lint test
 
