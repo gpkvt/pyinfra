@@ -79,7 +79,7 @@ def test_collect_retains_available_packages_with_unrecognized_sources(tmp_path, 
         )
 
     monkeypatch.setitem(collect.__globals__, "read_command", command)
-    args = argparse.Namespace(baseline=[], exclude=[], exclude_file=[], sync_sources=False, key_url=[])
+    args = argparse.Namespace(baseline=[], exclude=[], exclude_file=[], sync_sources=False, key_url=[], verbose=True)
     updated = collect(tmp_path, inventory, source, args)
     assert assignment(updated, "apt_packages")[0] == ["previous", "jq", "zsh"]
     output = capsys.readouterr().out
