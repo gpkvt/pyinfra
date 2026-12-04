@@ -464,14 +464,14 @@ def discover_tasks() -> list[dict[str, object]]:
     return tasks
 
 
-def configured_hosts() -> list[str]:
-    """Read enabled hosts from literal inventory declarations without executing Python."""
+def inventory_targets() -> dict[str, object]:
+    """Discover enabled hosts and supported inventory groups without executing Python."""
     tree = ast.parse((ROOT / "inventory.py").read_text(encoding="utf-8"))
     declarations = {}
     for node in tree.body:
         if isinstance(node, ast.Assign):
             for target in node.targets:
-                if isinstance(target, ast.Name) and target.id in {"_all_hosts", "disabled_hosts"}:
+                if isinstance(target, ast.Name):
                     declarations[target.id] = node.value
     hosts = declarations.get("_all_hosts")
     if not isinstance(hosts, ast.Dict) or not all(
@@ -484,7 +484,46 @@ def configured_hosts() -> list[str]:
         raise ManagerError("Could not discover literal disabled_hosts in inventory.py") from error
     if not isinstance(disabled, (set, list, tuple)) or not all(isinstance(item, str) for item in disabled):
         raise ManagerError("disabled_hosts must be a literal collection of host names")
-    return [key.value for key in hosts.keys if key.value not in disabled]
+    known = {key.value for key in hosts.keys}
+    enabled = [key.value for key in hosts.keys if key.value not in disabled]
+    enabled_set = set(enabled)
+    groups = {}
+    warnings = []
+    for name, node in declarations.items():
+        if name.startswith("_") or name == "disabled_hosts":
+            continue
+        if name == "production" and is_production_group(node):
+            groups[name] = enabled
+            continue
+        if isinstance(node, (ast.List, ast.Tuple)):
+            members = []
+            for item in node.elts:
+                if isinstance(item, ast.Tuple) and len(item.elts) == 2:
+                    item = item.elts[0]
+                if not isinstance(item, ast.Constant) or not isinstance(item.value, str):
+                    break
+                members.append(item.value)
+            else:
+                if set(members) <= known:
+                    groups[name] = list(dict.fromkeys(member for member in members if member in enabled_set))
+                    continue
+        if isinstance(node, (ast.List, ast.Tuple, ast.ListComp, ast.Call, ast.BinOp, ast.Name)):
+            warnings.append(f"Unsupported inventory group or assignment: {name}")
+    return {"hosts": enabled, "groups": groups, "warnings": warnings}
+
+
+def is_production_group(node):
+    """Recognize the repository's exact enabled-host comprehension."""
+    expected = ast.parse(
+        "[(hostname, options) for hostname, options in _all_hosts.items() "
+        "if hostname not in disabled_hosts]", mode="eval",
+    ).body
+    return ast.dump(node) == ast.dump(expected)
+
+
+def configured_hosts() -> list[str]:
+    """Retain the existing host-only backend API."""
+    return inventory_targets()["hosts"]
 
 
 def run_deployment(host: str | list[str], apply: bool = False, tasks: list[str] | None = None) -> dict[str, object]:
@@ -544,6 +583,7 @@ def main() -> int:
     sub.add_parser("catalog")
     sub.add_parser("overview")
     sub.add_parser("hosts")
+    sub.add_parser("targets")
     sub.add_parser("vault-status")
     sub.add_parser("vault-edit")
     sub.add_parser("vault-create")
@@ -585,6 +625,8 @@ def main() -> int:
             result = vault_status()
         elif args.action in ("vault-edit", "vault-create"):
             result = edit_vault(create=args.action == "vault-create")
+        elif args.action == "targets":
+            result = inventory_targets()
         elif args.action == "hosts":
             result = configured_hosts()
         elif args.action == "init-config":

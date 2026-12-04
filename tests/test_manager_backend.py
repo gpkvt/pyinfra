@@ -262,3 +262,22 @@ def test_setting_value_rejects_invalid_numeric_types(kind, value):
     spec = {"kind": kind, "default": 0, "choices": [], "label": "Test setting"}
     with pytest.raises(manager.ManagerError, match="Invalid value"):
         manager.setting_value(spec, value)
+
+
+def test_inventory_targets_discover_groups_without_evaluation(monkeypatch, tmp_path):
+    monkeypatch.setattr(manager, "ROOT", tmp_path)
+    (tmp_path / "inventory.py").write_text(
+        "disabled_hosts = {'disabled'}\n"
+        "_all_hosts = {'@local': {}, 'remote': {}, 'disabled': {}}\n"
+        "workstation = ['@local', 'disabled', '@local']\n"
+        "servers = [('remote', {'ssh_port': 22})]\n"
+        "production = [(hostname, options) for hostname, options in _all_hosts.items() if hostname not in disabled_hosts]\n"
+        "dynamic = discover()\n"
+        "raise RuntimeError('must not execute')\n", encoding="utf-8",
+    )
+    result = manager.inventory_targets()
+    assert result["hosts"] == ["@local", "remote"]
+    assert result["groups"] == {
+        "workstation": ["@local"], "servers": ["remote"], "production": ["@local", "remote"],
+    }
+    assert any("dynamic" in warning for warning in result["warnings"])

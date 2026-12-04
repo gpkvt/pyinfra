@@ -31,7 +31,16 @@
 5. Select one or more enabled hosts under **Deploy** and review **Preview (dry-run)** output.
    Applying changes is a separate two-step action.
 
-The Deploy page supports selecting one or more independently supported tasks from a grouped popup picker with an integrated search and immediately visible results. Preview is read-only and apply requires confirmation on Deploy. Full orchestration requires explicitly selecting All configured tasks. Configuration gates and initialization remain in effect. Docker services use the existing dispatcher and configured Docker/Sablier prerequisites. Partial runs exclude cleanup unless explicitly selected, and exclude manual bookmark synchronization; unconfigured services remain gated. The catalog marks supported paths with `selectable`.
+The Deploy page supports selecting one or more independently supported tasks from a grouped popup picker with an integrated search and immediately visible results. Preview is read-only and apply requires confirmation on Deploy. All configured tasks is the default for a newly opened project; choosing individual tasks switches to partial deployment. Configuration gates and initialization remain in effect. Docker services use the existing dispatcher and configured Docker/Sablier prerequisites. Partial runs exclude cleanup unless explicitly selected, and exclude manual bookmark synchronization; unconfigured services remain gated. The catalog marks supported paths with `selectable`.
+
+Inventory groups are discovered from literal host lists (including host/options
+tuples) and the repository's standard production comprehension without executing
+inventory Python. Unsupported dynamic declarations are reported. Group selection
+updates the same deduplicated enabled-host selection as individual checkboxes.
+The responsive host grid renders at most 96 hosts per page, supports hostname
+and group filtering, selected-only view and selecting all matching hosts across
+pages. Confirmation shows the exact selected names in a bounded scroll area.
+The backend validates these explicit names again before deployment.
 
 ## Local backend
 
@@ -75,7 +84,7 @@ Git. Deployment output may contain sensitive host details and is kept local.
 - Dry-run is the default; applying changes requires an explicit second action.
 - Only hosts declared in the literal `_all_hosts` inventory mapping and absent
   from the literal `disabled_hosts` collection are accepted by the backend.
-  Select individual hosts or All enabled hosts; an empty selection cannot run.
+  Select individual hosts, inventory groups or All enabled hosts; an empty selection cannot run.
   All requested hosts are validated again before execution.
 - Configuration file paths are allowlisted; symlinked config files and a
   symlinked `group_data` directory are rejected.
@@ -157,4 +166,4 @@ Settings exposes a grouped searchable schema for local and workstation settings,
 
 The Secrets page reports encrypted/plaintext file presence and opens the existing `gpg-vault` helper in COSMIC Terminal for creating or editing the vault. GPG handles passphrases; the manager never reads decrypted values or captures editor output. A launch is not a successful save: reopen the Secrets page after the terminal closes. Existing plaintext files and symlinked vault files are rejected. This initial integration requires `cosmic-term` and retains the helper's private temporary-file workflow; it is not an embedded masked secret editor.
 
-Deploy combines inventory host selection, task selection, preview, confirmation and deployment output in one page. Select All configured tasks explicitly for full deployment; add or remove individual tasks in the open picker and select Done to close it. Only deployment entrypoints are shown; internal helpers and manual utilities are excluded. Task availability depends on the target configuration; the backend preserves configuration gates. A checkout change clears cached data and invalidates earlier asynchronous results.
+Deploy combines inventory host selection, task selection, preview, confirmation and deployment output in one page. All configured tasks is selected by default for full deployment; add or remove individual tasks in the open picker and select Done to close it. Only deployment entrypoints are shown; internal helpers and manual utilities are excluded. Task availability depends on the target configuration; the backend preserves configuration gates. A checkout change clears cached data and invalidates earlier asynchronous results.
