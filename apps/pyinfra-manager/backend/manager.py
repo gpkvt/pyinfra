@@ -379,10 +379,22 @@ def run_deployment(host: str, apply: bool = False, tasks: list[str] | None = Non
     }
 
 
+def overview() -> dict[str, object]:
+    """Read only checkout metadata; never import inventory or decrypt a vault."""
+    return {
+        "hosts": configured_hosts(),
+        "tasks": len(discover_tasks()),
+        "local_config": _safe_config_path("local").is_file(),
+        "workstation_config": _safe_config_path("workstation").is_file(),
+        "vault": vault_status(),
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Pyinfra Manager local backend")
     sub = parser.add_subparsers(dest="action", required=True)
     sub.add_parser("catalog")
+    sub.add_parser("overview")
     sub.add_parser("hosts")
     sub.add_parser("vault-status")
     sub.add_parser("vault-edit")
@@ -408,6 +420,8 @@ def main() -> int:
     try:
         if args.action == "catalog":
             result = discover_tasks()
+        elif args.action == "overview":
+            result = overview()
         elif args.action == "scalar-settings":
             result = scalar_settings()
         elif args.action == "edit-setting":
