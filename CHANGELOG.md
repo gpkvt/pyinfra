@@ -38,6 +38,8 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ### Fixed
 
+- Align Pyinfra Manager settings inputs, offer system-backed locale and timezone choices, and use wrapping editable tags for list-valued settings.
+
 - Correct third-party import ordering in deployment orchestration and Mullvad Browser tasks after the repository rename.
 
 - Enable Material's offline search and local asset bundling by default; provide a standard HTTP build via `make docs-web`.

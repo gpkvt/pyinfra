@@ -9,12 +9,14 @@ import argparse
 import ast
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
 import time
+from zoneinfo import available_timezones
 
 ROOT = Path(__file__).resolve().parents[3]
 if str(ROOT) not in sys.path:
@@ -184,6 +186,30 @@ def settings_schema():
     return json.loads(Path(__file__).with_name("settings_schema.json").read_text(encoding="utf-8"))
 
 
+
+def supported_locales(path=Path("/usr/share/i18n/SUPPORTED")):
+    """Read the distribution's generatable UTF-8 locales, not just installed ones."""
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except FileNotFoundError:
+        return ["C.UTF-8"]
+    return sorted({"C.UTF-8"} | {
+        fields[0] for line in lines if len(fields := line.split()) == 2
+        and fields[1] == "UTF-8"
+        and re.fullmatch(r"[a-zA-Z0-9_@.-]+", fields[0])
+        and fields[0].upper().endswith("UTF-8")
+    })
+
+
+def system_choices(spec):
+    """Provide local system choices for the two system-backed fields."""
+    if spec["path"] == "timezone":
+        return sorted(available_timezones())
+    if spec["path"] == "locale":
+        return supported_locales()
+    return None
+
+
 def setting_node(tree, path):
     """Locate a unique assignment and literal dictionary path without evaluating code."""
     name, *keys = path.split(".")
@@ -247,6 +273,11 @@ def setting_catalog():
                     row["value"] = setting_value(spec, ast.literal_eval(node))
             except (ManagerError, ValueError, TypeError):
                 row.update(editable=False, value=None, present=True)
+        choices = system_choices(spec)
+        if choices is not None:
+            row.update(kind="choice", choices=choices)
+            if row["value"] is not None and row["value"] not in choices:
+                row["description"] += " Current value is not in the local catalog."
         result.append(row)
     return result
 
@@ -326,6 +357,9 @@ def save_settings(changes):
         if actual != change["expected"] or (node is not None) != change["present"]:
             raise ManagerError("Configuration changed externally; reload settings")
         value = setting_value(spec, change["value"])
+        choices = system_choices(spec)
+        if choices is not None and value != actual and value is not None and value not in choices:
+            raise ManagerError(f"Choose a supported {spec['label']} from the local catalog")
         sources[scope] = replace_setting(sources[scope], spec, value)
     for scope, source in sources.items():
         validate_config(source, scope)
