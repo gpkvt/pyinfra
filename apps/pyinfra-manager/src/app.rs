@@ -191,7 +191,8 @@ pub struct AppModel {
     picker_open: bool,
     settings: Vec<Value>,
     setting_edits: std::collections::BTreeMap<String, String>,
-    list_inputs: std::collections::BTreeMap<String, cosmic::widget::text_editor::Content<cosmic::Renderer>>,
+    list_inputs:
+        std::collections::BTreeMap<String, cosmic::widget::text_editor::Content<cosmic::Renderer>>,
     list_editing: std::collections::BTreeMap<String, usize>,
     settings_search: String,
     settings_open: Vec<String>,
@@ -242,7 +243,11 @@ fn apply_list_input(items: &mut Vec<String>, input: &str, editing: Option<usize>
             return false;
         }
         let value = additions.remove(0);
-        if items.iter().enumerate().any(|(i, item)| i != index && item == &value) {
+        if items
+            .iter()
+            .enumerate()
+            .any(|(i, item)| i != index && item == &value)
+        {
             return false;
         }
         items[index] = value;
@@ -961,7 +966,6 @@ impl cosmic::Application for AppModel {
                             .spacing(spacing.space_s),
                     )
                     .push(widget::text::heading("Advanced configuration"))
-
                     .push(
                         widget::button::standard("Edit host configuration")
                             .on_press_maybe((!busy).then_some(Message::OpenSettings)),
@@ -1163,7 +1167,8 @@ impl cosmic::Application for AppModel {
                         &content.text(),
                         self.list_editing.get(&id).copied(),
                     ) {
-                        self.feedback.set(Page::Settings, "Enter a unique nonempty entry.".into());
+                        self.feedback
+                            .set(Page::Settings, "Enter a unique nonempty entry.".into());
                         return Task::none();
                     }
                     self.set_list(id.clone(), items);
@@ -1283,7 +1288,16 @@ impl cosmic::Application for AppModel {
                         Page::Settings => {
                             if self.setting_edits.is_empty() {
                                 self.settings = values[0].as_array().cloned().unwrap_or_default();
-                                self.list_inputs = self.settings.iter().filter(|setting| setting["kind"] == "list").filter_map(|setting| setting["id"].as_str().map(|id| (id.to_owned(), Default::default()))).collect();
+                                self.list_inputs = self
+                                    .settings
+                                    .iter()
+                                    .filter(|setting| setting["kind"] == "list")
+                                    .filter_map(|setting| {
+                                        setting["id"]
+                                            .as_str()
+                                            .map(|id| (id.to_owned(), Default::default()))
+                                    })
+                                    .collect();
                                 self.list_editing.clear();
                             }
                         }
@@ -1334,7 +1348,11 @@ mod tests {
     #[test]
     fn list_entries_preserve_order_and_quotes() {
         let mut items = vec!["git".to_owned()];
-        assert!(apply_list_input(&mut items, "git\ncurl\nplugin, as:\"command\"", None));
+        assert!(apply_list_input(
+            &mut items,
+            "git\ncurl\nplugin, as:\"command\"",
+            None
+        ));
         assert_eq!(items, ["git", "curl", "plugin, as:\"command\""]);
         assert!(apply_list_input(&mut items, "htop", Some(1)));
         assert_eq!(items, ["git", "htop", "plugin, as:\"command\""]);
