@@ -403,3 +403,30 @@ def test_apt_source_report_rejects_unsafe_values():
     assert display_value((*base, "repository", "password"), "secret") == "[redacted]"
     assert display_value((*base, "keys", "[1]", "path"), "/etc/apt/keyrings/vendor.asc") == "'/etc/apt/keyrings/vendor.asc'"
     assert display_value((*base, "signed_by_fingerprints", "[1]"), "A" * 40 + "!") == repr("A" * 40 + "!")
+
+
+def test_apt_diff_only_omits_routine_exclusions(tmp_path, monkeypatch, capsys):
+    """No-change previews stay quiet while verbose retains exclusion reasons."""
+    apt = load("apt")
+    inventory = tmp_path / "@local.py"
+    source = "apt_packages = []\n"
+    inventory.write_text(source)
+
+    def command(*args):
+        if args[0] == "dpkg-query":
+            return "base\tno\timportant\n"
+        if args[0] == "apt-mark":
+            return "base linux-headers-6.12.57-amd64 local-only"
+        assert args[:3] == ("env", "LC_ALL=C", "apt-cache")
+        return "local-only:\n  Candidate: (none)\n"
+
+    monkeypatch.setitem(apt["collect"].__globals__, "read_command", command)
+    args = argparse.Namespace(baseline=[], exclude=[], exclude_file=[], diff=True, verbose=False)
+    assert apt["collect"](tmp_path, inventory, source, args) == source
+    assert not capsys.readouterr().out
+    args.verbose = True
+    assert apt["collect"](tmp_path, inventory, source, args) == source
+    output = capsys.readouterr().out
+    assert "Skip release-specific: linux-headers-6.12.57-amd64" in output
+    assert "Skip unavailable: local-only" in output
+    assert inventory.read_text() == source
