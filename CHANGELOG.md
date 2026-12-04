@@ -8,6 +8,8 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ### Fixed
 
+- Use UFW inventory keys as firewall rule comments, reconcile existing comments in place, and reuse suitable unique comments during reverse synchronization.
+
 - Warn about obsolete UFW inventory rules when `--remove` is omitted, without changing the additive default.
 
 - Add opt-in UFW inventory reconciliation with `--remove`; preview obsolete rules and require `--write` to remove them from the selected inventory only.
