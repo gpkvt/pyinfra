@@ -255,3 +255,10 @@ def test_settings_batch_validates_all_edits_before_writing(monkeypatch, tmp_path
             {"id": "local:password", "value": "not-allowed", "expected": None, "present": False},
         ])
     assert local.read_text(encoding="utf-8") == source
+
+
+@pytest.mark.parametrize("kind,value", [("integer", True), ("boolean", 1), ("integer", -1)])
+def test_setting_value_rejects_invalid_numeric_types(kind, value):
+    spec = {"kind": kind, "default": 0, "choices": [], "label": "Test setting"}
+    with pytest.raises(manager.ManagerError, match="Invalid value"):
+        manager.setting_value(spec, value)

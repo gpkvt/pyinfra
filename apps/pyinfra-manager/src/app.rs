@@ -197,7 +197,10 @@ fn setting_text(setting: &Value) -> String {
     if value.is_null() {
         String::new()
     } else {
-        value.as_str().map(str::to_owned).unwrap_or_else(|| value.to_string())
+        value
+            .as_str()
+            .map(str::to_owned)
+            .unwrap_or_else(|| value.to_string())
     }
 }
 
@@ -489,8 +492,11 @@ impl AppModel {
         let description = setting["description"].as_str().unwrap_or("");
         let scope = setting["scope"].as_str().unwrap_or("");
         let kind = setting["kind"].as_str().unwrap_or("");
-        let original = setting_text(setting);
-        let value = self.setting_edits.get(id).unwrap_or(&original);
+        let value = self
+            .setting_edits
+            .get(id)
+            .cloned()
+            .unwrap_or_else(|| setting_text(setting));
         let input: Element<'_, Message> = if setting["editable"].as_bool() != Some(true) {
             widget::text("Use external editor").into()
         } else if kind == "boolean" {
@@ -502,10 +508,7 @@ impl AppModel {
                 _ => 0,
             };
             widget::dropdown(choices, Some(selected), move |index| {
-                Message::SettingChanged(
-                    name.clone(),
-                    ["", "false", "true"][index].into(),
-                )
+                Message::SettingChanged(name.clone(), ["", "false", "true"][index].into())
             })
             .into()
         } else if kind == "choice" {
@@ -518,7 +521,7 @@ impl AppModel {
                     .flatten()
                     .filter_map(|item| item.as_str().map(str::to_owned)),
             );
-            let selected = choices.iter().position(|item| item == value);
+            let selected = choices.iter().position(|item| item == &value);
             let options = choices.clone();
             widget::dropdown(choices, selected, move |index| {
                 Message::SettingChanged(name.clone(), options[index].clone())
@@ -527,7 +530,11 @@ impl AppModel {
         } else {
             let name = id.to_owned();
             widget::text_input(
-                if kind == "list" { "JSON string list" } else { "" },
+                if kind == "list" {
+                    "JSON string list"
+                } else {
+                    ""
+                },
                 value,
             )
             .on_input(move |value| Message::SettingChanged(name.clone(), value))
@@ -773,19 +780,22 @@ impl cosmic::Application for AppModel {
                         .filter(|setting| {
                             setting["group"].as_str() == Some(group)
                                 && (query.is_empty()
-                                    || ["group", "label", "description", "path"].iter().any(|key| {
-                                        setting[*key]
-                                            .as_str()
-                                            .unwrap_or("")
-                                            .to_lowercase()
-                                            .contains(&query)
-                                    }))
+                                    || ["group", "label", "description", "path"].iter().any(
+                                        |key| {
+                                            setting[*key]
+                                                .as_str()
+                                                .unwrap_or("")
+                                                .to_lowercase()
+                                                .contains(&query)
+                                        },
+                                    ))
                         })
                         .collect();
                     if matches.is_empty() {
                         continue;
                     }
-                    let open = !query.is_empty() || self.settings_open.iter().any(|item| item == group);
+                    let open =
+                        !query.is_empty() || self.settings_open.iter().any(|item| item == group);
                     let mut section = widget::settings::section().add(
                         widget::button::standard(format!(
                             "{} {}",
@@ -815,11 +825,10 @@ impl cosmic::Application for AppModel {
                                 ),
                             )
                             .push(
-                                widget::button::standard("Reset")
-                                    .on_press_maybe(
-                                        (!busy && !self.setting_edits.is_empty())
-                                            .then_some(Message::ResetSettings),
-                                    ),
+                                widget::button::standard("Reset").on_press_maybe(
+                                    (!busy && !self.setting_edits.is_empty())
+                                        .then_some(Message::ResetSettings),
+                                ),
                             )
                             .spacing(spacing.space_s),
                     )
@@ -972,7 +981,11 @@ impl cosmic::Application for AppModel {
             }
             Message::CancelApply => self.confirm_apply = false,
             Message::SettingChanged(name, value) => {
-                if let Some(setting) = self.settings.iter().find(|item| item["id"].as_str() == Some(&name)) {
+                if let Some(setting) = self
+                    .settings
+                    .iter()
+                    .find(|item| item["id"].as_str() == Some(&name))
+                {
                     if value == setting_text(setting) {
                         self.setting_edits.remove(&name);
                     } else {
@@ -1009,7 +1022,10 @@ impl cosmic::Application for AppModel {
                     }
                     return self.execute(
                         Page::Settings,
-                        vec!["save-settings".into(), serde_json::json!(changes).to_string()],
+                        vec![
+                            "save-settings".into(),
+                            serde_json::json!(changes).to_string(),
+                        ],
                     );
                 }
             }
@@ -1108,7 +1124,11 @@ impl cosmic::Application for AppModel {
             }
             Message::Finished(page, result) => {
                 self.running = false;
-                if page == Page::Settings && result.as_ref().is_ok_and(|message| message == "Settings saved." || message == "No changes needed.") {
+                if page == Page::Settings
+                    && result.as_ref().is_ok_and(|message| {
+                        message == "Settings saved." || message == "No changes needed."
+                    })
+                {
                     self.setting_edits.clear();
                 }
                 self.feedback.set(

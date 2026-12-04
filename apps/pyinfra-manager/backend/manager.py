@@ -218,8 +218,8 @@ def setting_value(spec, value):
     if value is None and spec["default"] is None:
         return value
     valid = (
-        (kind == "boolean" and type(value) is bool)
-        or (kind == "integer" and type(value) is int and value >= 0)
+        (kind == "boolean" and isinstance(value, bool))
+        or (kind == "integer" and isinstance(value, int) and not isinstance(value, bool) and value >= 0)
         or (kind == "text" and isinstance(value, str))
         or (kind == "choice" and value in spec["choices"])
         or (kind == "list" and isinstance(value, list) and all(isinstance(item, str) for item in value))
