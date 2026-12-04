@@ -145,3 +145,7 @@ Navigation uses a sidebar. Backend results stay on the page that initiated the o
 ## Basic settings editor
 
 Settings can display and change existing literal assignments for hostname, timezone, locale, editor, visual_editor, zsh, tmux and powerline. Enter true or false for boolean options. Comments and unrelated source are preserved; computed values and unsupported settings require the external editor. Saving uses the existing private backup and atomic replacement mechanism (an existing fixed backup must be reviewed and moved before another changed save).
+
+## Secrets
+
+The Secrets page reports encrypted/plaintext file presence and opens the existing `gpg-vault` helper in COSMIC Terminal for creating or editing the vault. GPG handles passphrases; the manager never reads decrypted values or captures editor output. A launch is not a successful save: refresh status after the terminal closes. Existing plaintext files and symlinked vault files are rejected. This initial integration requires `cosmic-term` and retains the helper's private temporary-file workflow; it is not an embedded masked secret editor.

@@ -137,3 +137,30 @@ def test_scalar_edit_rejects_nonliteral_and_unknown_settings(monkeypatch, tmp_pa
         with pytest.raises(manager.ManagerError):
             manager.edit_scalar_setting(name, "value")
     assert target.read_text(encoding="utf-8") == source
+
+
+def test_vault_edit_launches_existing_helper_without_capturing_secrets(monkeypatch, tmp_path):
+    monkeypatch.setattr(manager, "ROOT", tmp_path)
+    (tmp_path / "secrets.json.gpg").write_bytes(b"ciphertext")
+    helper = tmp_path / "files/scripts/gpg-vault"
+    helper.parent.mkdir(parents=True)
+    helper.touch()
+    monkeypatch.setattr(manager.shutil, "which", lambda _name: "/usr/bin/cosmic-term")
+    calls = []
+    monkeypatch.setattr(manager.subprocess, "Popen", lambda *args, **kwargs: calls.append((args, kwargs)))
+    assert manager.edit_vault() == {"launched": True}
+    args, kwargs = calls[0]
+    assert args[0][-2:] == [str(helper), "edit"]
+    assert kwargs["stdout"] == manager.subprocess.DEVNULL
+    assert kwargs["stderr"] == manager.subprocess.DEVNULL
+    assert (tmp_path / "secrets.json.gpg").read_bytes() == b"ciphertext"
+
+
+def test_vault_edit_rejects_plaintext_and_existing_create(monkeypatch, tmp_path):
+    monkeypatch.setattr(manager, "ROOT", tmp_path)
+    (tmp_path / "secrets.json.gpg").touch()
+    with pytest.raises(manager.ManagerError, match="already exists"):
+        manager.edit_vault(create=True)
+    (tmp_path / "secrets.json").touch()
+    with pytest.raises(manager.ManagerError, match="Plaintext"):
+        manager.edit_vault()

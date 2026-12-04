@@ -183,6 +183,39 @@ def scalar_settings() -> dict[str, object]:
     return result
 
 
+def vault_status() -> dict[str, bool]:
+    """Report file presence only, never decrypt credentials."""
+    encrypted = ROOT / "secrets.json.gpg"
+    plaintext = ROOT / "secrets.json"
+    if encrypted.is_symlink() or plaintext.is_symlink():
+        raise ManagerError("Refusing symlinked vault files")
+    return {"encrypted": encrypted.is_file(), "plaintext": plaintext.exists()}
+
+
+def edit_vault(create: bool = False) -> dict[str, bool]:
+    """Launch the existing interactive vault helper in a dedicated terminal."""
+    status = vault_status()
+    if status["plaintext"]:
+        raise ManagerError("Plaintext secrets exist; resolve them before editing the vault")
+    if status["encrypted"] == create:
+        raise ManagerError("Vault already exists" if create else "Encrypted vault does not exist")
+    terminal = shutil.which("cosmic-term")
+    if terminal is None:
+        raise ManagerError("COSMIC Terminal is required for interactive vault editing")
+    helper = ROOT / "files/scripts/gpg-vault"
+    if not helper.is_file():
+        raise ManagerError("Vault helper is missing")
+    # Do not capture terminal output or pass decrypted values through the manager.
+    # The terminal is intentionally detached; the manager must not wait for it.
+    subprocess.Popen(  # pylint: disable=consider-using-with
+        [terminal, "-e", "bash", str(helper), "create" if create else "edit"],
+        cwd=ROOT, stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    return {"launched": True}
+
+
 def _is_include(call: ast.Call) -> bool:
     return (
         isinstance(call.func, ast.Attribute) and call.func.attr == "include"
@@ -351,6 +384,9 @@ def main() -> int:
     sub = parser.add_subparsers(dest="action", required=True)
     sub.add_parser("catalog")
     sub.add_parser("hosts")
+    sub.add_parser("vault-status")
+    sub.add_parser("vault-edit")
+    sub.add_parser("vault-create")
     sub.add_parser("scalar-settings")
     edit = sub.add_parser("edit-setting")
     edit.add_argument("name", choices=EDITABLE_SETTINGS)
@@ -376,6 +412,10 @@ def main() -> int:
             result = scalar_settings()
         elif args.action == "edit-setting":
             result = {"changed": edit_scalar_setting(args.name, args.value)}
+        elif args.action == "vault-status":
+            result = vault_status()
+        elif args.action in ("vault-edit", "vault-create"):
+            result = edit_vault(create=args.action == "vault-create")
         elif args.action == "hosts":
             result = configured_hosts()
         elif args.action == "init-config":

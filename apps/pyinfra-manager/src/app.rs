@@ -103,6 +103,7 @@ pub enum Page {
     Overview,
     Tasks,
     Settings,
+    Secrets,
     Deploy,
 }
 
@@ -111,6 +112,7 @@ struct PageFeedback {
     overview: String,
     tasks: String,
     settings: String,
+    secrets: String,
     deploy: String,
 }
 
@@ -120,6 +122,7 @@ impl PageFeedback {
             Page::Overview => &self.overview,
             Page::Tasks => &self.tasks,
             Page::Settings => &self.settings,
+            Page::Secrets => &self.secrets,
             Page::Deploy => &self.deploy,
         }
     }
@@ -129,6 +132,7 @@ impl PageFeedback {
             Page::Overview => &mut self.overview,
             Page::Tasks => &mut self.tasks,
             Page::Settings => &mut self.settings,
+            Page::Secrets => &mut self.secrets,
             Page::Deploy => &mut self.deploy,
         } = output;
     }
@@ -150,6 +154,9 @@ pub enum Message {
     SettingNameChanged(String),
     SettingValueChanged(String),
     SaveScalarSetting,
+    VaultStatus,
+    VaultEdit,
+    VaultCreate,
     PreviewDeployment,
     RequestApply,
     ConfirmApply,
@@ -292,10 +299,11 @@ impl cosmic::Application for AppModel {
         let heading = widget::text::title1("Pyinfra Manager");
         let project_input = widget::text_input("Repository checkout", &self.project_path)
             .on_input(Message::ProjectPathChanged);
-        let navigation = widget::column::with_capacity(4)
+        let navigation = widget::column::with_capacity(5)
             .push(widget::button::text("Overview").on_press(Message::Navigate(Page::Overview)))
             .push(widget::button::text("Tasks").on_press(Message::Navigate(Page::Tasks)))
             .push(widget::button::text("Settings").on_press(Message::Navigate(Page::Settings)))
+            .push(widget::button::text("Secrets").on_press(Message::Navigate(Page::Secrets)))
             .push(widget::button::text("Deploy").on_press(Message::Navigate(Page::Deploy)))
             .spacing(8);
 
@@ -346,6 +354,14 @@ impl cosmic::Application for AppModel {
                     widget::button::text("Validate both settings files")
                         .on_press(Message::ValidateSettings),
                 )
+                .into(),
+            Page::Secrets => widget::column::with_capacity(6)
+                .push(widget::text::title2("Encrypted secrets"))
+                .push(widget::text("Credentials are managed by the existing GPG vault helper."))
+                .push(widget::text("Editing opens a separate private terminal. Refresh status after closing it."))
+                .push(widget::button::text("Check vault status").on_press(Message::VaultStatus))
+                .push(widget::button::text("Edit encrypted vault").on_press(Message::VaultEdit))
+                .push(widget::button::text("Create encrypted vault").on_press(Message::VaultCreate))
                 .into(),
             Page::Deploy => widget::column::with_capacity(5)
                 .push(widget::text::title2("Deployment"))
@@ -483,6 +499,20 @@ impl cosmic::Application for AppModel {
                 return Task::perform(
                     backend_command(self.project_path.clone(), args),
                     |output| Message::BackendOutput(Page::Settings, output),
+                )
+                .map(cosmic::Action::App);
+            }
+            Message::VaultStatus | Message::VaultEdit | Message::VaultCreate => {
+                let action = match message {
+                    Message::VaultEdit => "vault-edit",
+                    Message::VaultCreate => "vault-create",
+                    _ => "vault-status",
+                };
+                self.running = Some(Page::Secrets);
+                self.feedback.set(Page::Secrets, String::new());
+                return Task::perform(
+                    backend_command(self.project_path.clone(), vec![action.into()]),
+                    |output| Message::BackendOutput(Page::Secrets, output),
                 )
                 .map(cosmic::Action::App);
             }
