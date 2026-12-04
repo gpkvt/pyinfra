@@ -8,6 +8,8 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ### Fixed
 
+- Add opt-in UFW inventory reconciliation with `--remove`; preview obsolete rules and require `--write` to remove them from the selected inventory only.
+
 - Prevent UFW reverse synchronization from importing incoming Samba allowances, including unrestricted TCP 445 and legacy NetBIOS ports; preserve explicit denies and existing inventory.
 
 - Make synchronization diffs reviewable: show ordinary configuration values without display allowlists and group complete UFW rules; retain credential detection and write protection.
