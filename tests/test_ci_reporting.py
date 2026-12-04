@@ -29,5 +29,5 @@ def test_ci_summary_excludes_failure_values_and_parameter_ids(tmp_path):
     assert suite.attrib == {"name": "pytest", "tests": "4", "failures": "1", "errors": "1", "skipped": "1"}
     assert suite.find("./testcase[@name='test_failure']/failure") is not None
     assert suite.find("./testcase[@name='test_error']/error") is not None
-    assert "uv run pytest -k test_failure" in summary
-    assert "uv run pytest -k test_error" in summary
+    assert "uv run --extra dev pytest -k test_failure" in summary
+    assert "uv run --extra dev pytest -k test_error" in summary

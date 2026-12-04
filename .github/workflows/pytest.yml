@@ -36,7 +36,7 @@ jobs:
           key: >-
             ${{ runner.os }}-uv-3.12-${{ hashFiles('pyproject.toml') }}
       - name: Install development dependencies
-        run: uv sync --dev
+        run: uv sync --extra dev
       - name: Run pytest
         id: pytest
         run: make test

@@ -41,7 +41,7 @@ def summarize(source, destination):
         lines.extend(["", "### Failed cases", "",
                       "| Test | Result | Reproduce |", "| --- | --- | --- |"])
         for module, name, tag in sorted(set(failures)):
-            lines.append(f"| {module}.{name} | {tag} | uv run pytest -k {name} |")
+            lines.append(f"| {module}.{name} | {tag} | uv run --extra dev pytest -k {name} |")
     return "\n".join(lines) + "\n"
 
 

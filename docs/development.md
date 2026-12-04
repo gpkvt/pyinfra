@@ -19,11 +19,11 @@ This guide covers local development, validation and the conventions used when ex
 
 The project requires Python 3.12 or newer. Runtime dependencies and development tools are declared only in `pyproject.toml`, using exact version pins. uv generates a local `uv.lock`, which is ignored by Git. Fresh installations may resolve different indirect dependency versions; the project does not guarantee a fully reproducible transitive dependency graph.
 
-Install [uv](https://docs.astral.sh/uv/) if it is not already available, then synchronize the environment:
+Use your distribution's [uv](https://docs.astral.sh/uv/) package (0.4.21 or newer). Development tools are declared as standard optional dependencies in `pyproject.toml`, so older uv versions that lack dependency-group support can install them. Synchronize the environment:
 
 ```bash
-uv sync --dev
-uv run pre-commit install
+uv sync --extra dev
+uv run --extra dev pre-commit install
 ```
 
 Activate the created virtual environment when running commands interactively:
@@ -32,7 +32,9 @@ Activate the created virtual environment when running commands interactively:
 source .venv/bin/activate
 ```
 
-After changing dependencies in `pyproject.toml`, run `make sync` and `make check`. Use `uv add PACKAGE` for runtime dependencies and `uv add --dev PACKAGE` for development dependencies, retaining exact version pins. Existing pip-based setups can install runtime dependencies using `pip install .` instead of the removed requirements files; development setups should use uv.
+Plain `uv sync` installs runtime dependencies only and can remove development tools. The development Makefile targets select `--extra dev` explicitly; deployment targets do not require the extra. No uv self-update is required.
+
+After changing dependencies in `pyproject.toml`, run `make sync` and `make check`. Use `uv add PACKAGE` for runtime dependencies and `uv add --optional dev PACKAGE` for development dependencies, retaining exact version pins. Existing pip-based setups can install runtime dependencies using `pip install .` instead of the removed requirements files; development setups should use uv.
 
 ## Makefile shortcuts
 
@@ -40,7 +42,7 @@ The repository root includes a `Makefile` for common development and deployment 
 
 | Target | Purpose |
 | --- | --- |
-| `make sync` | Run `uv sync --dev`. |
+| `make sync` | Run `uv sync --extra dev`. |
 | `make hooks` | Install the pre-commit Git hooks. |
 | `make lint` | Run required pre-commit hooks against tracked files. |
 | `make lint-advisory` | Report complexity findings without making them required merge checks. |
@@ -65,18 +67,18 @@ You can also override `INVENTORY`, `DEPLOY`, `UV`, `PYTHON`, `PYTEST`, `PRE_COMM
 Run all configured hooks:
 
 ```bash
-uv run pre-commit run --all-files
+uv run --extra dev pre-commit run --all-files
 ```
 
 Run one hook:
 
 ```bash
-uv run pre-commit run pylint --all-files
-uv run pre-commit run check-yaml --all-files
-uv run pre-commit run check-json --all-files
+uv run --extra dev pre-commit run pylint --all-files
+uv run --extra dev pre-commit run check-yaml --all-files
+uv run --extra dev pre-commit run check-json --all-files
 ```
 
-Run Pylint directly with `uv run python -m pylint *.py` for the root Python files, or use the Pylint hook for all tracked Python files. The hook uses the project environment and repository root so runtime imports are checked. The standalone subtitle translator uses a separately documented environment; only its optional dependency imports are exempt from import-error checking. Narrow exceptions for pyinfra's decorated operation return values and custom fact signatures preserve static checks elsewhere. Pylint's version and required-rule configuration are declared in `pyproject.toml`; hook definitions and other hook versions are in `.pre-commit-config.yaml`. The complexity thresholds for branches, returns, local variables, arguments and statements remain visible through `make lint-advisory`, but do not block merges. Import errors, undefined variables and other previously required checks remain required.
+Run Pylint directly with `uv run --extra dev python -m pylint *.py` for the root Python files, or use the Pylint hook for all tracked Python files. The hook uses the project environment and repository root so runtime imports are checked. The standalone subtitle translator uses a separately documented environment; only its optional dependency imports are exempt from import-error checking. Narrow exceptions for pyinfra's decorated operation return values and custom fact signatures preserve static checks elsewhere. Pylint's version and required-rule configuration are declared in `pyproject.toml`; hook definitions and other hook versions are in `.pre-commit-config.yaml`. The complexity thresholds for branches, returns, local variables, arguments and statements remain visible through `make lint-advisory`, but do not block merges. Import errors, undefined variables and other previously required checks remain required.
 
 ## Run the test suite
 
@@ -86,11 +88,11 @@ Run the mocked task regression tests in the synchronized development environment
 make test
 ```
 
-The tests stub pyinfra host, fact and operation APIs. They check task-module evaluation and selected helper behavior without connecting to or changing a real host. Run these checks locally before submitting a pull request. GitHub Actions invokes the same `make test`, `make lint` and `make docs` commands on pull requests and changes to `main`; the real deployment test is restricted to temporary fixture files, not personal or production systems. Required failures remain blocking. CI cancels superseded validation runs, caches uv dependencies and pins the development-tool versions. Dependabot uses the pip ecosystem to update the Python manifest; CI resolves dependencies from that manifest and checks the installed explicit versions.
+The tests stub pyinfra host, fact and operation APIs. They check task-module evaluation and selected helper behavior without connecting to or changing a real host. Run these checks locally before submitting a pull request. GitHub Actions invokes the same `make test`, `make lint` and `make docs` commands on pull requests and changes to `main`; the real deployment test is restricted to temporary fixture files, not personal or production systems. Required failures remain blocking. CI cancels superseded validation runs, caches uv dependencies and pins the development-tool versions. The documentation check runs with both uv 0.4.21 and the current CI uv pin to exercise compatibility with older distribution packages. Dependabot uses the pip ecosystem to update the Python manifest; CI resolves dependencies from that manifest and checks the installed explicit versions.
 
 The website changelog is generated directly from the root `CHANGELOG.md` by a MkDocs hook. Edit only that source; no duplicate Markdown file is maintained under `docs/`.
 
-Check the documentation site with `make docs` (MkDocs Material is included in the development dependency group). Publishing to GitHub Pages is **manual only**: open the repository's **Actions** tab, select **Publish GitHub Pages**, and click **Run workflow**. The publishing job checks out `main`, builds the site with `make docs` (strict MkDocs validation), and updates the `gh-pages` branch. There is no publication on push or pull request. For local desktop application builds, see [Pyinfra Manager](pyinfra-manager.md).
+Check the documentation site with `make docs` (MkDocs Material is included in the `dev` optional dependency extra). Publishing to GitHub Pages is **manual only**: open the repository's **Actions** tab, select **Publish GitHub Pages**, and click **Run workflow**. The publishing job checks out `main`, builds the site with `make docs` (strict MkDocs validation), and updates the `gh-pages` branch. There is no publication on push or pull request. For local desktop application builds, see [Pyinfra Manager](pyinfra-manager.md).
 
 The coverage inventory in `.github/ci/task_coverage.json` enumerates every Python task module and every file under `files/scripts/` and `scripts/`. The `tests/test_task_coverage.py` checks that the inventory cannot silently omit new or removed files, that every task module is explicitly classified, and that Python and shell utility sources pass syntax validation. It also evaluates every deployment module in a mocked pyinfra context with safe fixtures and requires each module to schedule at least one operation; dispatchers must include at least one child task. The `helper` classification is reserved for shared code that does not itself schedule pyinfra operations. These module smoke tests validate deployment preparation and operation scheduling, not changes on a live host. Use a disposable target for any real deployment validation. Measured line and branch coverage replaces the manual function-to-test map. `make test` reports uncovered lines and writes `reports/coverage.xml`; CI retains the report for seven days. The initial coverage baseline is informational until reviewed, rather than an arbitrary minimum. All existing behavioral tests and task-level coverage checks remain required.
 
@@ -100,13 +102,13 @@ The pyinfra harness returns independent mutable operation results, and `any_chan
 
 ## Diagnosing CI failures
 
-The Actions run summary identifies the result of each required check and the advisory complexity step. Pytest uses concise tracebacks and produces a JUnit report under the ignored `reports/` directory. CI uploads only a sanitized report with test identities and statuses; assertion values, captured output and parameter IDs are omitted. Use the full job log or reproduce a failing test locally with `uv run pytest -k TEST_NAME`. Test fixtures must use synthetic values only. If dependency setup or collection fails before pytest can write a report, the summary directs you to the setup and collection steps.
+The Actions run summary identifies the result of each required check and the advisory complexity step. Pytest uses concise tracebacks and produces a JUnit report under the ignored `reports/` directory. CI uploads only a sanitized report with test identities and statuses; assertion values, captured output and parameter IDs are omitted. Use the full job log or reproduce a failing test locally with `uv run --extra dev pytest -k TEST_NAME`. Test fixtures must use synthetic values only. If dependency setup or collection fails before pytest can write a report, the summary directs you to the setup and collection steps.
 
 Run `make check` before pushing. Distinguish application regressions from assertion defects, environment failures and advisory maintainability findings. Fix behavior rather than removing checks to obtain a passing result.
 
 ## Deployment validation
 
-The pytest suite includes a real pyinfra integration test for COSMIC appearance, using only an isolated temporary home and a generated inventory without sudo. It checks dry-run safety, first deployment, permissions, zero-change repeat deployment and repair of drift. Run it separately with `uv run pytest tests/test_real_deployment.py -q`. Docker image inspection regression tests execute the generated shell against controlled Docker responses, including missing containers, stale images and inspection failures. They do not start containers. Other tasks continue to use mocked regression tests; full service and Docker lifecycle integration coverage remains a separate goal. For infrastructure changes, review a pyinfra dry run against a disposable or otherwise recoverable target before applying changes. A second deployment against an already-converged target should report no changes. Do not use production hosts as test targets.
+The pytest suite includes a real pyinfra integration test for COSMIC appearance, using only an isolated temporary home and a generated inventory without sudo. It checks dry-run safety, first deployment, permissions, zero-change repeat deployment and repair of drift. Run it separately with `uv run --extra dev pytest tests/test_real_deployment.py -q`. Docker image inspection regression tests execute the generated shell against controlled Docker responses, including missing containers, stale images and inspection failures. They do not start containers. Other tasks continue to use mocked regression tests; full service and Docker lifecycle integration coverage remains a separate goal. For infrastructure changes, review a pyinfra dry run against a disposable or otherwise recoverable target before applying changes. A second deployment against an already-converged target should report no changes. Do not use production hosts as test targets.
 
 ## Configured checks
 
@@ -162,8 +164,8 @@ Some hooks modify files automatically. Review the resulting diff after running t
 - [ ] No real credentials, private keys, host-specific identifiers or personal data were added.
 - [ ] Operations have been reviewed for privilege, destructive effects and remote lockout risk.
 - [ ] Dry-run output has been reviewed on a suitable target.
-- [ ] `pre-commit run --all-files` passes.
-- [ ] `uv run pytest tests/ -v` passes.
+- [ ] `uv run --extra dev pre-commit run --all-files` passes.
+- [ ] `uv run --extra dev pytest tests/ -v` passes.
 - [ ] README and relevant documentation have been updated.
 
 See [CONTRIBUTING.md](https://github.com/gpkvt/pyinfra/blob/main/CONTRIBUTING.md) for repository contribution guidance.

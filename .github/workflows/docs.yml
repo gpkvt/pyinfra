@@ -36,7 +36,7 @@ jobs:
           key: >-
             ${{ runner.os }}-uv-3.12-${{ hashFiles('pyproject.toml') }}
       - name: Install development dependencies
-        run: uv sync --dev
+        run: uv sync --extra dev
       - name: Validate documentation
         id: docs
         run: make docs
@@ -48,3 +48,27 @@ jobs:
           printf '## %s\n\n- Outcome: %s\n- Reproduce: %s\n' \
             'Strict documentation build' "$CHECK_OUTCOME" '`make docs`' \
             >> "$GITHUB_STEP_SUMMARY"
+
+  legacy-uv:
+    name: Strict MkDocs build (uv 0.4.21)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Install distribution-compatible uv
+        run: python -m pip install uv==0.4.21
+      - name: Cache uv dependencies
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/uv
+          key: >-
+            ${{ runner.os }}-uv-0.4.21-3.12-${{ hashFiles('pyproject.toml') }}
+      - name: Install development dependencies
+        run: uv sync --extra dev
+      - name: Validate documentation
+        run: make docs

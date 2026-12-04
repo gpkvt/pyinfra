@@ -1,12 +1,15 @@
 """Regression tests for the single Python dependency manifest."""
 
+import shlex
+import subprocess
 import tomllib
-from pathlib import Path
 from importlib.metadata import version
+from pathlib import Path
 
 from packaging.requirements import Requirement
 from packaging.specifiers import SpecifierSet
 from packaging.utils import canonicalize_name
+import pytest
 import yaml
 
 
@@ -20,7 +23,7 @@ PYINFRA_REQUIREMENTS = {
 def test_declared_dependencies_are_exactly_pinned_and_installed():
     """Validate actual installed versions against the single manifest."""
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    declarations = project["project"]["dependencies"] + project["dependency-groups"]["dev"]
+    declarations = project["project"]["dependencies"] + project["project"]["optional-dependencies"]["dev"]
     pins = {}
     for declaration in declarations:
         requirement = Requirement(declaration)
@@ -44,3 +47,37 @@ def test_dependabot_updates_the_python_manifest():
     ignored = {entry["dependency-name"]: entry["update-types"] for entry in python["ignore"]}
     for name in PYINFRA_REQUIREMENTS:
         assert "version-update:semver-major" in ignored[name]
+
+
+@pytest.mark.parametrize(("target", "command", "extra"), [
+    ("sync", ["sync"], True),
+    ("hooks", ["run", "pre-commit"], True),
+    ("lint", ["run", "pre-commit"], True),
+    ("lint-advisory", ["run", "python", "-m", "pylint"], True),
+    ("test", ["run", "python", "-m", "pytest"], True),
+    ("docs", ["run", "mkdocs"], True),
+    ("compile", ["run", "python", "-m", "compileall"], True),
+    ("dry-run", ["run", "pyinfra"], False),
+    ("deploy", ["run", "pyinfra"], False),
+])
+def test_make_selects_development_extra_only_for_development_tools(target, command, extra, monkeypatch):
+    """Expand Makefile recipes without running installs or deployments."""
+    for variable in ("PYTHON", "PYTEST", "PRE_COMMIT", "MKDOCS", "PYINFRA", "MAKEFLAGS", "MFLAGS"):
+        monkeypatch.delenv(variable, raising=False)
+    result = subprocess.run(
+        ["make", "-n", "-f", str(ROOT / "Makefile"), "UV=uv-test", target],
+        cwd=ROOT, capture_output=True, text=True, check=True,
+    )
+    invocations = []
+    for line in result.stdout.splitlines():
+        if "uv-test" not in line:
+            continue
+        tokens = shlex.split(line.removesuffix("\\"))
+        args = tokens[tokens.index("uv-test") + 1:]
+        if extra:
+            assert args[1:3] == ["--extra", "dev"], args
+            args = args[:1] + args[3:]
+        else:
+            assert "--extra" not in args, args
+        invocations.append(args)
+    assert any(args[:len(command)] == command for args in invocations)

@@ -7,13 +7,13 @@ bug reports.
 ## Development environment
 
 The project requires Python 3.12 or newer. Runtime dependencies are declared
-in `pyproject.toml`; development tools are in its `dev` dependency group.
-Use [uv](https://docs.astral.sh/uv/) to create the reproducible local
-environment:
+in `pyproject.toml`; development tools are in its `dev` optional dependency extra.
+Use your distribution's [uv](https://docs.astral.sh/uv/) package (0.4.21 or
+newer) to create the local environment:
 
 ```bash
-uv sync --dev
-uv run pre-commit install
+uv sync --extra dev
+uv run --extra dev pre-commit install
 ```
 
 Activate the environment when running tools interactively:
@@ -22,7 +22,7 @@ Activate the environment when running tools interactively:
 source .venv/bin/activate
 ```
 
-After changing dependencies, run `uv sync --dev`. Keep exact dependency pins in
+After changing dependencies, run `uv sync --extra dev`. Keep exact dependency pins in
 `pyproject.toml`; the locally generated `uv.lock` is ignored by Git. Fresh
 environments can resolve different indirect dependency versions.
 
