@@ -95,7 +95,7 @@ def run_sync(collector, argv=None, options=None):
         original = inventory.read_bytes().decode("utf-8")
         args.withheld = {}
         updated = collector(root, inventory, original, args)
-        finish(inventory, original, updated, args.write, diff=args.diff, show_secrets=args.show_secrets,
+        finish(inventory, original, updated, args.write, diff=args.diff, verbose=args.verbose, show_secrets=args.show_secrets,
                withheld=getattr(args, 'withheld', None))
     except (OSError, ValueError, TypeError, KeyError, SyntaxError, subprocess.SubprocessError):
         parser.exit(1, "Synchronization failed; check source availability and literal inventory configuration.\n")

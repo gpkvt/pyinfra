@@ -9,7 +9,7 @@ import re
 import shlex
 import subprocess
 
-from sync_common import add_sync_arguments, destination, finish, repository_root
+from sync_common import add_sync_arguments, destination, finish, report_discovery, repository_root
 
 APPLICATIONS = {"chromecast-dlna": "cast", "kdeconnect": "kdeconnect",
                 "localsend": "localsend", "ssh": "22/tcp"}
@@ -174,11 +174,11 @@ def main(argv=None):
         managed = managed_rules(root, inventory, original)
         additions, counts = select_rules(read_rules(), managed, profile_names(root))
         updated = update_inventory(original, additions)
-        print(f"UFW rules: {len(additions)} to import, {counts['managed']} managed/excluded, "
+        report_discovery(args, f"UFW rules: {len(additions)} to import, {counts['managed']} managed/excluded, "
               f"{counts['duplicate']} duplicates, {counts['unsupported']} unsupported/skipped.")
         if counts["unsupported"]:
             print("Warning: unsupported rules were left untouched; review them using ufw show added.")
-        finish(inventory, original, updated, args.write, diff=args.diff, show_secrets=args.show_secrets)
+        finish(inventory, original, updated, args.write, diff=args.diff, verbose=args.verbose, show_secrets=args.show_secrets)
     except (OSError, ValueError, SyntaxError, KeyError, TypeError, subprocess.SubprocessError):
         parser.exit(1, "UFW sync failed; check inventory mappings, permissions and UFW availability.\n")
 

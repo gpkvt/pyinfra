@@ -5,6 +5,7 @@ import ipaddress
 import re
 from pathlib import Path
 
+from sync_common import report_discovery
 from sync_inventory import configured, merge_additions, run_sync
 
 
@@ -43,7 +44,7 @@ def collect(root, inventory, source, args):
     excluded = {str(ipaddress.ip_address(key))
                 for mapping in configured(root, inventory, source, "hostnames") for key in mapping}
     additions = parse_hosts(args.hosts_file.read_text(encoding="utf-8"), excluded)
-    print(f"Hosts: {len(additions)} address mappings to import.")
+    report_discovery(args, f"Hosts: {len(additions)} address mappings to import.")
     return merge_additions(source, "hostnames", additions)
 
 

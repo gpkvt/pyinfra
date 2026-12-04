@@ -5,6 +5,7 @@ import re
 import shlex
 from pathlib import Path
 
+from sync_common import report_discovery
 from sync_inventory import assignment, configured, merge_additions, replace_value, run_sync
 
 
@@ -74,7 +75,7 @@ def collect(root, inventory, source, args):
             print(f"  Preserve configured: {name} (differs from system)")
     managed = {key for mapping in configured(root, inventory, source, "sysctl") for key in mapping}
     additions = {key: value for key, value in read_sysctl(args.sysctl_file).items() if key not in managed}
-    print(f"Sysctl: {len(additions)} settings to import from selected files.")
+    report_discovery(args, f"Sysctl: {len(additions)} settings to import from selected files.")
     return merge_additions(source, "sysctl", additions)
 
 

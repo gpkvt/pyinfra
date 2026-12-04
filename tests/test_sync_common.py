@@ -6,7 +6,7 @@ import pytest
 
 from sync_common import (add_sync_arguments, destination, finish, inventory_mapping, report_extensions,
                          report_mapping, report_inventory_changes, report_sensitive, sensitive_changes,
-                         contains_secret)
+                         contains_secret, report_discovery, report_detail)
 
 
 def test_sync_common_cli_and_atomic_write(tmp_path, capsys):
@@ -135,3 +135,32 @@ def test_grouped_diff_ignores_package_and_mapping_order(capsys):
     assert capsys.readouterr().out == "apt_packages:\n  + 'zplug'\n"
     report_inventory_changes(original, updated)
     assert capsys.readouterr().out == "apt_packages: 1 added\n"
+
+
+@pytest.mark.parametrize("flags,summary,detail", [
+    ([], True, False),
+    (["--diff"], False, False),
+    (["--verbose"], True, True),
+    (["--diff", "--verbose"], True, True),
+])
+def test_sync_reporting_modes(tmp_path, capsys, flags, summary, detail):
+    """Verbosity is independent of semantic changes and never writes inventory."""
+    parser = argparse.ArgumentParser()
+    add_sync_arguments(parser)
+    args = parser.parse_args(flags)
+    path = tmp_path / "@local.py"
+    source = "apt_packages = ['curl']\n"
+    path.write_text(source)
+    before = path.stat().st_mtime_ns
+    report_discovery(args, "Discovery summary")
+    report_detail(args, "Excluded package")
+    finish(path, source, source, args.write, diff=args.diff, verbose=args.verbose)
+    output = capsys.readouterr().out
+    assert ("Discovery summary" in output) is summary
+    assert ("Excluded package" in output) is detail
+    if args.diff and not args.verbose:
+        assert output == "No proposed inventory changes.\n"
+    else:
+        assert "No changes." in output
+    assert path.read_text() == source
+    assert path.stat().st_mtime_ns == before

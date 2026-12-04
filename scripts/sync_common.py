@@ -58,11 +58,25 @@ def add_sync_arguments(parser, default="local", *, aliases=()):
                         help="Override --target with an existing regular inventory file")
     parser.add_argument("--diff", action="store_true",
                         help="Show grouped, sanitized changes with safe before/after values instead of counts")
+    parser.add_argument("--verbose", action="store_true",
+                        help="Show discovery and exclusion diagnostics, independently of --diff")
     parser.add_argument("--show-secrets", action="store_true",
                         help="Explicitly allow printing detected sensitive values; never import them or edit vaults")
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--write", action="store_true", help="Write proposed changes to inventory only; never deploy")
     modes.add_argument("--dry-run", action="store_true", help="Preview without writing (default when neither mode is specified)")
+
+
+def report_discovery(args, message):
+    """Show routine discovery summaries except in diff-only mode."""
+    if getattr(args, "verbose", False) or not getattr(args, "diff", False):
+        print(message)
+
+
+def report_detail(args, message):
+    """Show routine per-item diagnostics only when explicitly requested."""
+    if getattr(args, "verbose", False):
+        print(message)
 
 
 def destination(args, root):
@@ -83,9 +97,11 @@ def finish(path, original, updated, write, **report_options):
     if blocked:
         print("Synchronization blocked: proposed inventory contains sensitive data; no file written.")
         raise ValueError("Sensitive inventory changes refused")
-    print(f"Inventory: {path.resolve()}")
+    diff_only = report_options.get("diff", False) and not report_options.get("verbose", False)
+    if not diff_only or original != updated or write:
+        print(f"Inventory: {path.resolve()}")
     if original == updated:
-        print("No changes.")
+        print("No proposed inventory changes." if diff_only and not write else "No changes.")
     else:
         report_inventory_changes(original, updated, diff=report_options.get('diff', False))
         if write:

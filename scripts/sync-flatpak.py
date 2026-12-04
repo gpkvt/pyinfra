@@ -4,12 +4,13 @@
 import os
 import re
 
+from sync_common import report_discovery
 from sync_inventory import configured, merge_additions, read_command, run_sync
 
 PROTON_APPS = {"me.proton.Mail", "ch.protonmail.protonmail-bridge", "me.proton.Pass"}
 
 
-def collect(root, inventory, source, _args):
+def collect(root, inventory, source, args):
     """Read user applications from the same installation scope as deployment."""
     if os.getuid() == 0:
         raise ValueError("Run as desktop user")
@@ -20,7 +21,7 @@ def collect(root, inventory, source, _args):
                                  "--columns=application").splitlines())
     valid = {item for item in installed if re.fullmatch(r"[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+){2,}", item)}
     additions = sorted(valid - managed)
-    print(f"Flatpak: {len(additions)} to import, {len(valid & managed)} managed/excluded, "
+    report_discovery(args, f"Flatpak: {len(additions)} to import, {len(valid & managed)} managed/excluded, "
           f"{len(installed - valid)} unsupported.")
     return merge_additions(source, "flatpak_packages", additions)
 

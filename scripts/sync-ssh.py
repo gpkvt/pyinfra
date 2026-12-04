@@ -4,6 +4,7 @@
 import re
 from pathlib import Path
 
+from sync_common import report_discovery
 from sync_inventory import configured, merge_additions, run_sync
 
 SAFE_OPTIONS = {"hostname", "user", "port", "identityfile", "identitiesonly", "serveraliveinterval",
@@ -43,7 +44,7 @@ def collect(root, inventory, source, args):
     managed = {key for mapping in configured(root, inventory, source, "ssh_config") for key in mapping}
     additions = {key: value for key, value in parse_hosts(args.config.read_text(encoding="utf-8")).items()
                  if key not in managed}
-    print(f"SSH: {len(additions)} simple host entries to import; existing entries preserved.")
+    report_discovery(args, f"SSH: {len(additions)} simple host entries to import; existing entries preserved.")
     return merge_additions(source, "ssh_config", additions)
 
 

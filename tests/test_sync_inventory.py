@@ -73,7 +73,7 @@ def test_sync_package_collectors(tmp_path, monkeypatch):
         return "extra:\n  Candidate: 1.0\nold:\n  Candidate: 1.0\n"
 
     monkeypatch.setitem(apt["collect"].__globals__, "read_command", apt_command)
-    result = apt["collect"](tmp_path, inventory, source, argparse.Namespace(baseline=[], exclude=[], exclude_file=[]))
+    result = apt["collect"](tmp_path, inventory, source, argparse.Namespace(baseline=[], exclude=[], exclude_file=[], verbose=True))
     assert assignment(result, "apt_packages")[0] == ["old", "extra"]
     assert "managed" in apt["task_packages"](tmp_path)
     flatpak = load("flatpak")
@@ -154,7 +154,7 @@ def test_sync_udev_selected_files(tmp_path, capsys):
     inventory = tmp_path / "@local.py"
     inventory.write_text("")
     result = udev["collect"](tmp_path, inventory, "",
-                             argparse.Namespace(rule_file=[path, generated], rules_dir=tmp_path, dpkg_info=tmp_path))
+                             argparse.Namespace(rule_file=[path, generated], rules_dir=tmp_path, dpkg_info=tmp_path, verbose=True))
     assert set(assignment(result, "udev")[0]) == {"90-custom.rules"}
     output = capsys.readouterr().out
     assert "Udev: 1 selected files to import." in output
@@ -208,7 +208,7 @@ def test_sync_apt_excludes_packages_without_repository_candidates(tmp_path, monk
         )
 
     monkeypatch.setitem(apt["collect"].__globals__, "read_command", apt_command)
-    result = apt["collect"](tmp_path, inventory, source, argparse.Namespace(baseline=[], exclude=[], exclude_file=[]))
+    result = apt["collect"](tmp_path, inventory, source, argparse.Namespace(baseline=[], exclude=[], exclude_file=[], verbose=True))
     assert assignment(result, "apt_packages")[0] == [
         "previous-local", "available", "foreign:i386", "native:amd64",
     ]
@@ -219,7 +219,7 @@ def test_sync_apt_excludes_packages_without_repository_candidates(tmp_path, monk
     assert "Skip unavailable: pinned" in output
     assert "Skip unavailable: wrong:i386" in output
     assert "Already configured, unavailable (preserved): previous-local" in output
-    assert apt["collect"](tmp_path, inventory, result, argparse.Namespace(baseline=[], exclude=[], exclude_file=[])) == result
+    assert apt["collect"](tmp_path, inventory, result, argparse.Namespace(baseline=[], exclude=[], exclude_file=[], verbose=True)) == result
     assert apt["repository_candidates"](set()) == set()
 
 
@@ -270,7 +270,7 @@ def test_sync_apt_skips_release_specific_packages(tmp_path, monkeypatch, capsys)
                 "linux-image-6.1.0-1-amd64:\n  Candidate: 6.1\n")
 
     monkeypatch.setitem(apt["collect"].__globals__, "read_command", apt_command)
-    result = apt["collect"](tmp_path, inventory, source, argparse.Namespace(baseline=[], exclude=[], exclude_file=[]))
+    result = apt["collect"](tmp_path, inventory, source, argparse.Namespace(baseline=[], exclude=[], exclude_file=[], verbose=True))
     assert assignment(result, "apt_packages")[0] == [
         "linux-image-6.1.0-1-amd64", "linux-image-amd64", "python3.12",
     ]
@@ -279,7 +279,7 @@ def test_sync_apt_skips_release_specific_packages(tmp_path, monkeypatch, capsys)
     assert "1 release-specific excluded" in output
     assert "Skip release-specific: linux-headers-6.12.57-amd64" in output
     assert "Already configured, release-specific (preserved): linux-image-6.1.0-1-amd64" in output
-    assert apt["collect"](tmp_path, inventory, result, argparse.Namespace(baseline=[], exclude=[], exclude_file=[])) == result
+    assert apt["collect"](tmp_path, inventory, result, argparse.Namespace(baseline=[], exclude=[], exclude_file=[], verbose=True)) == result
 
 
 def test_sync_apt_custom_exclusions(tmp_path, monkeypatch, capsys):
@@ -296,6 +296,7 @@ def test_sync_apt_custom_exclusions(tmp_path, monkeypatch, capsys):
     parser = argparse.ArgumentParser()
     apt["options"](parser)
     args = parser.parse_args(["--exclude", "manual", "--exclude-file", str(extra)])
+    args.verbose = True
     patterns = apt["exclusion_patterns"](tmp_path, args)
     assert patterns == {"libfoo-*", "previous", "tool:i386", "other?", "manual"}
     assert apt["explicitly_excluded"]("libfoo-dev:amd64", patterns)
@@ -352,7 +353,7 @@ def test_sync_apt_excludes_configured_task_packages(tmp_path, monkeypatch, capsy
         return "extra:\n  Candidate: 1\nprevious:\n  Candidate: 1\n"
 
     monkeypatch.setitem(apt["collect"].__globals__, "read_command", apt_command)
-    args = argparse.Namespace(baseline=[], exclude=[], exclude_file=[])
+    args = argparse.Namespace(baseline=[], exclude=[], exclude_file=[], verbose=True)
     assert apt["configured_task_packages"](tmp_path, inventory, source) == {"local-desktop", "shared-desktop"}
     result = apt["collect"](tmp_path, inventory, source, args)
     assert assignment(result, "apt_packages")[0] == ["previous", "extra"]
@@ -402,3 +403,30 @@ def test_apt_source_report_rejects_unsafe_values():
     assert display_value((*base, "repository", "password"), "secret") == "[redacted]"
     assert display_value((*base, "keys", "[1]", "path"), "/etc/apt/keyrings/vendor.asc") == "'/etc/apt/keyrings/vendor.asc'"
     assert display_value((*base, "signed_by_fingerprints", "[1]"), "A" * 40 + "!") == repr("A" * 40 + "!")
+
+
+def test_apt_diff_only_omits_routine_exclusions(tmp_path, monkeypatch, capsys):
+    """No-change previews stay quiet while verbose retains exclusion reasons."""
+    apt = load("apt")
+    inventory = tmp_path / "@local.py"
+    source = "apt_packages = []\n"
+    inventory.write_text(source)
+
+    def command(*args):
+        if args[0] == "dpkg-query":
+            return "base\tno\timportant\n"
+        if args[0] == "apt-mark":
+            return "base linux-headers-6.12.57-amd64 local-only"
+        assert args[:3] == ("env", "LC_ALL=C", "apt-cache")
+        return "local-only:\n  Candidate: (none)\n"
+
+    monkeypatch.setitem(apt["collect"].__globals__, "read_command", command)
+    args = argparse.Namespace(baseline=[], exclude=[], exclude_file=[], diff=True, verbose=False)
+    assert apt["collect"](tmp_path, inventory, source, args) == source
+    assert not capsys.readouterr().out
+    args.verbose = True
+    assert apt["collect"](tmp_path, inventory, source, args) == source
+    output = capsys.readouterr().out
+    assert "Skip release-specific: linux-headers-6.12.57-amd64" in output
+    assert "Skip unavailable: local-only" in output
+    assert inventory.read_text() == source

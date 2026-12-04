@@ -6,6 +6,7 @@ from fnmatch import fnmatchcase
 import re
 from pathlib import Path
 
+from sync_common import report_discovery
 from sync_inventory import assignment, configured, merge_additions, read_command, run_sync
 from apt_sources_sync import discover_sources, key_urls, source_plan, local_distribution_indexes
 
@@ -174,6 +175,7 @@ def collect(root, inventory, source, args):
     additions_sources, usable = source_plan(
         source, discover_sources(), sync=getattr(args, 'sync_sources', False),
         urls=key_urls(getattr(args, 'key_url', [])), distro_indexes=distro_indexes,
+        verbose=getattr(args, 'verbose', False), diff=getattr(args, 'diff', False),
     )
     actual = set()
     reproducible = repository_candidates(candidates | configured_names, usable, actual_candidates=actual)
@@ -182,23 +184,25 @@ def collect(root, inventory, source, args):
     unavailable = candidates - actual
     unverified = actual - reproducible
     skipped_unverified = candidates & unverified if strict else set()
-    print(f"APT: {len(additions)} to import, {len(installed) - len(candidates) - len(versioned) - len(custom)} excluded "
+    report_discovery(args, f"APT: {len(additions)} to import, {len(installed) - len(candidates) - len(versioned) - len(custom)} excluded "
           f"(managed/baseline), {len(versioned)} release-specific excluded, "
           f"{len(custom)} explicitly excluded, {len(skipped_unverified)} portability excluded, "
           f"{len(unavailable)} unavailable.")
+    if getattr(args, "verbose", False):
+        report_selection((
+            ("Skip release-specific", versioned),
+            ("Skip excluded", custom), ("Skip unavailable", unavailable),
+            ("Skip repository portability unverified", skipped_unverified),
+            ("Already configured, release-specific (preserved)", filter(release_specific, configured_names)),
+            ("Already configured, excluded (preserved)",
+             (item for item in configured_names if explicitly_excluded(item, patterns))),
+        ))
+        print("APT availability uses local indexes; task exclusions include known literal and configured packages.")
     report_selection((
-        ("Skip release-specific", versioned),
-        ("Skip excluded", custom), ("Skip unavailable", unavailable),
-        ("Skip repository portability unverified", skipped_unverified),
         ("Warning: repository portability unverified", set(additions) & unverified),
         ("Already configured, repository portability unverified (preserved)", configured_names & unverified),
         ("Already configured, unavailable (preserved)", configured_names - actual),
-        ("Already configured, release-specific (preserved)", filter(release_specific, configured_names)),
-        ("Already configured, excluded (preserved)",
-         (item for item in configured_names if explicitly_excluded(item, patterns))),
     ))
-    print("Warning: task exclusions include known literal and configured packages; "
-          "availability uses current local APT indexes. Unverified sources may need configuration before deployment.")
     source = merge_additions(source, "apt_sources", additions_sources)
     return merge_additions(source, "apt_packages", additions)
 

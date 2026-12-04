@@ -4,7 +4,7 @@
 import re
 from pathlib import Path
 
-from sync_common import contains_secret
+from sync_common import contains_secret, report_detail, report_discovery
 from sync_inventory import configured, merge_additions, run_sync
 
 
@@ -33,19 +33,19 @@ Examples:
                 or not re.fullmatch(r"[A-Za-z0-9_.-]+\.rules", path.name)):
             raise ValueError("Expected a regular administrator udev rule file")
         if path.name in managed or str(path.resolve()) in owned:
-            print(f"  Skip managed/package-owned: {path.name}")
+            report_detail(args, f"  Skip managed/package-owned: {path.name}")
             continue
         content = path.read_text(encoding="utf-8")
         if contains_secret(content) or re.search(r"(?i)password|secret|token|credential", content):
             if hasattr(args, "withheld"):
                 args.withheld["udev." + path.name] = content
-            print(f"  Skip generated or potentially sensitive: {path.name}")
+            report_detail(args, f"  Skip generated or potentially sensitive: {path.name}")
             continue
         if re.search(r"(?i)generated|do not edit|pyinfra", content):
             print(f"  Skip generated or potentially sensitive: {path.name}")
             continue
         additions[path.name] = content
-    print(f"Udev: {len(additions)} selected files to import.")
+    report_discovery(args, f"Udev: {len(additions)} selected files to import.")
     return merge_additions(source, "udev", additions)
 
 

@@ -11,7 +11,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from sync_common import add_sync_arguments, atomic_write, destination, finish, contains_secret, SECRET_KEY, inventory_mapping, repository_extension_ids, repository_root
+from sync_common import add_sync_arguments, atomic_write, destination, finish, contains_secret, SECRET_KEY, inventory_mapping, repository_extension_ids, repository_root, report_discovery, report_detail
 
 # Match strings before comments so URLs and escaped quotes remain intact.
 JSONC_TOKEN = re.compile(r'"(?:\\.|[^"\\])*"|//[^\r\n]*|/\*[\s\S]*?\*/')
@@ -207,11 +207,11 @@ def main(argv=None):  # pylint: disable=too-many-locals
         excluded.update(item.split("@", 1)[0].lower()
                         for item in before.get("extensions", [])
                         if item.split("@", 1)[0].lower() in local_ids)
-        print(f"Repository-owned extensions excluded: {len(excluded)}")
+        report_discovery(args, f"Repository-owned extensions excluded: {len(excluded)}")
         for identifier in sorted(excluded):
-            print(f"  Local extension: {identifier}")
-        print(f"Settings excluded by portability filter: {len(settings) - len(selected)}")
-        finish(inventory, original, updated, args.write, diff=args.diff,
+            report_detail(args, f"  Local extension: {identifier}")
+        report_discovery(args, f"Settings excluded by portability filter: {len(settings) - len(selected)}")
+        finish(inventory, original, updated, args.write, diff=args.diff, verbose=args.verbose,
                show_secrets=args.show_secrets, withheld=withheld)
     except (OSError, ValueError, TypeError, SyntaxError, subprocess.SubprocessError):
         # Do not include raw settings, CLI output or command arguments in errors.

@@ -380,7 +380,7 @@ def import_signing(definition, urls, cached_keys):
     return {"key": keys[0]} if "key" in definition else {"keys": keys}
 
 
-def source_plan(source, definitions, *, sync=False, urls=None, distro_indexes=()):
+def source_plan(source, definitions, *, sync=False, urls=None, distro_indexes=(), verbose=False, diff=False):
     """Preserve existing entries and return additions and reproducible index pairs."""
     existing, _ = assignment(source, "apt_sources")
     existing = existing if existing is not None else {}
@@ -418,9 +418,8 @@ def source_plan(source, definitions, *, sync=False, urls=None, distro_indexes=()
         known[identity] = [(name, definition)]
         if definition["enabled"]:
             usable.update(repository_indexes(definition))
-    print(f"APT sources: {missing} missing, {len(additions)} proposed.")
+    if verbose or not diff:
+        print(f"APT sources: {missing} missing, {len(additions)} proposed.")
     if missing > len(additions):
         print("Warning: some sources were not imported; use --sync-sources, or review unsupported or unreadable public keys.")
-    for name in sorted(additions):
-        print(f"  Add APT source: {name}")
     return additions, usable
