@@ -1281,3 +1281,12 @@ def test_ufw_builtin_rule_comments(pyinfra_task_harness):
     assert not operations["Allow localsend"]["_if"]()
     assert operations["Deny ssh"]["commands"] == ["ufw deny 22/tcp comment ssh"]
     assert operations["Deny ssh"]["_if"]()
+
+
+def test_ufw_rejects_duplicate_rule_comments(pyinfra_task_harness):
+    """Two names for one rule would otherwise relabel it on every deployment."""
+    with pytest.raises(ValueError, match="Duplicate UFW rule"):
+        pyinfra_task_harness.load("ufw.py", {"ufw": {
+            "ssh": "Allow",
+            "other-ssh": {"action": "Allow", "rule": "in to any port 22 proto tcp"},
+        }})
