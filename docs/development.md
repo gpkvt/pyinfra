@@ -160,7 +160,7 @@ Some hooks modify files automatically. Review the resulting diff after running t
 - Include runnable examples, but use reserved/example values rather than real host details.
 - Distinguish task inclusion conditions from settings consumed inside a task.
 - Document whether a task installs software, writes configuration, starts services or changes firewall/network state.
-- Update the README and the relevant `docs/` reference when behavior changes.
+- Keep detailed behavior and usage in `docs/`. Update the README only when the project overview, getting-started workflow or essential safety guidance changes. Avoid duplicate task inventories, directory trees, documentation indexes and individual utility instructions.
 
 ## Pull request checklist
 
@@ -170,7 +170,7 @@ Some hooks modify files automatically. Review the resulting diff after running t
 - [ ] Dry-run output has been reviewed on a suitable target.
 - [ ] `uv run --extra dev pre-commit run --all-files` passes.
 - [ ] `uv run --extra dev pytest tests/ -v` passes.
-- [ ] README and relevant documentation have been updated.
+- [ ] Relevant documentation has been updated; the README is updated if its overview, getting-started workflow or essential safety guidance changes.
 
 See [CONTRIBUTING.md](https://github.com/gpkvt/pyinfra-toolkit/blob/main/CONTRIBUTING.md) for repository contribution guidance.
 

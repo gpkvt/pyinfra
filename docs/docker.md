@@ -231,6 +231,24 @@ The task reference explains Homepage widgets, Linkwarden bookmark synchronizatio
     `tasks/docker/` contains the service-specific configuration and `templates/docker/` contains the corresponding Compose files. Consult both before changing a service's supported host-data keys or storage layout.
 
 
+## Docker maintenance
+
+To gracefully stop all currently paused containers (including Sablier-managed
+containers), run from the repository root:
+
+```bash
+./scripts/stop-paused-containers.sh
+```
+
+The script uses the current Docker context and requires access to its daemon.
+It unpauses each selected container before stopping it, reports successes and
+failures, and leaves other containers and persistent data untouched. Running
+it again when no containers are paused makes no changes. Sablier or another
+controller may start containers again; avoid concurrent lifecycle operations.
+Containers configured for automatic removal may be removed by Docker itself
+when stopped, so do not use this command for paused disposable containers
+whose writable layer must be retained.
+
 ## Implementation
 
 - Service modules: `tasks/docker/`
