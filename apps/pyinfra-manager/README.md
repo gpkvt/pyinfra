@@ -28,6 +28,8 @@ make manager
 make -C apps/pyinfra-manager install
 ```
 
+Installation includes the scalable application icon in the hicolor icon theme.
+
 Normal builds and checks use the committed `Cargo.lock` with `--locked`.
 Run `make -C apps/pyinfra-manager upgrade` to intentionally update dependencies.
 

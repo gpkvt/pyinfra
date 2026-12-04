@@ -10,6 +10,7 @@
     host and workstation configuration, previewing deployments, and applying
     pyinfra changes with explicit confirmation.</p>
   </description>
+  <icon type="stock">org.pyinfra.Manager</icon>
   <launchable type="desktop-id">org.pyinfra.Manager.desktop</launchable>
   <provides>
     <id>org.pyinfra.Manager</id>

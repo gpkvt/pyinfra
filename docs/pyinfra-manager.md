@@ -98,8 +98,9 @@ make -C apps/pyinfra-manager install
 Alternatively, change into `apps/pyinfra-manager` and use its Makefile directly.
 The release binary is `target/release/pyinfra-manager` relative to the app
 directory by default. Installation uses `PREFIX=$HOME/.local` by default,
-placing the executable in `bin/`, desktop entry in `share/applications/`
-and AppStream metadata in `share/metainfo/`. Ensure `~/.local/bin` is on
+placing the executable in `bin/`, desktop entry in `share/applications/`,
+AppStream metadata in `share/metainfo/`, and the scalable application icon in
+`share/icons/hicolor/scalable/apps/`. Ensure `~/.local/bin` is on
 your PATH. No sudo is required.
 
 The executable needs installed COSMIC libraries, uv, the Python project
@@ -118,7 +119,7 @@ include the checkout or backend.
 | `test` | Run Rust tests. |
 | `check` | Check formatting, lint and tests without formatting sources. |
 | `install` | Build and install release binary and metadata. |
-| `uninstall` | Remove only the three installed files; preserve settings and backups. |
+| `uninstall` | Remove only the four installed files; preserve settings and backups. |
 | `clean` | Remove Cargo build artifacts. |
 | `upgrade` | Explicitly update Cargo dependencies. |
 
