@@ -18,7 +18,7 @@ import types
 import pytest
 
 from conftest import ROOT
-from tasks.homepage_config import homepage_api_exclusions
+from helpers.homepage_config import homepage_api_exclusions
 
 
 class OperationResult:
@@ -413,7 +413,7 @@ def test_docker_container_includes_only_configured_services(pyinfra_task_harness
         },
     })
     assert pyinfra_task_harness.included == [
-        "tasks/docker/ci-smoke.py",
+        "tests/fixtures/ci-smoke.py",
         "tasks/docker/miniflux.py",
         "tasks/docker/grav.py",
         "tasks/docker/mdmesh.py",

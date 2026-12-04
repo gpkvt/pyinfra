@@ -30,7 +30,7 @@ from pyinfra import host
 from pyinfra.facts.server import Command
 from pyinfra.operations import server
 from common import command_output_text, initialize
-from tasks.docker_config import resolve_docker_config
+from helpers.docker_config import resolve_docker_config
 
 if not hasattr(__import__('builtins'), 'homedir'):
     initialize(host)

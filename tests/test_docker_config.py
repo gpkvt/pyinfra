@@ -2,7 +2,7 @@
 
 import pytest
 
-from tasks.docker_config import endpoint_hostname, resolve_docker_config
+from helpers.docker_config import endpoint_hostname, resolve_docker_config
 
 
 def test_endpoint_hostname_normalizes_urls():

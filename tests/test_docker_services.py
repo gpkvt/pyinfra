@@ -34,8 +34,6 @@ def test_mdmesh_runtime_directories_are_creation_only():
 def test_docker_service_modules_declare_compose_services():
     """Sablier service names are static so first deployment needs no remote Compose fact."""
     for task_path in sorted((ROOT / "tasks/docker").glob("*.py")):
-        if task_path.stem == "linkwarden_bookmarks":
-            continue
 
         tree = ast.parse(task_path.read_text())
         deploy_call = next(

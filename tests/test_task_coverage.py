@@ -33,6 +33,8 @@ def test_every_task_and_utility_has_an_explicit_coverage_entry():
     discovered = _discovered_files("tasks", {".py"})
     discovered |= _discovered_files("files/scripts")
     discovered |= _discovered_files("scripts")
+    discovered |= _discovered_files("helpers", {".py"})
+    discovered |= _discovered_files("tests/fixtures", {".py"})
 
     missing = discovered - coverage.keys()
     stale = coverage.keys() - discovered
@@ -51,17 +53,13 @@ def test_coverage_entries_use_supported_execution_kinds():
     }
 
     assert not invalid, f"Unsupported CI coverage kinds: {invalid}"
-    assert coverage.get("tasks/homepage_config.py") == "helper"
-    assert coverage.get("tasks/workstation/cosmic/config.py") == "helper"
+    assert coverage.get("helpers/homepage_config.py") == "helper"
+    assert coverage.get("helpers/cosmic_config.py") == "helper"
     assert all(
         kind == "deployment"
         for path, kind in coverage.items()
         if path.startswith("tasks/")
         and path not in {
-            "tasks/homepage_config.py",
-            "tasks/docker_config.py",
-            "tasks/workstation/cosmic/config.py",
-            "tasks/docker/linkwarden_bookmarks.py",
             "tasks/workstation/cosmic/deploy.py",
             "tasks/docker_container.py",
         }
@@ -72,7 +70,6 @@ def test_coverage_entries_use_supported_execution_kinds():
         kind == "utility"
         for path, kind in coverage.items()
         if path.startswith(("files/scripts/", "scripts/"))
-        or path == "tasks/docker/linkwarden_bookmarks.py"
     )
 
 
@@ -167,10 +164,10 @@ def test_every_task_module_evaluates_in_a_pyinfra_context(
     pyinfra_task_harness, monkeypatch, relative_path
 ):  # pylint: disable=R0912,R0915
     """Evaluate every deployable module, including nested service tasks."""
-    module_path = relative_path.removeprefix("tasks/")
+    module_path = relative_path.removeprefix("tasks/") if relative_path.startswith("tasks/") else "../" + relative_path
     calls_before = len(pyinfra_task_harness.calls)
     includes_before = len(pyinfra_task_harness.included)
-    if relative_path.startswith("tasks/docker/"):
+    if relative_path.startswith(("tasks/docker/", "tests/fixtures/")):
         monkeypatch.delitem(sys.modules, "tasks.docker", raising=False)
         service = Path(relative_path).stem
         docker_config = {service: {}}
@@ -270,7 +267,7 @@ def test_every_task_module_evaluates_in_a_pyinfra_context(
                 "homedir": "/home/tester",
             }
         elif relative_path.startswith("tasks/workstation/cosmic/"):
-            monkeypatch.delitem(sys.modules, "tasks.workstation.cosmic.config", raising=False)
+            monkeypatch.delitem(sys.modules, "helpers.cosmic_config", raising=False)
             data = {
                 "workstation": {
                     "cosmic": {

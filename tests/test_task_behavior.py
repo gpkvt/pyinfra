@@ -622,13 +622,13 @@ def test_vscodium_fact_quotes_user_and_normalizes_installed_ids(
 
 
 def test_cosmic_values_are_deployed_only_when_enabled(pyinfra_task_harness):
-    module = pyinfra_task_harness.load("workstation/cosmic/config.py", {
+    module = pyinfra_task_harness.load("../helpers/cosmic_config.py", {
         "workstation": {"cosmic": {"enabled": False}}
     })
     module.deploy_cosmic_values("dock", {"config.ron": "value"})
     assert not pyinfra_task_harness.calls
 
-    module = pyinfra_task_harness.load("workstation/cosmic/config.py", {
+    module = pyinfra_task_harness.load("../helpers/cosmic_config.py", {
         "workstation": {"cosmic": {"enabled": True}},
         "homedir": "/home/tester",
         "username": "tester",
@@ -880,7 +880,7 @@ def test_cosmic_panel_uses_default_applets_when_not_configured(
     pyinfra_task_harness, monkeypatch,
 ):
     """Enabling the panel without an applet override preserves COSMIC defaults."""
-    monkeypatch.delitem(sys.modules, "tasks.workstation.cosmic.config", raising=False)
+    monkeypatch.delitem(sys.modules, "helpers.cosmic_config", raising=False)
     pyinfra_task_harness.load("workstation/cosmic/panel.py", {
         "username": "tester",
         "homedir": "/home/tester",
@@ -913,7 +913,7 @@ def test_cosmic_panel_respects_explicit_empty_applet_configuration(
     pyinfra_task_harness, monkeypatch,
 ):
     """An explicit empty applet mapping removes all default panel applets."""
-    monkeypatch.delitem(sys.modules, "tasks.workstation.cosmic.config", raising=False)
+    monkeypatch.delitem(sys.modules, "helpers.cosmic_config", raising=False)
     pyinfra_task_harness.load("workstation/cosmic/panel.py", {
         "username": "tester",
         "homedir": "/home/tester",
