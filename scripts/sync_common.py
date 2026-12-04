@@ -183,206 +183,29 @@ SYNC_FIELDS = frozenset({
     "cron_jobs", "ssh_config", "workstation", "usbguard", "ufw",
     "vscodium", "mullvad_extensions", "mullvad_browser_prefs",
 })
-SENSITIVE = re.compile(
-    r"password|secret|token|credential|private|proxy|auth|session|cookie|"
-    r"identity|account|email|(?:^|[._])(?:url|uri|path|key)(?:[._]|$)", re.I
-)
-COSMIC_ENUMS = {
-    "mode": {"dark", "light"}, "position": {"top", "bottom", "left", "right"},
-    "size": {"xs", "s", "m", "l", "xl", "small", "normal", "large"},
-    "autotile_behavior": {"PerWorkspace", "Global"},
-}
-
-
 def safe_label(key):
-    """Allow ordinary setting identifiers, not arbitrary strings or control characters."""
-    if isinstance(key, str) and len(key) <= 180 and re.fullmatch(r"[A-Za-z0-9._:@+*-]+", key):
-        return key
-    return "[key redacted]"
-
-
-def display_cosmic_value(path, value):
-    """Render only known COSMIC enums, toggles, numeric settings and applet IDs."""
-    key = path[-1]
-    if key in COSMIC_ENUMS and isinstance(value, str) and value in COSMIC_ENUMS[key]:
-        return repr(value)
-    if key in {"enabled", "autotile", "autohide", "extend", "focus_follows_cursor",
-               "cursor_follows_focus", "edge_snap_threshold", "anchor_gap"} and isinstance(value, int):
-        return repr(value)
-    if "applets" in path and isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_.-]+", value):
-        return repr(value)
-    return "[redacted]"
-
-
-def display_string(path, value):
-    """Render only recognized non-sensitive package, system and extension identifiers."""
-    root, key = path[0], path[-1]
-    pattern = None
-    if root in {"apt_packages", "flatpak_packages"}:
-        pattern = r"[A-Za-z0-9.+:_-]+"
-    elif root in {"hostname", "timezone", "locale", "editor", "visual_editor", "keyboard", "hostnames"}:
-        pattern = r"[A-Za-z0-9_.:/@,+-]{0,253}"
-    elif root == "vscodium" and "extensions" in path:
-        pattern = r"[A-Za-z0-9._@+-]+"
-    elif root == "mullvad_extensions" and key == "id":
-        pattern = r"[A-Za-z0-9._@+-]+|\{[0-9A-Fa-f-]{36}\}"
-    return repr(value) if pattern and re.fullmatch(pattern, value) else "[redacted]"
-
-
-def display_apt_key(parts, value):
-    """Show public key identifiers and summarize key material, never dump it."""
-    if parts == ("path",) and re.fullmatch(
-        r"/(?:etc/apt/keyrings|usr/share/keyrings)/[A-Za-z0-9_.-]+\.(?:gpg|asc|key)", value
-    ):
-        return repr(value)
-    if parts == ("url",) and safe_apt_url(value):
-        return repr(value)
-    if len(parts) == 2 and parts[0] == "fingerprints" and re.fullmatch(r"[A-Fa-f0-9]{40}|[A-Fa-f0-9]{64}", value):
-        return repr(value)
-    if parts == ("public_data",) and len(value) <= 2 * 1024 * 1024 and re.fullmatch(r"(?:[A-Fa-f0-9]{2})+", value):
-        data = bytes.fromhex(value)
-        return f"[public key data: {len(data)} bytes, SHA-256 {sha256(data).hexdigest()}]"
-    return "[redacted]"
-
-
-def safe_apt_url(value):
-    """Allow only public HTTP(S) repository URLs without authentication or queries."""
-    return bool(re.fullmatch(r"https?://[A-Za-z0-9.-]+(?::[0-9]+)?/[A-Za-z0-9._~+/-]*", value))
-
-
-def display_apt_source(path, value):
-    """Render explicitly recognized APT fields before the generic privacy filter."""
-    parts = path[2:]
-    if parts == ("enabled",) and isinstance(value, bool):
-        return repr(value)
-    if not isinstance(value, str):
-        return "[redacted]"
-    if parts[:1] == ("key",):
-        return display_apt_key(parts[1:], value)
-    if parts[:1] == ("keys",) and len(parts) >= 3 and re.fullmatch(r"\[\d+\]", parts[1]):
-        return display_apt_key(parts[2:], value)
-    if len(parts) == 2 and parts[0] in {"inline_fingerprints", "signed_by_fingerprints"}:
-        if re.fullmatch(r"(?:[A-Fa-f0-9]{40}|[A-Fa-f0-9]{64})!?", value):
-            return repr(value)
-    if parts == ("inline_key",):
-        if value.startswith("-----BEGIN PGP PUBLIC KEY BLOCK-----\n") and value.rstrip().endswith("-----END PGP PUBLIC KEY BLOCK-----"):
-            data = value.encode("utf-8")
-            return f"[inline public key: {len(data)} bytes, SHA-256 {sha256(data).hexdigest()}]"
-    if parts[:1] == ("repository",):
-        return display_apt_repository(parts[1:], value)
-    return "[redacted]"
-
-
-def display_apt_repository(parts, value):
-    """Show ordinary source metadata and known non-sensitive APT option values."""
-    if parts == ("url",) and safe_apt_url(value):
-        return repr(value)
-    if parts == ("distribution",) and re.fullmatch(r"[A-Za-z0-9_.+/-]+", value):
-        return repr(value)
-    if len(parts) == 2 and re.fullmatch(r"\[\d+\]", parts[1]):
-        if parts[0] in {"architectures", "components", "types"} and re.fullmatch(r"[A-Za-z0-9_.+/-]+", value):
-            return repr(value)
-    if len(parts) >= 2 and parts[0] == "options":
-        option = parts[1].lower()
-        known = {
-            "architectures-add", "architectures-remove", "languages", "languages-add", "languages-remove",
-            "targets", "targets-add", "targets-remove", "pdiffs", "by-hash", "snapshot", "valid-until-min",
-            "valid-until-max", "check-valid-until", "check-date", "date-max-future", "trusted",
-            "allow-insecure", "allow-weak", "allow-downgrade-to-insecure",
-        }
-        if option in known and re.fullmatch(r"[A-Za-z0-9_.,:/+@!% =~-]+", value):
-            return repr(value)
-    return "[redacted]"
-
-
-def display_ufw_rule(value):
-    """Render a complete firewall rule without exposing suspected credentials."""
-    if not isinstance(value, dict) or set(value) != {"action", "rule"}:
-        return "[redacted]"
-    action, rule = value["action"], value["rule"]
-    if action not in ("Allow", "Deny") or not isinstance(rule, str):
-        return "[redacted]"
-    if contains_secret(value) or re.search(r"password|secret|token|credential", rule, re.I):
-        return "[redacted]"
-    # Escape control characters without adding quotes around ordinary rule syntax.
-    return f"{action} {ascii(rule)[1:-1]}"
-
-
-def display_selected_string(path, value):
-    """Show reviewable rule bodies and selected settings, not arbitrary commands."""
-    root, key = path[0], path[-1]
-    if root == "ssh_config":
-        if all(re.fullmatch(
-            r"\s*(?:HostName|User|Port|IdentityFile|IdentitiesOnly|ServerAliveInterval|"
-            r"ServerAliveCountMax|ConnectTimeout|AddressFamily)\s+[A-Za-z0-9_./~:%@+-]+",
-            line, re.I,
-        ) for line in value.splitlines()) and value:
-            return ascii(value)
-    elif root == "usbguard":
-        if key in {"implicit_policy", "present_device_policy"} and value in {
-            "allow", "block", "reject", "keep", "apply-policy",
-        }:
-            return repr(value)
-        if path[:2] == ("usbguard", "rules") and re.match(r"^(allow|block|reject)(?:\s|$)", value):
-            if not re.search(r"password|secret|token|credential", value, re.I):
-                return ascii(value)
-    elif root == "cron_jobs":
-        if key == "command" and re.fullmatch(r"/[A-Za-z0-9_./+-]+", value):
-            return repr(value)
-        if key in {"minute", "hour", "day_of_month", "month", "day_of_week"} and re.fullmatch(r"[0-9*/,-]+", value):
-            return repr(value)
-        if key == "scope" and value in {"user", "system"}:
-            return repr(value)
-    elif root == "udev":
-        # Rule files may contain executable directives. Keep those opaque.
-        if not re.search(r"password|secret|token|credential|(?:RUN|PROGRAM|IMPORT)\b", value, re.I):
-            return ascii(value)
-    return "[redacted]"
-
-
-def display_preference(path, value):
-    """Expose typed preferences and known presentation strings."""
-    key = path[-1]
-    if isinstance(value, (bool, int, float)):
-        return repr(value)
-    if isinstance(value, str) and (
-        key in {"editor.fontFamily", "editor.cursorStyle", "editor.wordWrap",
-                "editor.lineNumbers", "workbench.colorTheme", "workbench.iconTheme",
-                "browser.contentblocking.category", "intl.accept_languages",
-                "intl.locale.requested", "general.useragent.locale"}
-        or key.startswith(("font.name.", "font.name-list.", "font.default."))
-    ) and re.fullmatch(r"[A-Za-z0-9 ,._+'-]{0,250}", value):
-        return repr(value)
-    return "[redacted]"
+    """Render literal keys while escaping terminal controls and credential values."""
+    if contains_secret(key):
+        return "[key redacted]"
+    return ascii(key)[1:-1] if isinstance(key, str) else ascii(key)
 
 
 def display_value(path, value):
-    """Reveal understood configuration while retaining credential protection."""
-    root = path[0]
+    """Render configuration without value allowlists; protect detected credentials."""
     if contains_secret(value) or any(SECRET_KEY.search(part) for part in path):
         return "[redacted]"
-    if root == "apt_sources":
-        return display_apt_source(path, value)
-    if root == "ufw" and len(path) == 2 and isinstance(value, dict):
-        return display_ufw_rule(value)
-    if root == "mullvad_extensions" and path[-1] == "url" and isinstance(value, str):
-        return repr(value) if value.startswith("https://") and safe_apt_url(value) else "[redacted]"
-    if any(SENSITIVE.search(part) for part in path):
-        return "[redacted]"
-    if root == "workstation" and path[:2] == ("workstation", "cosmic"):
-        return display_cosmic_value(path, value)
-    if root in {"mullvad_browser_prefs", "vscodium"}:
-        if root == "mullvad_browser_prefs" or path[:2] == ("vscodium", "settings"):
-            return display_preference(path, value)
-    if isinstance(value, str):
-        if root in {"ssh_config", "usbguard", "cron_jobs", "udev"}:
-            return display_selected_string(path, value)
-        if root == "ufw" and value in {"Allow", "Deny"}:
-            return repr(value)
-        return display_string(path, value)
-    numeric_sysctl = root == "sysctl" and isinstance(value, int) and not isinstance(value, bool)
-    enabled = root in {"usbguard", "ufw"} and path[-1] == "enabled" and isinstance(value, bool)
-    return repr(value) if numeric_sysctl or enabled else "[redacted]"
+    if path[0] == "apt_sources" and isinstance(value, str):
+        if path[-1] == "public_data" and re.fullmatch(r"(?:[A-Fa-f0-9]{2})+", value):
+            data = bytes.fromhex(value)
+            return f"[public key data: {len(data)} bytes, SHA-256 {sha256(data).hexdigest()}]"
+        if path[-1] == "inline_key" and value.startswith("-----BEGIN PGP PUBLIC KEY BLOCK-----"):
+            data = value.encode("utf-8")
+            return f"[inline public key: {len(data)} bytes, SHA-256 {sha256(data).hexdigest()}]"
+    if path[0] == "ufw" and isinstance(value, dict) and set(value) == {"action", "rule"}:
+        action, rule = value["action"], value["rule"]
+        if isinstance(action, str) and isinstance(rule, str):
+            return f"{ascii(action)[1:-1]} {ascii(rule)[1:-1]}"
+    return ascii(value)
 
 
 def sync_expressions(source):
