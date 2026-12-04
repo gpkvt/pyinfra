@@ -11,7 +11,7 @@ INVENTORY ?= inventory.py
 DEPLOY ?= deploy.py
 TARGET_ARGS ?= --limit @local
 
-.PHONY: help sync upgrade hooks lint lint-advisory test compile docs docs-web check dry-run deploy
+.PHONY: help sync upgrade hooks lint lint-advisory test compile docs docs-web check dry-run deploy manager manager-check
 
 help:
 	@echo "Available targets:"
@@ -27,6 +27,8 @@ help:
 	@echo "  check      Run required checks and report advisory complexity findings"
 	@echo "  dry-run    Preview deployment against selected targets"
 	@echo "  deploy     Apply deployment against selected targets"
+	@echo "  manager    Build Pyinfra Manager locally"
+	@echo "  manager-check  Check the Rust desktop application"
 
 sync:
 	$(UV) sync --extra dev
@@ -68,3 +70,9 @@ dry-run:
 
 deploy:
 	$(PYINFRA) $(INVENTORY) $(DEPLOY) --diff $(TARGET_ARGS)
+
+manager:
+	$(MAKE) -C apps/pyinfra-manager build
+
+manager-check:
+	$(MAKE) -C apps/pyinfra-manager check

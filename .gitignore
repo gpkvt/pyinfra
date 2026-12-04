@@ -21,3 +21,6 @@ uv.lock
 # Generated MkDocs documentation.
 /site/
 /.cache/plugin/privacy/
+
+# Generated desktop application build artifacts.
+/apps/pyinfra-manager/target/

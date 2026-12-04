@@ -54,6 +54,8 @@ The repository root includes a `Makefile` for common development and deployment 
 | `make check` | Run required lint, tests, syntax and documentation checks, then report advisory complexity findings. |
 | `make dry-run` | Preview deployment with `--dry --diff`. |
 | `make deploy` | Apply the deployment with `--diff`. |
+| `make manager` | Build the desktop application locally. |
+| `make manager-check` | Run desktop Rust formatting, Clippy and tests locally. |
 
 Deployment targets are deliberately limited to `@local` by default. Select another target explicitly, for example:
 
