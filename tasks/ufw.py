@@ -234,6 +234,10 @@ def schedule_rule(name, action, rule):
     tokens, _ = split_rule_comment(shlex.split(rule))
     if not tokens:
         raise ValueError(f"Invalid UFW custom rule for {name}: empty rule")
+    identity = rule_identity(action, tokens)
+    if identity in configured_identities:
+        raise ValueError(f"Duplicate UFW rule for {name}: comments require unique rule identities")
+    configured_identities.add(identity)
     arguments = shlex.join(tokens)
     server.shell(
         name=f"{action} {name}",
@@ -293,6 +297,8 @@ ufw_ports = {
 
 if not isinstance(ufw, dict):
     raise ValueError("ufw configuration must be a dictionary")
+
+configured_identities = set()
 
 for app, action in ufw.items():
     if not isinstance(app, str) or not app.strip() or not app.isprintable():
