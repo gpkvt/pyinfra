@@ -8,6 +8,8 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ### Fixed
 
+- Use the shared responsive page introduction on the Docker services guide.
+
 - Generate explicit HTML links in local documentation so pages can be opened directly from the filesystem without directory URL resolution.
 
 - Stack documentation introductions above width-responsive information cards, avoiding cramped columns and improving text readability.
