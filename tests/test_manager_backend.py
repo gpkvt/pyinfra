@@ -114,3 +114,26 @@ def test_partial_deployment_passes_selection_without_shell(monkeypatch):
     monkeypatch.setattr(manager.subprocess, "run", fake_run)
     manager.run_deployment("@local", tasks=["tasks/system.py"])
     assert captured["env"]["PYINFRA_TOOLKIT_TASKS"] == "tasks/system.py"
+
+
+def test_scalar_edit_preserves_comments_and_unrelated_source(monkeypatch, tmp_path):
+    target = tmp_path / "@local.py"
+    source = "timezone = 'UTC'  # keep comment\nzsh = False\n"
+    target.write_text(source, encoding="utf-8")
+    monkeypatch.setattr(manager, "_safe_config_path", lambda _key: target)
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    assert manager.scalar_settings() == {"timezone": "UTC", "zsh": False}
+    assert manager.edit_scalar_setting("timezone", "UTC") is False
+    assert manager.edit_scalar_setting("timezone", "Europe/Amsterdam") is True
+    assert target.read_text(encoding="utf-8") == source.replace("'UTC'", "'Europe/Amsterdam'")
+
+
+def test_scalar_edit_rejects_nonliteral_and_unknown_settings(monkeypatch, tmp_path):
+    target = tmp_path / "@local.py"
+    source = "timezone = lookup()\n"
+    target.write_text(source, encoding="utf-8")
+    monkeypatch.setattr(manager, "_safe_config_path", lambda _key: target)
+    for name in ("timezone", "password"):
+        with pytest.raises(manager.ManagerError):
+            manager.edit_scalar_setting(name, "value")
+    assert target.read_text(encoding="utf-8") == source
