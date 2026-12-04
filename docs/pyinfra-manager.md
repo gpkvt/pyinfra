@@ -98,7 +98,7 @@ make -C apps/pyinfra-manager install
 Alternatively, change into `apps/pyinfra-manager` and use its Makefile directly.
 The release binary is `target/release/pyinfra-manager` relative to the app
 directory by default. Installation uses `PREFIX=$HOME/.local` by default,
-placing the executable in `bin/`, desktop entry in `share/applications/`
+placing the executable in `bin/`, desktop entry in `share/applications/`,
 AppStream metadata in `share/metainfo/`, and the scalable application icon in
 `share/icons/hicolor/scalable/apps/`. Ensure `~/.local/bin` is on
 your PATH. No sudo is required.
