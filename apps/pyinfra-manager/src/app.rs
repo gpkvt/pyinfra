@@ -461,16 +461,21 @@ impl AppModel {
             .push(widget::text::heading("Target hosts"))
             .spacing(cosmic::theme::spacing().space_s);
         if self.hosts.is_empty() {
-            return section.push(widget::text("No enabled inventory hosts")).into();
+            return section
+                .push(widget::text("No enabled inventory hosts"))
+                .into();
         }
         let all_selected = self.selected_hosts.len() == self.hosts.len();
         section = section.push(
-            widget::checkbox("All enabled hosts", all_selected).on_toggle(Message::SelectAllHosts),
+            widget::checkbox(all_selected)
+                .label("All enabled hosts")
+                .on_toggle(Message::SelectAllHosts),
         );
         for host in &self.hosts {
             let name = host.clone();
             section = section.push(
-                widget::checkbox(host.as_str(), self.selected_hosts.contains(host))
+                widget::checkbox(self.selected_hosts.contains(host))
+                    .label(host.as_str())
                     .on_toggle(move |checked| Message::HostSelected(name.clone(), checked)),
             );
         }
@@ -482,7 +487,6 @@ impl AppModel {
             )))
             .into()
     }
-
 }
 
 impl cosmic::Application for AppModel {
@@ -901,7 +905,8 @@ impl cosmic::Application for AppModel {
                                 .collect();
                             self.selected_hosts.retain(|host| self.hosts.contains(host));
                             if !self.hosts_initialized {
-                                self.selected_hosts = self.hosts.first().cloned().into_iter().collect();
+                                self.selected_hosts =
+                                    self.hosts.first().cloned().into_iter().collect();
                                 self.hosts_initialized = true;
                             }
                             if self.selected.iter().any(|path| {
