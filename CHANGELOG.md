@@ -6,6 +6,10 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ## [04.12.2026]
 
+### Added
+
+- Add a local Pyinfra Manager Makefile for building, checking, running, installing and upgrading the desktop app, with root-level build and check shortcuts.
+
 ### Changed
 
 - Allow latest compatible stable Python dependencies, require pyinfra 3.11.3 or newer for upstream APT fixes, and add `make upgrade` to refresh the local environment explicitly.

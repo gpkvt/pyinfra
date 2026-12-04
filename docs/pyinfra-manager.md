@@ -87,33 +87,51 @@ Git. Deployment output may contain sensitive host details and is kept local.
 
 ## Building locally
 
-Install Rust/Cargo and the native libraries listed by the
-[libcosmic project](https://github.com/pop-os/libcosmic), then build:
+Install GNU Make, Rust/Cargo (including rustfmt and Clippy) and the native
+libraries listed by the [libcosmic project](https://github.com/pop-os/libcosmic).
+From the repository root:
 
 ```bash
-cd apps/pyinfra-manager
-cargo build --release
+make manager-check
+make manager
+make -C apps/pyinfra-manager install
 ```
 
-The resulting executable is `target/release/pyinfra-manager`. Install
-`resources/org.pyinfra.Manager.desktop` into
-`~/.local/share/applications/` to add it to the desktop launcher. The app
-expects `uv` and the Python project dependencies to be available on the
-system, and it must be pointed at a pyinfra-toolkit repository checkout.
+Alternatively, change into `apps/pyinfra-manager` and use its Makefile directly.
+The release binary is `target/release/pyinfra-manager` relative to the app
+directory by default. Installation uses `PREFIX=$HOME/.local` by default,
+placing the executable in `bin/`, desktop entry in `share/applications/`
+and AppStream metadata in `share/metainfo/`. Ensure `~/.local/bin` is on
+your PATH. No sudo is required.
+
+The executable needs installed COSMIC libraries, uv, the Python project
+environment and a valid pyinfra-toolkit checkout. Installed files do not
+include the checkout or backend.
+
+| Target | Purpose |
+| --- | --- |
+| `help` | List targets (default). |
+| `build` | Build release executable. |
+| `debug` | Build debug executable. |
+| `run` | Build and launch debug executable. |
+| `fmt` | Format Rust sources. |
+| `lint` | Run Clippy with warnings treated as errors. |
+| `test` | Run Rust tests. |
+| `check` | Check formatting, lint and tests without formatting sources. |
+| `install` | Build and install release binary and metadata. |
+| `uninstall` | Remove only the three installed files; preserve settings and backups. |
+| `clean` | Remove Cargo build artifacts. |
+| `upgrade` | Explicitly update Cargo dependencies. |
+
+Override `CARGO`, `CARGO_TARGET_DIR`, `PREFIX` or `DESTDIR` as needed.
+Use the same prefix and staging directory for uninstall. For example,
+`make install PREFIX=/usr DESTDIR=/tmp/staging` stages files without installing
+them in the running system. Only run uninstall or clean when you intend to
+remove the corresponding files.
 
 ## Local build checks
 
 The repository has no GitHub Actions desktop-build workflow or downloadable
-Actions build artifact. Before building locally, check formatting and Clippy
-from the repository root:
-
-```bash
-cargo fmt --manifest-path apps/pyinfra-manager/Cargo.toml --all -- --check
-cargo clippy --manifest-path apps/pyinfra-manager/Cargo.toml --all-targets -- -D warnings
-```
-
-Use the `cargo build --release` command above to create the Linux executable
-locally. Desktop entry and AppStream metadata are stored in
-`apps/pyinfra-manager/resources/`. The executable depends on installed COSMIC
-system libraries and the project's Python environment; it is not a
-self-contained installer.
+Actions build artifact. The root `make manager-check` runs the app checks;
+`make check` continues to run the Python repository checks only. The app
+Makefile is tested with isolated simulated Cargo commands in the Python suite.

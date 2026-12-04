@@ -20,15 +20,14 @@ preview.
 
 There is no GitHub Actions build workflow or automatically published desktop
 artifact. Install Rust/Cargo and the required COSMIC development libraries,
-then run these commands from the repository root:
+then run from the repository root:
 
 ```bash
-cargo fmt --manifest-path apps/pyinfra-manager/Cargo.toml --all -- --check
-cargo clippy --manifest-path apps/pyinfra-manager/Cargo.toml --all-targets -- -D warnings
-cargo build --manifest-path apps/pyinfra-manager/Cargo.toml --release
+make manager-check
+make manager
+make -C apps/pyinfra-manager install
 ```
 
-The executable is `apps/pyinfra-manager/target/release/pyinfra-manager`.
-Desktop entry and AppStream metadata remain under `resources/`. The executable
-is not a self-contained installer; COSMIC system libraries and the Python
-project environment must be installed separately.
+Run `make -C apps/pyinfra-manager help` for all targets and see the
+[application guide](../../docs/pyinfra-manager.md#building-locally) for
+installation paths, overrides and prerequisites.

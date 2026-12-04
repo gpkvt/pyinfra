@@ -235,6 +235,8 @@ Use `./scripts/sync-vscodium.py` to preview importing portable editor settings a
 
 ## Development and checks
 
+Use `make manager` to build the optional COSMIC desktop application locally and `make manager-check` to validate its Rust sources. See the [application guide](docs/pyinfra-manager.md) for prerequisites and installation.
+
 Install development dependencies and the repository's pre-commit hooks:
 
 ```bash
