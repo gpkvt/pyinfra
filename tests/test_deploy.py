@@ -98,3 +98,11 @@ def test_deploy_includes_cron_task_only_when_jobs_are_configured(monkeypatch):
         }],
     )
     assert "tasks/cron.py" in with_jobs
+
+
+def test_partial_deployment_preserves_gates_and_excludes_cleanup(monkeypatch):
+    monkeypatch.setenv("PYINFRA_TOOLKIT_TASKS", "tasks/system.py,tasks/cron.py")
+    assert run_deploy(monkeypatch, {}) == ["tasks/system.py"]
+    assert run_deploy(monkeypatch, {}, cron_jobs=[{"name": "daily"}]) == [
+        "tasks/system.py", "tasks/cron.py",
+    ]

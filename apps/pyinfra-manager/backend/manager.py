@@ -123,12 +123,32 @@ def save_config(key: str, source: str) -> bool:
     return True
 
 
+def _is_include(call: ast.Call) -> bool:
+    return (
+        isinstance(call.func, ast.Attribute) and call.func.attr == "include"
+        or isinstance(call.func, ast.Name) and call.func.id == "include_selected"
+    )
+
+
+def selectable_tasks() -> set[str]:
+    """Read the explicit partial-deployment allowlist without evaluating deploy.py."""
+    tree = ast.parse((ROOT / "deploy.py").read_text(encoding="utf-8"))
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(
+            isinstance(target, ast.Name) and target.id == "SELECTABLE_TASKS"
+            for target in node.targets
+        ):
+            call = node.value
+            if (isinstance(call, ast.Call) and isinstance(call.func, ast.Name)
+                    and call.func.id == "frozenset" and len(call.args) == 1):
+                return set(ast.literal_eval(call.args[0]))
+    raise ManagerError("Partial deployment allowlist unavailable")
+
+
 def _literal_includes(tree: ast.AST) -> set[str]:
     found = set()
     for node in ast.walk(tree):
-        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
-            continue
-        if node.func.attr != "include" or not node.args:
+        if not isinstance(node, ast.Call) or not _is_include(node) or not node.args:
             continue
         value = node.args[0]
         if isinstance(value, ast.Constant) and isinstance(value.value, str):
@@ -143,7 +163,7 @@ def _unconditional_includes(tree: ast.Module) -> set[str]:
         if not isinstance(node, ast.Expr) or not isinstance(node.value, ast.Call):
             continue
         call = node.value
-        if not isinstance(call.func, ast.Attribute) or call.func.attr != "include":
+        if not _is_include(call):
             continue
         if call.args and isinstance(call.args[0], ast.Constant):
             value = call.args[0].value
@@ -186,6 +206,7 @@ def discover_tasks() -> list[dict[str, object]]:
         "tasks/system.py", "tasks/ssh_keys.py", "tasks/git.py",
         "tasks/fonts.py", "tasks/scripts.py", "tasks/mc.py",
     }
+    supported = selectable_tasks()
     tasks = []
     for relative in sorted(task_paths):
         if not relative.startswith("tasks/") or not relative.endswith(".py"):
@@ -208,6 +229,7 @@ def discover_tasks() -> list[dict[str, object]]:
             "group": group,
             "included_by_default": relative in default_includes,
             "entrypoint": entrypoint,
+            "selectable": relative in supported,
         })
     return tasks
 
@@ -229,7 +251,7 @@ def configured_hosts() -> list[str]:
     raise ManagerError("Could not discover literal _all_hosts in inventory.py")
 
 
-def run_deployment(host: str, apply: bool = False) -> dict[str, object]:
+def run_deployment(host: str, apply: bool = False, tasks: list[str] | None = None) -> dict[str, object]:
     """Run the repository deployment for one inventory target."""
     if host not in configured_hosts():
         raise ManagerError(f"Unknown inventory host: {host}")
@@ -239,8 +261,17 @@ def run_deployment(host: str, apply: bool = False) -> dict[str, object]:
     ]
     if not apply:
         command.insert(5, "--dry")
+    env = os.environ.copy()
+    env.pop("PYINFRA_TOOLKIT_TASKS", None)
+    if tasks is not None:
+        if not tasks or not set(tasks) <= selectable_tasks():
+            raise ManagerError("Unsupported partial deployment task")
+        env["PYINFRA_TOOLKIT_TASKS"] = ",".join(sorted(set(tasks)))
+    if apply:
+        command.append("-y")
     completed = subprocess.run(
         command,
+        env=env,
         cwd=ROOT,
         check=False,
         capture_output=True,
@@ -270,6 +301,7 @@ def main() -> int:
     validate.add_argument("file", type=Path)
     run = sub.add_parser("run")
     run.add_argument("host")
+    run.add_argument("--task", action="append", dest="tasks")
     run.add_argument("--apply", action="store_true", help="Apply changes; default is dry-run")
     args = parser.parse_args()
 
@@ -288,7 +320,7 @@ def main() -> int:
             validate_config(args.file.read_text(encoding="utf-8"), args.key)
             result = {"valid": True}
         else:
-            result = run_deployment(args.host, args.apply)
+            result = run_deployment(args.host, args.apply, args.tasks)
         print(result if isinstance(result, str) else json.dumps(result, indent=2))
         return 0 if not isinstance(result, dict) or result.get("returncode", 0) == 0 else 1
     except (ManagerError, OSError) as exc:

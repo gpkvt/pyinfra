@@ -93,6 +93,7 @@ pub struct AppModel {
     feedback: PageFeedback,
     running: Option<Page>,
     confirm_apply: bool,
+    task_selection: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -136,6 +137,9 @@ pub enum Message {
     Navigate(Page),
     ProjectPathChanged(String),
     HostChanged(String),
+    TaskSelectionChanged(String),
+    PreviewTasks,
+    RequestTaskApply,
     LoadCatalog,
     OpenSettings,
     OpenWorkstationSettings,
@@ -145,6 +149,20 @@ pub enum Message {
     ConfirmApply,
     CancelApply,
     BackendOutput(Page, String),
+}
+
+fn deployment_args(host: &str, selection: &str, apply: bool) -> Vec<String> {
+    let mut args = vec!["run".into(), host.trim().into()];
+    for task in selection.split(',').map(str::trim).filter(|task| !task.is_empty()) {
+        args.extend(["--task".into(), task.into()]);
+    }
+    if !selection.is_empty() && args.len() == 2 {
+        args.extend(["--task".into(), String::new()]);
+    }
+    if apply {
+        args.push("--apply".into());
+    }
+    args
 }
 
 async fn backend_command(project: String, args: Vec<String>) -> String {
@@ -252,6 +270,7 @@ impl cosmic::Application for AppModel {
                 feedback: PageFeedback::default(),
                 running: None,
                 confirm_apply: false,
+                task_selection: String::new(),
             },
             Task::none(),
         )
@@ -282,12 +301,17 @@ impl cosmic::Application for AppModel {
                 .push(widget::text("Inspect task modules, validate configuration, or preview a deployment."))
                 .push(widget::button::text("Browse tasks").on_press(Message::Navigate(Page::Tasks)))
                 .into(),
-            Page::Tasks => widget::column::with_capacity(3)
+            Page::Tasks => widget::column::with_capacity(7)
                 .push(widget::text::title2("Task catalog"))
                 .push(widget::text(
                     "Catalog includes task modules discovered from deploy.py and tasks/.",
                 ))
                 .push(widget::button::text("Refresh task catalog").on_press(Message::LoadCatalog))
+                .push(widget::text("Select supported task paths separated by commas."))
+                .push(widget::text_input("tasks/system.py", &self.task_selection)
+                    .on_input(Message::TaskSelectionChanged))
+                .push(widget::button::text("Preview selected tasks").on_press(Message::PreviewTasks))
+                .push(widget::button::text("Prepare selected task apply").on_press(Message::RequestTaskApply))
                 .into(),
             Page::Settings => widget::column::with_capacity(4)
                 .push(widget::text::title2("Host and workstation settings"))
@@ -309,6 +333,8 @@ impl cosmic::Application for AppModel {
                 .into(),
             Page::Deploy => widget::column::with_capacity(5)
                 .push(widget::text::title2("Deployment"))
+                .push(widget::text_input("Selected task paths (empty = full deployment)", &self.task_selection)
+                    .on_input(Message::TaskSelectionChanged))
                 .push(
                     widget::text_input("Inventory host (for example @local)", &self.host)
                         .on_input(Message::HostChanged),
@@ -378,6 +404,7 @@ impl cosmic::Application for AppModel {
             Message::ProjectPathChanged(path) => {
                 self.project_path = path;
                 self.feedback = PageFeedback::default();
+                self.task_selection.clear();
                 self.confirm_apply = false;
                 if let Ok(root) = repository_root(&PathBuf::from(&self.project_path)) {
                     remember_project(&root);
@@ -388,6 +415,32 @@ impl cosmic::Application for AppModel {
                 self.host = host;
                 self.confirm_apply = false;
                 self.feedback.set(Page::Deploy, String::new());
+            }
+            Message::TaskSelectionChanged(value) => {
+                self.task_selection = value;
+                self.confirm_apply = false;
+            }
+            Message::RequestTaskApply => {
+                if !self.task_selection.trim().is_empty() {
+                    self.page = Page::Deploy;
+                    self.confirm_apply = true;
+                }
+            }
+            Message::PreviewTasks => {
+                if self.task_selection.trim().is_empty() {
+                    self.feedback.set(Page::Tasks, "Select at least one task.".into());
+                    return Task::none();
+                }
+                self.page = Page::Deploy;
+                self.running = Some(Page::Deploy);
+                self.feedback.set(Page::Deploy, String::new());
+                self.confirm_apply = false;
+                let args = deployment_args(&self.host, &self.task_selection, false);
+                return Task::perform(
+                    backend_command(self.project_path.clone(), args),
+                    |output| Message::BackendOutput(Page::Deploy, output),
+                )
+                .map(cosmic::Action::App);
             }
             Message::LoadCatalog => {
                 self.running = Some(Page::Tasks);
@@ -465,20 +518,25 @@ impl cosmic::Application for AppModel {
                 let host = self.host.trim().to_string();
                 self.confirm_apply = false;
                 return Task::perform(
-                    backend_command(project, vec!["run".into(), host]),
+                    backend_command(project, deployment_args(&host, &self.task_selection, false)),
                     |output| Message::BackendOutput(Page::Deploy, output),
                 )
                 .map(cosmic::Action::App);
             }
-            Message::RequestApply => self.confirm_apply = true,
+            Message::RequestApply => {
+                self.confirm_apply = true;
+            }
             Message::ConfirmApply => {
+                if !self.confirm_apply {
+                    return Task::none();
+                }
                 self.running = Some(Page::Deploy);
                 self.feedback.set(Page::Deploy, String::new());
                 let project = self.project_path.clone();
                 let host = self.host.trim().to_string();
                 self.confirm_apply = false;
                 return Task::perform(
-                    backend_command(project, vec!["run".into(), host, "--apply".into()]),
+                    backend_command(project, deployment_args(&host, &self.task_selection, true)),
                     |output| Message::BackendOutput(Page::Deploy, output),
                 )
                 .map(cosmic::Action::App);
@@ -497,6 +555,14 @@ impl cosmic::Application for AppModel {
 mod tests {
     use super::*;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn selected_task_arguments_never_fall_back_to_full_deployment() {
+        assert_eq!(deployment_args("@local", " , ", false),
+                   vec!["run", "@local", "--task", ""]);
+        assert_eq!(deployment_args("@local", "tasks/system.py", true),
+                   vec!["run", "@local", "--task", "tasks/system.py", "--apply"]);
+    }
 
     #[test]
     fn feedback_is_scoped_to_the_originating_page() {
