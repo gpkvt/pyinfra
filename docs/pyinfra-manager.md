@@ -62,9 +62,11 @@ Settings uses searchable groups and consistently sized controls. Timezone choice
 come from the local IANA timezone database; locale choices come from the
 distribution's supported UTF-8 locale list (not just already-generated locales).
 If the locale list is unavailable, only C.UTF-8 is offered. Existing values
-outside the local catalog are preserved unless explicitly changed. Package
-lists, VSCodium extensions and Zplug plugins remain in the external host
-configuration editor; no JSON escaping or list conversion is required.
+outside the local catalog are preserved unless explicitly changed. Package lists, VSCodium extensions and Zplug plugins use wrapping editable tags.
+Click an entry to edit it or remove it with ×. Add entries with the multiline
+input, one entry per line; commas and quotes are literal characters. Changes
+are staged until Save changes. Computed or commented lists require the external
+editor to preserve source formatting.
 
 Missing files are initialized from tracked `.example` templates without
 overwriting existing files. Before opening a file in an external editor, the

@@ -936,5 +936,49 @@
     "label": "Dock edge gap",
     "path": "workstation.cosmic.dock.anchor_gap",
     "scope": "workstation"
+  },
+  {
+    "choices": [],
+    "default": [],
+    "description": "One package or extension identifier per list item.",
+    "group": "Packages and extensions",
+    "id": "local:apt_packages",
+    "kind": "list",
+    "label": "Apt packages",
+    "path": "apt_packages",
+    "scope": "local"
+  },
+  {
+    "choices": [],
+    "default": [],
+    "description": "One package or extension identifier per list item.",
+    "group": "Packages and extensions",
+    "id": "local:flatpak_packages",
+    "kind": "list",
+    "label": "Flatpak packages",
+    "path": "flatpak_packages",
+    "scope": "local"
+  },
+  {
+    "choices": [],
+    "default": [],
+    "description": "One package or extension identifier per list item.",
+    "group": "Packages and extensions",
+    "id": "local:vscodium.extensions",
+    "kind": "list",
+    "label": "Vscodium extensions",
+    "path": "vscodium.extensions",
+    "scope": "local"
+  },
+  {
+    "choices": [],
+    "default": [],
+    "description": "One package or extension identifier per list item.",
+    "group": "Packages and extensions",
+    "id": "local:zplug_plugins",
+    "kind": "list",
+    "label": "Zplug plugins",
+    "path": "zplug_plugins",
+    "scope": "local"
   }
 ]

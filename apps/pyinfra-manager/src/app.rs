@@ -153,6 +153,11 @@ pub enum Message {
     CancelApply,
     SettingChanged(String, String),
     SaveSettings,
+    ListInput(String, cosmic::widget::text_editor::Action),
+    EditListItem(String, usize),
+    RemoveListItem(String, usize),
+    AddListItems(String),
+    CancelListEdit(String),
     SearchSettings(String),
     ToggleSettingsGroup(String),
     ResetSettings,
@@ -186,6 +191,8 @@ pub struct AppModel {
     picker_open: bool,
     settings: Vec<Value>,
     setting_edits: std::collections::BTreeMap<String, String>,
+    list_inputs: std::collections::BTreeMap<String, cosmic::widget::text_editor::Content<cosmic::Renderer>>,
+    list_editing: std::collections::BTreeMap<String, usize>,
     settings_search: String,
     settings_open: Vec<String>,
     overview: Value,
@@ -214,6 +221,39 @@ fn setting_edit_value(setting: &Value, raw: &str) -> Result<Value, String> {
     } else {
         Ok(Value::String(raw.into()))
     }
+}
+
+fn list_items(raw: &str) -> Vec<String> {
+    serde_json::from_str(raw).unwrap_or_default()
+}
+
+fn apply_list_input(items: &mut Vec<String>, input: &str, editing: Option<usize>) -> bool {
+    let mut additions = Vec::new();
+    for line in input.lines().map(str::trim).filter(|line| !line.is_empty()) {
+        if !additions.iter().any(|item| item == line) {
+            additions.push(line.to_owned());
+        }
+    }
+    if additions.is_empty() {
+        return false;
+    }
+    if let Some(index) = editing {
+        if index >= items.len() || additions.len() != 1 {
+            return false;
+        }
+        let value = additions.remove(0);
+        if items.iter().enumerate().any(|(i, item)| i != index && item == &value) {
+            return false;
+        }
+        items[index] = value;
+    } else {
+        for value in additions {
+            if !items.contains(&value) {
+                items.push(value);
+            }
+        }
+    }
+    true
 }
 
 fn deployment_args(hosts: &[String], selection: &str, apply: bool) -> Vec<String> {
@@ -486,6 +526,89 @@ impl AppModel {
         section.into()
     }
 
+    fn current_list(&self, id: &str) -> Vec<String> {
+        self.settings
+            .iter()
+            .find(|setting| setting["id"].as_str() == Some(id))
+            .map(|setting| {
+                let raw = self
+                    .setting_edits
+                    .get(id)
+                    .cloned()
+                    .unwrap_or_else(|| setting_text(setting));
+                list_items(&raw)
+            })
+            .unwrap_or_default()
+    }
+
+    fn set_list(&mut self, id: String, items: Vec<String>) {
+        if let Some(setting) = self
+            .settings
+            .iter()
+            .find(|setting| setting["id"].as_str() == Some(&id))
+        {
+            if serde_json::json!(items) == setting["value"] {
+                self.setting_edits.remove(&id);
+            } else {
+                self.setting_edits
+                    .insert(id, serde_json::json!(items).to_string());
+            }
+        }
+    }
+
+    fn list_control<'a>(&'a self, setting: &'a Value) -> Element<'a, Message> {
+        let id = setting["id"].as_str().unwrap_or("");
+        let label = setting["label"].as_str().unwrap_or("");
+        let spacing = cosmic::theme::spacing();
+        let mut chips: Vec<Element<'_, Message>> = Vec::new();
+        let items = self.current_list(id);
+        for (index, item) in items.into_iter().enumerate() {
+            chips.push(
+                widget::row::with_capacity(2)
+                    .push(
+                        widget::button::standard(item)
+                            .on_press(Message::EditListItem(id.into(), index)),
+                    )
+                    .push(
+                        widget::button::standard("×")
+                            .on_press(Message::RemoveListItem(id.into(), index)),
+                    )
+                    .into(),
+            );
+        }
+        let mut body = widget::column::with_capacity(5)
+            .push(widget::text::heading(label))
+            .push(widget::flex_row(chips).spacing(spacing.space_s))
+            .spacing(spacing.space_s);
+        if let Some(content) = self.list_inputs.get(id) {
+            let name = id.to_owned();
+            let editing = self.list_editing.contains_key(id);
+            body = body
+                .push(
+                    widget::TextEditor::new(content)
+                        .placeholder("One entry per line")
+                        .height(Length::Fixed(76.0))
+                        .on_action(move |action| Message::ListInput(name.clone(), action)),
+                )
+                .push(
+                    widget::row::with_capacity(2)
+                        .push(
+                            widget::button::standard(if editing { "Update" } else { "+ Add" })
+                                .on_press(Message::AddListItems(id.into())),
+                        )
+                        .push(
+                            widget::button::standard("Cancel")
+                                .on_press(Message::CancelListEdit(id.into())),
+                        )
+                        .spacing(spacing.space_s),
+                );
+        }
+        body.push(widget::text::caption(
+            "Click an entry to edit; × removes it. Paste one entry per line.",
+        ))
+        .into()
+    }
+
     fn setting_control<'a>(&'a self, setting: &'a Value) -> Element<'a, Message> {
         let id = setting["id"].as_str().unwrap_or("");
         let label = setting["label"].as_str().unwrap_or("");
@@ -497,6 +620,9 @@ impl AppModel {
             .get(id)
             .cloned()
             .unwrap_or_else(|| setting_text(setting));
+        if kind == "list" && setting["editable"].as_bool() == Some(true) {
+            return self.list_control(setting);
+        }
         let input: Element<'_, Message> = if setting["editable"].as_bool() != Some(true) {
             widget::text("Use external editor").into()
         } else if kind == "boolean" {
@@ -638,6 +764,8 @@ impl cosmic::Application for AppModel {
             picker_open: false,
             settings: Vec::new(),
             setting_edits: Default::default(),
+            list_inputs: Default::default(),
+            list_editing: Default::default(),
             settings_search: String::new(),
             settings_open: vec!["System".into()],
             overview: Value::Null,
@@ -833,9 +961,7 @@ impl cosmic::Application for AppModel {
                             .spacing(spacing.space_s),
                     )
                     .push(widget::text::heading("Advanced configuration"))
-                    .push(widget::text(
-                        "Edit package lists, extensions and Zplug plugins in the host configuration.",
-                    ))
+
                     .push(
                         widget::button::standard("Edit host configuration")
                             .on_press_maybe((!busy).then_some(Message::OpenSettings)),
@@ -900,6 +1026,8 @@ impl cosmic::Application for AppModel {
                     self.all_tasks = false;
                     self.settings.clear();
                     self.setting_edits.clear();
+                    self.list_inputs.clear();
+                    self.list_editing.clear();
                     self.settings_search.clear();
                     self.overview = Value::Null;
                     self.vault = Value::Null;
@@ -1004,7 +1132,56 @@ impl cosmic::Application for AppModel {
                     self.settings_open.push(group);
                 }
             }
-            Message::ResetSettings => self.setting_edits.clear(),
+            Message::ListInput(id, action) => {
+                if let Some(content) = self.list_inputs.get_mut(&id) {
+                    content.perform(action);
+                }
+            }
+            Message::EditListItem(id, index) => {
+                if let Some(item) = self.current_list(&id).get(index) {
+                    self.list_inputs.insert(
+                        id.clone(),
+                        cosmic::widget::text_editor::Content::with_text(item),
+                    );
+                    self.list_editing.insert(id, index);
+                }
+            }
+            Message::RemoveListItem(id, index) => {
+                let mut items = self.current_list(&id);
+                if index < items.len() {
+                    items.remove(index);
+                    self.list_editing.remove(&id);
+                    self.list_inputs.insert(id.clone(), Default::default());
+                    self.set_list(id, items);
+                }
+            }
+            Message::AddListItems(id) => {
+                if let Some(content) = self.list_inputs.get(&id) {
+                    let mut items = self.current_list(&id);
+                    if !apply_list_input(
+                        &mut items,
+                        &content.text(),
+                        self.list_editing.get(&id).copied(),
+                    ) {
+                        self.feedback.set(Page::Settings, "Enter a unique nonempty entry.".into());
+                        return Task::none();
+                    }
+                    self.set_list(id.clone(), items);
+                    self.list_editing.remove(&id);
+                    self.list_inputs.insert(id, Default::default());
+                }
+            }
+            Message::CancelListEdit(id) => {
+                self.list_editing.remove(&id);
+                self.list_inputs.insert(id, Default::default());
+            }
+            Message::ResetSettings => {
+                self.setting_edits.clear();
+                self.list_editing.clear();
+                for content in self.list_inputs.values_mut() {
+                    *content = Default::default();
+                }
+            }
             Message::SaveSettings => {
                 if !self.loading && !self.setting_edits.is_empty() {
                     let mut changes = Vec::new();
@@ -1106,6 +1283,8 @@ impl cosmic::Application for AppModel {
                         Page::Settings => {
                             if self.setting_edits.is_empty() {
                                 self.settings = values[0].as_array().cloned().unwrap_or_default();
+                                self.list_inputs = self.settings.iter().filter(|setting| setting["kind"] == "list").filter_map(|setting| setting["id"].as_str().map(|id| (id.to_owned(), Default::default()))).collect();
+                                self.list_editing.clear();
                             }
                         }
                         Page::Secrets => self.vault = values[0].clone(),
@@ -1151,6 +1330,17 @@ impl cosmic::Application for AppModel {
 mod tests {
     use super::*;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn list_entries_preserve_order_and_quotes() {
+        let mut items = vec!["git".to_owned()];
+        assert!(apply_list_input(&mut items, "git\ncurl\nplugin, as:\"command\"", None));
+        assert_eq!(items, ["git", "curl", "plugin, as:\"command\""]);
+        assert!(apply_list_input(&mut items, "htop", Some(1)));
+        assert_eq!(items, ["git", "htop", "plugin, as:\"command\""]);
+        assert!(!apply_list_input(&mut items, "git", Some(1)));
+        assert_eq!(items[1], "htop");
+    }
 
     #[test]
     fn picker_includes_unsafe_tasks_but_filters_names() {
