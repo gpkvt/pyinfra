@@ -12,6 +12,7 @@ INTRO_PAGES = (
     "configuration.md",
     "deployment.md",
     "development.md",
+    "docker.md",
     "secrets.md",
     "system.md",
     "samba.md",
