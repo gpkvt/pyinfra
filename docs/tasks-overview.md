@@ -6,12 +6,12 @@ The deployment is composed of reusable Python modules under `tasks/`. The deploy
 
 | Area | Examples | Further information |
 | --- | --- | --- |
-| System foundations | APT, users, sudo, hostname, locale, sysctl, udev, SSH keys, Git and fonts | [Core task reference](tasks/#core-tasks) |
-| Docker applications | Compose services, directories, bind-mounted data, systemd units and integrations | [Docker guide](docker/) |
-| Network and services | WireGuard, VPN, Syncthing, Samba, UFW, Caddy, Dehydrated and AppArmor | [Optional task reference](tasks/#optional-tasks) |
-| Workstation | COSMIC settings, Flatpak, backups, power, firmware, storage, peripherals and developer tools | [Workstation features](feature-reference/#workstation-role-features) |
+| System foundations | APT, users, sudo, hostname, locale, sysctl, udev, SSH keys, Git and fonts | [Core task reference](tasks.md#core-tasks) |
+| Docker applications | Compose services, directories, bind-mounted data, systemd units and integrations | [Docker guide](docker.md) |
+| Network and services | WireGuard, VPN, Syncthing, Samba, UFW, Caddy, Dehydrated and AppArmor | [Optional task reference](tasks.md#optional-tasks) |
+| Workstation | COSMIC settings, Flatpak, backups, power, firmware, storage, peripherals and developer tools | [Workstation features](feature-reference.md#workstation-role-features) |
 
-The [complete feature reference](feature-reference/) indexes the Python modules under `tasks/`, describes their inclusion conditions and documents relevant configuration.
+The [complete feature reference](feature-reference.md) indexes the Python modules under `tasks/`, describes their inclusion conditions and documents relevant configuration.
 
 ## Docker conventions
 
@@ -23,11 +23,11 @@ Docker tasks are enabled through the `docker` host-data mapping. The shared Dock
 - systemd user units manage Compose project lifecycle.
 - Sablier on-demand startup and the battery monitor are mutually exclusive options.
 
-See the [Docker guide](docker/) for the service catalog, ports, data paths, secrets and operational behavior.
+See the [Docker guide](docker.md) for the service catalog, ports, data paths, secrets and operational behavior.
 
 ## Selecting and running tasks
 
-Optional task inclusion is controlled by `deploy.py` and host or group data. Start with the [configuration guide](configuration/), check the [feature reference](feature-reference/) and preview the deployment before applying it:
+Optional task inclusion is controlled by `deploy.py` and host or group data. Start with the [configuration guide](configuration.md), check the [feature reference](feature-reference.md) and preview the deployment before applying it:
 
 ```bash
 pyinfra inventory.py deploy.py --dry --diff
