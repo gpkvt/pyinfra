@@ -8,6 +8,8 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ### Fixed
 
+- Make synchronization diffs reviewable: show ordinary configuration values without display allowlists and group complete UFW rules; retain credential detection and write protection.
+
 - Enable detailed synchronization diffs and verbose diagnostics by default; support `--no-diff` and `--no-verbose` to opt out.
 
 - Separate synchronization discovery diagnostics from inventory changes: use `--verbose` for per-item exclusions and `--diff` for proposed changes only; retain actionable warnings.
