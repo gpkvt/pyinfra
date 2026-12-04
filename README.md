@@ -97,14 +97,14 @@ cd pyinfra
 
 ### 2. Install the environment
 
-Install [uv](https://docs.astral.sh/uv/) if it is not already available, then create the project environment:
+Use your distribution's [uv](https://docs.astral.sh/uv/) package (0.4.21 or newer), then create the project environment:
 
 ```bash
 uv sync
 source .venv/bin/activate
 ```
 
-For development and tests, use `uv sync --dev`. All explicit dependency pins live in `pyproject.toml`; uv generates an ignored local lockfile. Fresh environments may resolve different indirect dependency versions.
+For development and tests, use `uv sync --extra dev`; the `dev` extra is also selected by the development Makefile targets. Plain `uv sync` installs runtime dependencies only. All explicit dependency pins live in `pyproject.toml`; uv generates an ignored local lockfile. Fresh environments may resolve different indirect dependency versions.
 
 ### 3. Create local configuration
 
@@ -239,8 +239,8 @@ Use `./scripts/sync-vscodium.py` to preview importing portable editor settings a
 Install development dependencies and the repository's pre-commit hooks:
 
 ```bash
-uv sync --dev
-uv run pre-commit install
+uv sync --extra dev
+uv run --extra dev pre-commit install
 ```
 
 Run the checks before submitting a change:
