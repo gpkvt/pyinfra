@@ -310,3 +310,22 @@ def test_list_save_preserves_quotes_order_and_unrelated_source(monkeypatch, tmp_
     assert rows["local:zplug_plugins"]["value"] == entries
     assert "  # keep\napt_packages = ['git']\n" in local.read_text(encoding="utf-8")
     assert not manager.save_settings([dict(edit, expected=entries)])
+
+
+def test_inventory_targets_discover_groups_without_evaluation(monkeypatch, tmp_path):
+    monkeypatch.setattr(manager, "ROOT", tmp_path)
+    (tmp_path / "inventory.py").write_text(
+        "disabled_hosts = {'disabled'}\n"
+        "_all_hosts = {'@local': {}, 'remote': {}, 'disabled': {}}\n"
+        "workstation = ['@local', 'disabled', '@local']\n"
+        "servers = [('remote', {'ssh_port': 22})]\n"
+        "production = [(hostname, options) for hostname, options in _all_hosts.items() if hostname not in disabled_hosts]\n"
+        "dynamic = discover()\n"
+        "raise RuntimeError('must not execute')\n", encoding="utf-8",
+    )
+    result = manager.inventory_targets()
+    assert result["hosts"] == ["@local", "remote"]
+    assert result["groups"] == {
+        "workstation": ["@local"], "servers": ["remote"], "production": ["@local", "remote"],
+    }
+    assert any("dynamic" in warning for warning in result["warnings"])

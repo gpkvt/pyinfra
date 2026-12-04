@@ -100,7 +100,7 @@ impl Page {
     fn commands(self) -> &'static [&'static str] {
         match self {
             Self::Overview => &["overview"],
-            Self::Deploy => &["catalog", "hosts"],
+            Self::Deploy => &["catalog", "targets"],
             Self::Settings => &["settings-catalog"],
             Self::Secrets => &["vault-status"],
         }
@@ -141,6 +141,11 @@ pub enum Message {
     OpenCheckout,
     HostSelected(String, bool),
     SelectAllHosts(bool),
+    SelectGroup(String, bool),
+    SearchHosts(String),
+    SelectedHostsOnly(bool),
+    SelectMatchingHosts,
+    HostPage(usize),
     TaskSelected(String),
     SelectAllTasks,
     ToggleTaskPicker,
@@ -183,6 +188,11 @@ pub struct AppModel {
     confirm_apply: bool,
     hosts: Vec<String>,
     selected_hosts: Vec<String>,
+    host_groups: std::collections::BTreeMap<String, Vec<String>>,
+    host_warnings: Vec<String>,
+    host_search: String,
+    selected_hosts_only: bool,
+    host_page: usize,
     hosts_initialized: bool,
     catalog: Vec<Value>,
     selected: Vec<String>,
@@ -687,34 +697,119 @@ impl AppModel {
             .into()
     }
 
+    fn matching_hosts(&self) -> Vec<&String> {
+        let query = self.host_search.trim().to_lowercase();
+        let selected: std::collections::HashSet<_> = self.selected_hosts.iter().collect();
+        let group_matches: std::collections::HashSet<_> = self
+            .host_groups
+            .iter()
+            .filter(|(name, _)| name.to_lowercase().contains(&query))
+            .flat_map(|(_, members)| members.iter())
+            .collect();
+        self.hosts
+            .iter()
+            .filter(|host| {
+                (!self.selected_hosts_only || selected.contains(host))
+                    && (host.to_lowercase().contains(&query) || group_matches.contains(host))
+            })
+            .collect()
+    }
+
     fn host_controls(&self) -> Element<'_, Message> {
-        let mut section = widget::column::with_capacity(self.hosts.len() + 3)
-            .push(widget::text::heading("Target hosts"))
-            .spacing(cosmic::theme::spacing().space_s);
+        let spacing = cosmic::theme::spacing();
+        let mut section = widget::column::with_capacity(12)
+            .push(widget::text::heading("Deployment targets"))
+            .spacing(spacing.space_s);
         if self.hosts.is_empty() {
             return section
                 .push(widget::text("No enabled inventory hosts"))
                 .into();
         }
-        let all_selected = self.selected_hosts.len() == self.hosts.len();
+        let selected: std::collections::HashSet<_> = self.selected_hosts.iter().collect();
         section = section.push(
-            widget::checkbox(all_selected)
+            widget::checkbox(selected.len() == self.hosts.len())
                 .label("All enabled hosts")
                 .on_toggle(Message::SelectAllHosts),
         );
-        for host in &self.hosts {
-            let name = host.clone();
-            section = section.push(
-                widget::checkbox(self.selected_hosts.contains(host))
-                    .label(host.as_str())
-                    .on_toggle(move |checked| Message::HostSelected(name.clone(), checked)),
+        let mut groups: Vec<Element<'_, Message>> = Vec::new();
+        for (name, members) in &self.host_groups {
+            if members.is_empty() {
+                continue;
+            }
+            let checked = members.iter().all(|host| selected.contains(host));
+            let name = name.clone();
+            groups.push(
+                widget::checkbox(checked)
+                    .label(format!("{} ({})", name, members.len()))
+                    .on_toggle(move |checked| Message::SelectGroup(name.clone(), checked))
+                    .into(),
+            );
+        }
+        section = section
+            .push(widget::text::heading("Inventory groups"))
+            .push(widget::flex_row(groups).spacing(spacing.space_s));
+        for warning in &self.host_warnings {
+            section = section.push(widget::text::caption(warning));
+        }
+        section = section
+            .push(widget::text::heading("Individual hosts"))
+            .push(
+                widget::text_input("Filter hostnames or groups…", &self.host_search)
+                    .on_input(Message::SearchHosts),
+            )
+            .push(
+                widget::checkbox(self.selected_hosts_only)
+                    .label("Selected only")
+                    .on_toggle(Message::SelectedHostsOnly),
+            )
+            .push(
+                widget::row::with_capacity(2)
+                    .push(
+                        widget::button::standard("Select matching")
+                            .on_press(Message::SelectMatchingHosts),
+                    )
+                    .push(
+                        widget::button::standard("Clear selection")
+                            .on_press(Message::SelectAllHosts(false)),
+                    )
+                    .spacing(spacing.space_s),
+            );
+        let matching = self.matching_hosts();
+        let pages = matching.len().div_ceil(96).max(1);
+        let page = self.host_page.min(pages - 1);
+        let mut cells: Vec<Element<'_, Message>> = Vec::new();
+        for host in matching.iter().skip(page * 96).take(96) {
+            let name = (*host).clone();
+            cells.push(
+                widget::container(
+                    widget::checkbox(selected.contains(host))
+                        .label(host.as_str())
+                        .on_toggle(move |checked| Message::HostSelected(name.clone(), checked)),
+                )
+                .width(Length::Fixed(200.0))
+                .into(),
             );
         }
         section
+            .push(widget::flex_row(cells).spacing(spacing.space_s))
+            .push(
+                widget::row::with_capacity(3)
+                    .push(widget::button::standard("Previous").on_press_maybe(
+                        (page > 0).then_some(Message::HostPage(page.saturating_sub(1))),
+                    ))
+                    .push(widget::text(format!("Page {} of {}", page + 1, pages)))
+                    .push(
+                        widget::button::standard("Next").on_press_maybe(
+                            (page + 1 < pages).then_some(Message::HostPage(page + 1)),
+                        ),
+                    )
+                    .spacing(spacing.space_s),
+            )
             .push(widget::text::caption(format!(
-                "{} of {} enabled hosts selected",
-                self.selected_hosts.len(),
-                self.hosts.len()
+                "{} of {} enabled hosts selected · {} matching",
+                selected.len(),
+                self.hosts.len(),
+                matching.len()
             )))
             .into()
     }
@@ -761,10 +856,15 @@ impl cosmic::Application for AppModel {
             confirm_apply: false,
             hosts: Vec::new(),
             selected_hosts: Vec::new(),
+            host_groups: Default::default(),
+            host_warnings: Vec::new(),
+            host_search: String::new(),
+            selected_hosts_only: false,
+            host_page: 0,
             hosts_initialized: false,
             catalog: Vec::new(),
             selected: Vec::new(),
-            all_tasks: false,
+            all_tasks: true,
             search: String::new(),
             picker_open: false,
             settings: Vec::new(),
@@ -868,14 +968,18 @@ impl cosmic::Application for AppModel {
                 if self.confirm_apply {
                     body = body
                         .push(widget::text(format!(
-                            "Apply {} to {}?",
+                            "Apply {} to {} selected hosts?",
                             if self.all_tasks {
                                 "all configured tasks".into()
                             } else {
                                 format!("{} selected tasks", self.selected.len())
                             },
-                            self.selected_hosts.join(", ")
+                            self.selected_hosts.len()
                         )))
+                        .push(
+                            widget::scrollable(widget::text(self.selected_hosts.join("\n")))
+                                .height(Length::Fixed(120.0)),
+                        )
                         .push(
                             widget::row::with_capacity(2)
                                 .push(
@@ -1027,7 +1131,12 @@ impl cosmic::Application for AppModel {
                     self.hosts_initialized = false;
                     self.selected_hosts.clear();
                     self.selected.clear();
-                    self.all_tasks = false;
+                    self.all_tasks = true;
+                    self.host_groups.clear();
+                    self.host_warnings.clear();
+                    self.host_search.clear();
+                    self.selected_hosts_only = false;
+                    self.host_page = 0;
                     self.settings.clear();
                     self.setting_edits.clear();
                     self.list_inputs.clear();
@@ -1056,6 +1165,41 @@ impl cosmic::Application for AppModel {
                     } else {
                         Vec::new()
                     };
+                    self.confirm_apply = false;
+                }
+            }
+            Message::SelectGroup(name, checked) => {
+                if !self.loading
+                    && let Some(members) = self.host_groups.get(&name)
+                {
+                    let mut selected: std::collections::BTreeSet<_> =
+                        self.selected_hosts.iter().cloned().collect();
+                    for host in members {
+                        if checked {
+                            selected.insert(host.clone());
+                        } else {
+                            selected.remove(host);
+                        }
+                    }
+                    self.selected_hosts = selected.into_iter().collect();
+                    self.confirm_apply = false;
+                }
+            }
+            Message::SearchHosts(query) => {
+                self.host_search = query;
+                self.host_page = 0;
+            }
+            Message::SelectedHostsOnly(checked) => {
+                self.selected_hosts_only = checked;
+                self.host_page = 0;
+            }
+            Message::HostPage(page) => self.host_page = page,
+            Message::SelectMatchingHosts => {
+                if !self.loading {
+                    let mut selected: std::collections::BTreeSet<_> =
+                        self.selected_hosts.iter().cloned().collect();
+                    selected.extend(self.matching_hosts().into_iter().cloned());
+                    self.selected_hosts = selected.into_iter().collect();
                     self.confirm_apply = false;
                 }
             }
@@ -1261,12 +1405,17 @@ impl cosmic::Application for AppModel {
                         Page::Overview => self.overview = values[0].clone(),
                         Page::Deploy => {
                             self.catalog = values[0].as_array().cloned().unwrap_or_default();
-                            self.hosts = values[1]
+                            self.hosts = values[1]["hosts"]
                                 .as_array()
                                 .into_iter()
                                 .flatten()
                                 .filter_map(|value| value.as_str().map(str::to_owned))
                                 .collect();
+                            self.host_groups = serde_json::from_value(values[1]["groups"].clone())
+                                .unwrap_or_default();
+                            self.host_warnings =
+                                serde_json::from_value(values[1]["warnings"].clone())
+                                    .unwrap_or_default();
                             self.selected_hosts.retain(|host| self.hosts.contains(host));
                             if !self.hosts_initialized {
                                 self.selected_hosts =
@@ -1306,6 +1455,8 @@ impl cosmic::Application for AppModel {
                     Err(error) => {
                         if matches!(page, Page::Deploy) {
                             self.hosts.clear();
+                            self.host_groups.clear();
+                            self.host_warnings.clear();
                             self.selected_hosts.clear();
                         }
                         if page == Page::Settings {
