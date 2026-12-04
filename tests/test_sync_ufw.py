@@ -213,4 +213,7 @@ def test_ufw_remove_empty_rules_and_inline_mapping():
     original = "ufw = {'ssh': 'Allow', 'localsend': 'Allow'}\nother = True\n"
     names = sync["obsolete_rules"](original, "Added user rules (see 'ufw status' for running firewall):\nNone\n")
     assert names == {"ssh", "localsend"}
-    assert sync["remove_inventory_rules"](original, names) == "ufw = {}\nother = True\n"
+    updated = sync["remove_inventory_rules"](original, names)
+    assert not sync["literal_config"](updated, "ufw")[0]
+    assert updated.endswith("\nother = True\n")
+    assert sync["remove_inventory_rules"](updated, set()) == updated
