@@ -47,6 +47,19 @@ pyinfra inventory.py deploy.py --dry --diff
 
 To restrict a preview to the machine running pyinfra, add `--limit @local`. When the preview is satisfactory, apply with the same target selection and omit `--dry`.
 
+## Pyinfra Manager
+
+The optional native COSMIC desktop application requires GNU Make, Rust/Cargo and the native development libraries required by [libcosmic](https://github.com/pop-os/libcosmic).
+
+Build and optionally install it from the project directory:
+
+```bash
+make manager
+make -C apps/pyinfra-manager install
+```
+
+The release executable is built at `apps/pyinfra-manager/target/release/pyinfra-manager`. Installation defaults to `~/.local` and does not require sudo. Keep the project directory and its Python environment available when running the application.
+
 ## Documentation
 
 See [docs/](docs/) for detailed documentation, configuration options and usage instructions.
