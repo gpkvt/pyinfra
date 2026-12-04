@@ -6,6 +6,10 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ## [04.12.2026]
 
+### Fixed
+
+- Use a standard `dev` optional dependency extra and select it explicitly in development commands, restoring compatibility with distribution-provided uv 0.4.21. Keep runtime dependencies and all existing explicit pins unchanged; check documentation builds with older and newer uv versions.
+
 ### Removed
 
 - Remove legacy deployed sync utility migration checks and cleanup operations from script deployment. Preserve existing files and links; use the repository-local sync tools.
