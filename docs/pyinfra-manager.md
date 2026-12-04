@@ -21,7 +21,7 @@
    directly in the path field. A valid checkout must contain `deploy.py`,
    `inventory.py`, `pyproject.toml`, `group_data/`, `tasks/`, and the
    manager backend. Valid paths are remembered for the next launch.
-2. Open **Tasks**; the catalog loads automatically. It includes literal includes from
+2. Open **Deploy**; the catalog loads automatically. It includes literal includes from
    `deploy.py`, the workstation task loop parsed from that file, and Python
    modules found below `tasks/`. The `entrypoint` field distinguishes modules
    included by the deployment from implementation/helper modules.
@@ -33,7 +33,7 @@
 5. Select a host under **Deploy** and review **Preview (dry-run)** output.
    Applying changes is a separate two-step action.
 
-The Tasks page supports selecting one or more independently supported tasks from a grouped popup picker with an integrated search and immediately visible results. Preview is read-only and apply requires confirmation on Deploy. Full orchestration requires explicitly selecting All configured tasks. Configuration gates and initialization remain in effect. Docker services use the existing dispatcher and configured Docker/Sablier prerequisites. Partial runs exclude cleanup and manual bookmark synchronization; unconfigured services remain gated. The catalog marks supported paths with `selectable`.
+The Deploy page supports selecting one or more independently supported tasks from a grouped popup picker with an integrated search and immediately visible results. Preview is read-only and apply requires confirmation on Deploy. Full orchestration requires explicitly selecting All configured tasks. Configuration gates and initialization remain in effect. Docker services use the existing dispatcher and configured Docker/Sablier prerequisites. Partial runs exclude cleanup and manual bookmark synchronization; unconfigured services remain gated. The catalog marks supported paths with `selectable`.
 
 ## Local backend
 
@@ -156,4 +156,4 @@ Settings can display and change existing literal assignments for hostname, timez
 
 The Secrets page reports encrypted/plaintext file presence and opens the existing `gpg-vault` helper in COSMIC Terminal for creating or editing the vault. GPG handles passphrases; the manager never reads decrypted values or captures editor output. A launch is not a successful save: reopen the Secrets page after the terminal closes. Existing plaintext files and symlinked vault files are rejected. This initial integration requires `cosmic-term` and retains the helper's private temporary-file workflow; it is not an embedded masked secret editor.
 
-The task and deployment pages share the selected inventory host and task list. Select All configured tasks explicitly for full deployment; add or remove individual tasks in the open picker and select Done to close it. Internal helpers and dependency-sensitive modules are shown but cannot be selected. Task availability depends on the target configuration; the backend preserves configuration gates. A checkout change clears cached data and invalidates earlier asynchronous results.
+Deploy combines inventory host selection, task selection, preview, confirmation and deployment output in one page. Select All configured tasks explicitly for full deployment; add or remove individual tasks in the open picker and select Done to close it. Internal helpers and dependency-sensitive modules are shown but cannot be selected. Task availability depends on the target configuration; the backend preserves configuration gates. A checkout change clears cached data and invalidates earlier asynchronous results.

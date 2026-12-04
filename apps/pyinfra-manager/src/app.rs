@@ -91,27 +91,16 @@ use serde_json::Value;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
     Overview,
-    Tasks,
     Settings,
     Secrets,
     Deploy,
 }
 
 impl Page {
-    fn index(self) -> u16 {
-        match self {
-            Self::Overview => 0,
-            Self::Tasks => 1,
-            Self::Settings => 2,
-            Self::Secrets => 3,
-            Self::Deploy => 4,
-        }
-    }
-
     fn commands(self) -> &'static [&'static str] {
         match self {
             Self::Overview => &["overview"],
-            Self::Tasks | Self::Deploy => &["catalog", "hosts"],
+            Self::Deploy => &["catalog", "hosts"],
             Self::Settings => &["scalar-settings"],
             Self::Secrets => &["vault-status"],
         }
@@ -121,7 +110,6 @@ impl Page {
 #[derive(Default)]
 struct PageFeedback {
     overview: String,
-    tasks: String,
     settings: String,
     secrets: String,
     deploy: String,
@@ -131,7 +119,6 @@ impl PageFeedback {
     fn get(&self, page: Page) -> &str {
         match page {
             Page::Overview => &self.overview,
-            Page::Tasks => &self.tasks,
             Page::Settings => &self.settings,
             Page::Secrets => &self.secrets,
             Page::Deploy => &self.deploy,
@@ -141,7 +128,6 @@ impl PageFeedback {
     fn set(&mut self, page: Page, output: String) {
         *match page {
             Page::Overview => &mut self.overview,
-            Page::Tasks => &mut self.tasks,
             Page::Settings => &mut self.settings,
             Page::Secrets => &mut self.secrets,
             Page::Deploy => &mut self.deploy,
@@ -272,7 +258,11 @@ fn task_options<'a>(catalog: &'a [Value], search: &str) -> Vec<&'a Value> {
         .filter(|task| {
             !task_path(task).is_empty()
                 && (task_label(task).to_lowercase().contains(&query)
-                    || task["description"].as_str().unwrap_or("").to_lowercase().contains(&query))
+                    || task["description"]
+                        .as_str()
+                        .unwrap_or("")
+                        .to_lowercase()
+                        .contains(&query))
         })
         .collect()
 }
@@ -383,20 +373,26 @@ impl AppModel {
             format!("{} selected tasks", self.selected.len())
         };
         let trigger = widget::button::standard(label)
+            .width(Length::Fill)
             .on_press_maybe((!self.loading && !self.running).then_some(Message::ToggleTaskPicker));
         let mut picker = widget::popover(trigger)
             .position(widget::popover::Position::Bottom)
             .on_close(Message::CloseTaskPicker);
         if self.picker_open {
             let options = task_options(&self.catalog, &self.search);
-            let mut list = widget::column::with_capacity(options.len() * 2 + 5)
-                .spacing(spacing.space_s);
+            let mut list =
+                widget::column::with_capacity(options.len() * 2 + 5).spacing(spacing.space_s);
             if self.search.trim().is_empty() {
-                list = list.push(widget::button::standard("All configured tasks")
-                    .on_press(Message::SelectAllTasks));
+                list = list.push(
+                    widget::button::standard("All configured tasks")
+                        .on_press(Message::SelectAllTasks),
+                );
             }
             for group in ["Core", "Optional", "Workstation", "Docker services"] {
-                let items: Vec<_> = options.iter().filter(|task| task["group"].as_str() == Some(group)).collect();
+                let items: Vec<_> = options
+                    .iter()
+                    .filter(|task| task["group"].as_str() == Some(group))
+                    .collect();
                 if items.is_empty() {
                     continue;
                 }
@@ -414,8 +410,9 @@ impl AppModel {
                     } else {
                         name.to_owned()
                     };
-                    list = list.push(widget::button::standard(label)
-                        .on_press_maybe(selectable.then(|| Message::TaskSelected(path.to_owned()))));
+                    list = list.push(widget::button::standard(label).on_press_maybe(
+                        selectable.then(|| Message::TaskSelected(path.to_owned())),
+                    ));
                     if !description.is_empty() {
                         list = list.push(widget::text::caption(description));
                     }
@@ -425,7 +422,9 @@ impl AppModel {
                 list = list.push(widget::text("No matching tasks"));
             }
             let popup = widget::column::with_capacity(3)
-                .push(widget::text_input("Search tasks", &self.search).on_input(Message::SearchTasks))
+                .push(
+                    widget::text_input("Search tasks", &self.search).on_input(Message::SearchTasks),
+                )
                 .push(widget::scrollable(list).height(Length::Fixed(300.0)))
                 .push(widget::button::suggested("Done").on_press(Message::CloseTaskPicker))
                 .spacing(spacing.space_s)
@@ -442,7 +441,10 @@ impl AppModel {
                 section = section.push(
                     widget::row::with_capacity(2)
                         .push(widget::text(task_label(task)))
-                        .push(widget::button::text("Remove").on_press(Message::RemoveTask(path.clone())))
+                        .push(
+                            widget::button::text("Remove")
+                                .on_press(Message::RemoveTask(path.clone())),
+                        )
                         .spacing(spacing.space_s),
                 );
             }
@@ -461,7 +463,7 @@ impl AppModel {
                 self.hosts.as_slice(),
                 selected,
                 Message::HostSelected,
-            ))
+            ).width(Length::Fill))
             .spacing(cosmic::theme::spacing().space_s)
             .into()
     }
@@ -488,7 +490,6 @@ impl cosmic::Application for AppModel {
         let mut nav = nav_bar::Model::builder().build();
         for (page, label) in [
             (Page::Overview, "Overview"),
-            (Page::Tasks, "Tasks"),
             (Page::Settings, "Settings"),
             (Page::Secrets, "Secrets"),
             (Page::Deploy, "Deploy"),
@@ -583,20 +584,12 @@ impl cosmic::Application for AppModel {
                         )));
                 }
             }
-            Page::Tasks | Page::Deploy => {
-                body = body.push(widget::text::title2(if self.page == Page::Tasks { "Tasks" } else { "Deployment" }))
-                    .push(self.host_controls()).push(self.task_controls())
-                    .push(widget::text("Only independently supported tasks can be selected. All configured tasks runs the full deployment."));
-                if self.page == Page::Tasks {
-                    let unavailable = self
-                        .catalog
-                        .iter()
-                        .filter(|task| task["selectable"].as_bool() != Some(true))
-                        .count();
-                    body = body.push(widget::text(format!(
-                        "{unavailable} modules require full deployment or are internal helpers."
-                    )));
-                }
+            Page::Deploy => {
+                body = body
+                    .push(widget::text::title2("Deploy"))
+                    .push(widget::text("Choose a target and the tasks to run. Preview changes before applying."))
+                    .push(widget::settings::section().add(self.host_controls()))
+                    .push(widget::settings::section().add(self.task_controls()));
                 let ready = !busy
                     && self.host.is_some()
                     && !self.catalog.is_empty()
@@ -642,6 +635,7 @@ impl cosmic::Application for AppModel {
                 body = body
                     .push(widget::text::title2("Settings"))
                     .push(widget::text::heading("Basic configuration"));
+                let mut basic = widget::settings::section();
                 for (name, value, boolean) in &self.settings {
                     let label = name.replace('_', " ");
                     let input: Element<'_, Message> = if *boolean {
@@ -660,8 +654,7 @@ impl cosmic::Application for AppModel {
                             .on_input(move |value| Message::SettingChanged(name.clone(), value))
                             .into()
                     };
-                    body = body.push(
-                        widget::settings::section().add(widget::settings::item(
+                    basic = basic.add(widget::settings::item(
                             label,
                             widget::row::with_capacity(2)
                                 .push(input)
@@ -669,10 +662,10 @@ impl cosmic::Application for AppModel {
                                     (!busy).then(|| Message::SaveSetting(name.clone())),
                                 ))
                                 .spacing(spacing.space_s),
-                        )),
-                    );
+                    ));
                 }
                 body = body
+                    .push(basic)
                     .push(widget::text::heading("Advanced configuration"))
                     .push(
                         widget::button::standard("Edit host configuration")
@@ -701,7 +694,15 @@ impl cosmic::Application for AppModel {
             body = body.push(widget::text("Working…"));
         }
         let feedback = self.feedback.get(self.page);
-        if !feedback.is_empty() {
+        if self.page == Page::Deploy {
+            body = body.push(widget::settings::section().title("Deployment output").add(
+                widget::text::monotext(if feedback.is_empty() {
+                    "No deployment started."
+                } else {
+                    feedback
+                }),
+            ));
+        } else if !feedback.is_empty() {
             body = body.push(widget::text(feedback));
         }
         widget::scrollable(body.padding(spacing.space_m))
@@ -755,7 +756,9 @@ impl cosmic::Application for AppModel {
                 self.confirm_apply = false;
             }
             Message::TaskSelected(path) => {
-                if self.catalog.iter().any(|task| task_path(task) == path && task["selectable"].as_bool() == Some(true)) {
+                if self.catalog.iter().any(|task| {
+                    task_path(task) == path && task["selectable"].as_bool() == Some(true)
+                }) {
                     self.all_tasks = false;
                     if self.selected.contains(&path) {
                         self.selected.retain(|item| item != &path);
@@ -784,8 +787,6 @@ impl cosmic::Application for AppModel {
                     );
                     self.confirm_apply = false;
                     self.picker_open = false;
-                    self.page = Page::Deploy;
-                    self.nav.activate_position(Page::Deploy.index());
                     return self.execute(Page::Deploy, args);
                 }
             }
@@ -855,7 +856,7 @@ impl cosmic::Application for AppModel {
                 match result {
                     Ok(values) => match page {
                         Page::Overview => self.overview = values[0].clone(),
-                        Page::Tasks | Page::Deploy => {
+                        Page::Deploy => {
                             self.catalog = values[0].as_array().cloned().unwrap_or_default();
                             self.hosts = values[1]
                                 .as_array()
@@ -902,7 +903,7 @@ impl cosmic::Application for AppModel {
                         Page::Secrets => self.vault = values[0].clone(),
                     },
                     Err(error) => {
-                        if matches!(page, Page::Tasks | Page::Deploy) {
+                        if matches!(page, Page::Deploy) {
                             self.host = None;
                         }
                         if page == Page::Settings {
@@ -946,7 +947,10 @@ mod tests {
             task_path(task_options(&catalog, "SYSTEM")[0]),
             "tasks/system.py"
         );
-        assert_eq!(task_options(&catalog, "Helper")[0]["selectable"].as_bool(), Some(false));
+        assert_eq!(
+            task_options(&catalog, "Helper")[0]["selectable"].as_bool(),
+            Some(false)
+        );
     }
 
     #[test]
@@ -966,7 +970,6 @@ mod tests {
         let mut feedback = PageFeedback::default();
         feedback.set(Page::Deploy, "deployment result".into());
         feedback.set(Page::Settings, "validation result".into());
-        assert_eq!(feedback.get(Page::Tasks), "");
         assert_eq!(feedback.get(Page::Overview), "");
         assert_eq!(feedback.get(Page::Deploy), "deployment result");
         assert_eq!(feedback.get(Page::Settings), "validation result");
