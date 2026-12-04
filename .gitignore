@@ -17,3 +17,6 @@ group_data/apt-sync-exclude.txt
 
 # Local uv resolution; pyproject.toml is the dependency source of truth.
 uv.lock
+
+# Generated MkDocs documentation.
+/site/
