@@ -64,6 +64,9 @@ hooks:
 
 plugins:
   - search
+  - offline
+  - privacy:
+      links: false
 
 nav:
   - Overview: index.md
