@@ -36,7 +36,7 @@ def test_actions_workflows_run_validation_on_prs_and_main():
         assert any(step.get("uses", "").startswith("actions/checkout@") for step in steps), filename
         assert any(step.get("uses", "").startswith("actions/setup-python@")
                    and step.get("with", {}).get("python-version") == "3.12" for step in steps), filename
-        assert any(step.get("run") == "uv sync --dev" for step in steps), filename
+        assert any(step.get("run") == "uv sync --extra dev" for step in steps), filename
         required = [step for step in steps if step.get("run") == command]
         assert required and all(not step.get("continue-on-error", False) for step in required), filename
         assert all(not job.get("continue-on-error", False) for job in workflow["jobs"].values()), filename
@@ -45,6 +45,19 @@ def test_actions_workflows_run_validation_on_prs_and_main():
         assert all("peaceiris/actions-gh-pages" not in step.get("uses", "")
                    and "pyinfra inventory.py deploy.py" not in step.get("run", "")
                    and "make deploy" not in step.get("run", "") for step in steps), filename
+
+
+def test_docs_validate_distribution_uv_compatibility():
+    """Exercise the old uv version with the real documentation build."""
+    workflow = yaml.safe_load((WORKFLOWS / "docs.yml").read_text(encoding="utf-8"))
+    job = workflow["jobs"]["legacy-uv"]
+    commands = [step.get("run") for step in job["steps"]]
+    install = commands.index("python -m pip install uv==0.4.21")
+    sync = commands.index("uv sync --extra dev")
+    build = commands.index("make docs")
+    assert install < sync < build
+    assert not job.get("continue-on-error", False)
+    assert all(not step.get("continue-on-error", False) for step in job["steps"])
 
 
 def test_only_complexity_is_an_advisory_ci_check():
@@ -80,7 +93,7 @@ def test_pages_publication_is_manual_and_builds_main_before_publishing():
     checkout = next(step for step in steps if step.get("uses", "").startswith("actions/checkout@"))
     publish = next(step for step in steps if step.get("uses", "").startswith("peaceiris/actions-gh-pages@"))
     build = next(step for step in steps if step.get("run") == "make docs")
-    assert any(step.get("run") == "uv sync --dev" for step in steps)
+    assert any(step.get("run") == "uv sync --extra dev" for step in steps)
     assert checkout["with"]["ref"] == "main"
     assert steps.index(checkout) < steps.index(build) < steps.index(publish)
     assert not build.get("continue-on-error", False)
