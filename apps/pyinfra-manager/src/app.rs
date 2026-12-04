@@ -459,11 +459,10 @@ impl AppModel {
             .and_then(|host| self.hosts.iter().position(|item| item == host));
         widget::column::with_capacity(2)
             .push(widget::text::heading("Inventory host"))
-            .push(widget::dropdown(
-                self.hosts.as_slice(),
-                selected,
-                Message::HostSelected,
-            ).width(Length::Fill))
+            .push(
+                widget::dropdown(self.hosts.as_slice(), selected, Message::HostSelected)
+                    .width(Length::Fill),
+            )
             .spacing(cosmic::theme::spacing().space_s)
             .into()
     }
@@ -587,7 +586,9 @@ impl cosmic::Application for AppModel {
             Page::Deploy => {
                 body = body
                     .push(widget::text::title2("Deploy"))
-                    .push(widget::text("Choose a target and the tasks to run. Preview changes before applying."))
+                    .push(widget::text(
+                        "Choose a target and the tasks to run. Preview changes before applying.",
+                    ))
                     .push(widget::settings::section().add(self.host_controls()))
                     .push(widget::settings::section().add(self.task_controls()));
                 let ready = !busy
@@ -655,13 +656,13 @@ impl cosmic::Application for AppModel {
                             .into()
                     };
                     basic = basic.add(widget::settings::item(
-                            label,
-                            widget::row::with_capacity(2)
-                                .push(input)
-                                .push(widget::button::standard("Save").on_press_maybe(
-                                    (!busy).then(|| Message::SaveSetting(name.clone())),
-                                ))
-                                .spacing(spacing.space_s),
+                        label,
+                        widget::row::with_capacity(2)
+                            .push(input)
+                            .push(widget::button::standard("Save").on_press_maybe(
+                                (!busy).then(|| Message::SaveSetting(name.clone())),
+                            ))
+                            .spacing(spacing.space_s),
                     ));
                 }
                 body = body
