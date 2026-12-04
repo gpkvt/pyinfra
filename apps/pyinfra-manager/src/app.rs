@@ -663,15 +663,14 @@ impl AppModel {
             .push(widget::flex_row(cells).spacing(spacing.space_s))
             .push(
                 widget::row::with_capacity(3)
-                    .push(
-                        widget::button::standard("Previous").on_press_maybe(
-                            (page > 0).then_some(Message::HostPage(page.saturating_sub(1))),
-                        ),
-                    )
+                    .push(widget::button::standard("Previous").on_press_maybe(
+                        (page > 0).then_some(Message::HostPage(page.saturating_sub(1))),
+                    ))
                     .push(widget::text(format!("Page {} of {}", page + 1, pages)))
                     .push(
-                        widget::button::standard("Next")
-                            .on_press_maybe((page + 1 < pages).then_some(Message::HostPage(page + 1))),
+                        widget::button::standard("Next").on_press_maybe(
+                            (page + 1 < pages).then_some(Message::HostPage(page + 1)),
+                        ),
                     )
                     .spacing(spacing.space_s),
             )
@@ -1035,7 +1034,9 @@ impl cosmic::Application for AppModel {
                 }
             }
             Message::SelectGroup(name, checked) => {
-                if !self.loading && let Some(members) = self.host_groups.get(&name) {
+                if !self.loading
+                    && let Some(members) = self.host_groups.get(&name)
+                {
                     let mut selected: std::collections::BTreeSet<_> =
                         self.selected_hosts.iter().cloned().collect();
                     for host in members {
@@ -1227,8 +1228,9 @@ impl cosmic::Application for AppModel {
                                 .collect();
                             self.host_groups = serde_json::from_value(values[1]["groups"].clone())
                                 .unwrap_or_default();
-                            self.host_warnings = serde_json::from_value(values[1]["warnings"].clone())
-                                .unwrap_or_default();
+                            self.host_warnings =
+                                serde_json::from_value(values[1]["warnings"].clone())
+                                    .unwrap_or_default();
                             self.selected_hosts.retain(|host| self.hosts.contains(host));
                             if !self.hosts_initialized {
                                 self.selected_hosts =
