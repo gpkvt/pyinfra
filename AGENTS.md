@@ -37,7 +37,7 @@ These requirements apply throughout the repository. This project uses Python 3.1
 ## Configuration and synchronization
 
 - Keep repository maintenance and inventory synchronization tools under `scripts/`; reserve `files/scripts/` for deployed system utilities.
-- Sync commands default to grouped sanitized `--diff` and `--verbose` discovery diagnostics in preview and write modes. Support `--no-diff` for concise change counts and `--no-verbose` to hide routine per-item diagnostics; keep routine discovery summaries out of diff-only output while retaining actionable warnings. Avoid duplicate collector output; never print arbitrary sensitive values or raw inventory diffs.
+- Sync commands default to grouped reviewable `--diff` and `--verbose` discovery diagnostics in preview and write modes. Support `--no-diff` for concise change counts and `--no-verbose` to hide routine per-item diagnostics; keep routine discovery summaries out of diff-only output while retaining actionable warnings. Display complete ordinary configuration values without category-specific output allowlists. Escape terminal controls, summarize bulky public key material, and protect detected credentials; never print unrelated raw inventory. Avoid duplicate collector output.
 - Sync commands default to read-only preview; require `--write`, support `--dry-run`, `--target` and `--inventory`, and use shared safe inventory helpers.
 
 - Follow existing configuration structures, naming conventions and helpers. Use host data and encrypted secrets rather than hardcoded usernames, home directories, hostnames, credentials or machine-specific values.

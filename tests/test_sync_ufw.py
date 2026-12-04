@@ -47,7 +47,11 @@ def test_ufw_sync_excludes_managed_and_transient_rules(tmp_path, monkeypatch, ca
     monkeypatch.setattr(subprocess, "run", cli)
     sync["main"]([])
     assert inventory.read_text() == original
-    assert "1 to import, 4 managed/excluded, 1 duplicates, 1 unsupported/skipped" in capsys.readouterr().out
+    output = capsys.readouterr().out
+    assert "1 to import, 4 managed/excluded, 1 duplicates, 1 unsupported/skipped" in output
+    assert "+ Deny 22/tcp comment" in output
+    assert "manual rule" in output
+    assert "value hidden" not in output
     sync["main"](["--write"])
     updated = inventory.read_text()
     assert "# keep SSH" in updated
@@ -75,3 +79,21 @@ def test_ufw_sync_rejects_dynamic_inventory_and_preserves_noop():
     assert sync["rule_identity"]("Allow", "in from any to any port 22 proto tcp") == (
         "allow", ("22/tcp",),
     )
+
+
+def test_ufw_diff_groups_rules_and_protects_credentials(capsys):
+    """Render a complete rule per addition, not individual hashed fields."""
+    from sync_common import report_inventory_changes  # pylint: disable=import-outside-toplevel
+    sync = load_sync()
+    original = "ufw = {}\n"
+    updated = sync["update_inventory"](original, [
+        {"action": "Allow", "rule": "from 192.0.2.0/24 to any port 22 proto tcp"},
+        {"action": "Deny", "rule": "8080/tcp"},
+        {"action": "Allow", "rule": "443/tcp comment password=test-credential-123"},
+    ])
+    report_inventory_changes(original, updated, diff=True)
+    output = capsys.readouterr().out
+    assert "+ Allow from 192.0.2.0/24 to any port 22 proto tcp" in output
+    assert "+ Deny 8080/tcp" in output
+    assert "test-credential-123" not in output
+    assert "value hidden" in output

@@ -183,142 +183,29 @@ SYNC_FIELDS = frozenset({
     "cron_jobs", "ssh_config", "workstation", "usbguard", "ufw",
     "vscodium", "mullvad_extensions", "mullvad_browser_prefs",
 })
-SENSITIVE = re.compile(
-    r"password|secret|token|credential|private|proxy|auth|session|cookie|"
-    r"identity|account|email|(?:^|[._])(?:url|uri|path|key)(?:[._]|$)", re.I
-)
-SAFE_NUMBER_PREFS = frozenset({
-    "browser.tabs.minWidth", "browser.tabs.warnOnClose", "browser.tabs.loadInBackground",
-    "browser.download.useDownloadDir", "browser.startup.page", "privacy.resistFingerprinting",
-    "editor.fontSize", "editor.tabSize", "editor.insertSpaces", "editor.wordWrapColumn",
-    "editor.lineNumbers", "editor.minimap.enabled", "files.autoSaveDelay",
-})
-COSMIC_ENUMS = {
-    "mode": {"dark", "light"}, "position": {"top", "bottom", "left", "right"},
-    "size": {"xs", "s", "m", "l", "xl", "small", "normal", "large"},
-    "autotile_behavior": {"PerWorkspace", "Global"},
-}
-
-
 def safe_label(key):
-    """Allow ordinary setting identifiers, not arbitrary strings or control characters."""
-    if isinstance(key, str) and len(key) <= 180 and re.fullmatch(r"[A-Za-z0-9._:@+*-]+", key):
-        return key
-    return "[key redacted]"
-
-
-def display_cosmic_value(path, value):
-    """Render only known COSMIC enums, toggles, numeric settings and applet IDs."""
-    key = path[-1]
-    if key in COSMIC_ENUMS and isinstance(value, str) and value in COSMIC_ENUMS[key]:
-        return repr(value)
-    if key in {"enabled", "autotile", "autohide", "extend", "focus_follows_cursor",
-               "cursor_follows_focus", "edge_snap_threshold", "anchor_gap"} and isinstance(value, int):
-        return repr(value)
-    if "applets" in path and isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_.-]+", value):
-        return repr(value)
-    return "[redacted]"
-
-
-def display_string(path, value):
-    """Render only recognized non-sensitive package, system and extension identifiers."""
-    root, key = path[0], path[-1]
-    pattern = None
-    if root in {"apt_packages", "flatpak_packages"}:
-        pattern = r"[A-Za-z0-9.+:_-]+"
-    elif root in {"hostname", "timezone", "locale", "editor", "visual_editor", "keyboard", "hostnames"}:
-        pattern = r"[A-Za-z0-9_.:/@,+-]{0,253}"
-    elif root == "vscodium" and "extensions" in path:
-        pattern = r"[A-Za-z0-9._@+-]+"
-    elif root == "mullvad_extensions" and key == "id":
-        pattern = r"[A-Za-z0-9._@+-]+|\{[0-9A-Fa-f-]{36}\}"
-    return repr(value) if pattern and re.fullmatch(pattern, value) else "[redacted]"
-
-
-def display_apt_key(parts, value):
-    """Show public key identifiers and summarize key material, never dump it."""
-    if parts == ("path",) and re.fullmatch(
-        r"/(?:etc/apt/keyrings|usr/share/keyrings)/[A-Za-z0-9_.-]+\.(?:gpg|asc|key)", value
-    ):
-        return repr(value)
-    if parts == ("url",) and safe_apt_url(value):
-        return repr(value)
-    if len(parts) == 2 and parts[0] == "fingerprints" and re.fullmatch(r"[A-Fa-f0-9]{40}|[A-Fa-f0-9]{64}", value):
-        return repr(value)
-    if parts == ("public_data",) and len(value) <= 2 * 1024 * 1024 and re.fullmatch(r"(?:[A-Fa-f0-9]{2})+", value):
-        data = bytes.fromhex(value)
-        return f"[public key data: {len(data)} bytes, SHA-256 {sha256(data).hexdigest()}]"
-    return "[redacted]"
-
-
-def safe_apt_url(value):
-    """Allow only public HTTP(S) repository URLs without authentication or queries."""
-    return bool(re.fullmatch(r"https?://[A-Za-z0-9.-]+(?::[0-9]+)?/[A-Za-z0-9._~+/-]*", value))
-
-
-def display_apt_source(path, value):
-    """Render explicitly recognized APT fields before the generic privacy filter."""
-    parts = path[2:]
-    if parts == ("enabled",) and isinstance(value, bool):
-        return repr(value)
-    if not isinstance(value, str):
-        return "[redacted]"
-    if parts[:1] == ("key",):
-        return display_apt_key(parts[1:], value)
-    if parts[:1] == ("keys",) and len(parts) >= 3 and re.fullmatch(r"\[\d+\]", parts[1]):
-        return display_apt_key(parts[2:], value)
-    if len(parts) == 2 and parts[0] in {"inline_fingerprints", "signed_by_fingerprints"}:
-        if re.fullmatch(r"(?:[A-Fa-f0-9]{40}|[A-Fa-f0-9]{64})!?", value):
-            return repr(value)
-    if parts == ("inline_key",):
-        if value.startswith("-----BEGIN PGP PUBLIC KEY BLOCK-----\n") and value.rstrip().endswith("-----END PGP PUBLIC KEY BLOCK-----"):
-            data = value.encode("utf-8")
-            return f"[inline public key: {len(data)} bytes, SHA-256 {sha256(data).hexdigest()}]"
-    if parts[:1] == ("repository",):
-        return display_apt_repository(parts[1:], value)
-    return "[redacted]"
-
-
-def display_apt_repository(parts, value):
-    """Show ordinary source metadata and known non-sensitive APT option values."""
-    if parts == ("url",) and safe_apt_url(value):
-        return repr(value)
-    if parts == ("distribution",) and re.fullmatch(r"[A-Za-z0-9_.+/-]+", value):
-        return repr(value)
-    if len(parts) == 2 and re.fullmatch(r"\[\d+\]", parts[1]):
-        if parts[0] in {"architectures", "components", "types"} and re.fullmatch(r"[A-Za-z0-9_.+/-]+", value):
-            return repr(value)
-    if len(parts) >= 2 and parts[0] == "options":
-        option = parts[1].lower()
-        known = {
-            "architectures-add", "architectures-remove", "languages", "languages-add", "languages-remove",
-            "targets", "targets-add", "targets-remove", "pdiffs", "by-hash", "snapshot", "valid-until-min",
-            "valid-until-max", "check-valid-until", "check-date", "date-max-future", "trusted",
-            "allow-insecure", "allow-weak", "allow-downgrade-to-insecure",
-        }
-        if option in known and re.fullmatch(r"[A-Za-z0-9_.,:/+@!% =~-]+", value):
-            return repr(value)
-    return "[redacted]"
+    """Render literal keys while escaping terminal controls and credential values."""
+    if contains_secret(key):
+        return "[key redacted]"
+    return ascii(key)[1:-1] if isinstance(key, str) else ascii(key)
 
 
 def display_value(path, value):
-    """Reveal only explicitly understood non-sensitive values."""
-    root, key = path[0], path[-1]
-    if contains_secret(value):
+    """Render configuration without value allowlists; protect detected credentials."""
+    if contains_secret(value) or any(SECRET_KEY.search(part) or part == "[key redacted]" for part in path):
         return "[redacted]"
-    if root == "apt_sources":
-        return display_apt_source(path, value)
-    if any(SENSITIVE.search(part) for part in path):
-        return "[redacted]"
-    if root == "workstation" and path[:2] == ("workstation", "cosmic"):
-        return display_cosmic_value(path, value)
-    if isinstance(value, str):
-        return display_string(path, value)
-    numeric_sysctl = root == "sysctl" and isinstance(value, int) and not isinstance(value, bool)
-    if root in {"mullvad_browser_prefs", "vscodium"} and key in SAFE_NUMBER_PREFS:
-        return repr(value) if isinstance(value, (bool, int, float)) else "[redacted]"
-    usbguard_enabled = root == "usbguard" and key == "enabled" and isinstance(value, bool)
-    return repr(value) if numeric_sysctl or usbguard_enabled else "[redacted]"
+    if path[0] == "apt_sources" and isinstance(value, str):
+        if path[-1] == "public_data" and re.fullmatch(r"(?:[A-Fa-f0-9]{2})+", value):
+            data = bytes.fromhex(value)
+            return f"[public key data: {len(data)} bytes, SHA-256 {sha256(data).hexdigest()}]"
+        if path[-1] == "inline_key" and value.startswith("-----BEGIN PGP PUBLIC KEY BLOCK-----"):
+            data = value.encode("utf-8")
+            return f"[inline public key: {len(data)} bytes, SHA-256 {sha256(data).hexdigest()}]"
+    if path[0] == "ufw" and isinstance(value, dict) and set(value) == {"action", "rule"}:
+        action, rule = value["action"], value["rule"]
+        if isinstance(action, str) and isinstance(rule, str):
+            return f"{ascii(action)[1:-1]} {ascii(rule)[1:-1]}"
+    return ascii(value)
 
 
 def sync_expressions(source):
@@ -353,6 +240,14 @@ def sequence_changes(before, after, path):
 def changed_entries(before, after, path):
     """Yield semantic changes, including ordered sequence edits and redacted values."""
     if type(before) is type(after) and before == after:
+        return
+    if path[0] == "ufw" and len(path) == 2 and (
+        isinstance(before, dict) or isinstance(after, dict)
+    ):
+        action = "Add" if before is MISSING else "Remove" if after is MISSING else "Update"
+        yield (action, ".".join(path),
+               "" if before is MISSING else display_value(path, before),
+               "" if after is MISSING else display_value(path, after))
         return
     if isinstance(before, dict) and isinstance(after, dict):
         for key in before.keys() | after.keys():
@@ -410,7 +305,8 @@ def render_changes(name, entries, *, diff):
         else:
             sign = "+" if action == "Add" else "-"
             value = current if action == "Add" else previous
-            if path == name:
+            if path == name or (name == "ufw" and re.fullmatch(r"manual-[a-f0-9]{16}", label)
+                                and value != "[redacted]"):
                 print(f"  {sign} {value}")
             elif value == "[redacted]":
                 print(f"  {sign} {label} (value hidden)")
@@ -457,7 +353,7 @@ SECRET_VALUE = re.compile(
 def contains_secret(value):
     """Recognize common credential markers recursively; never print them."""
     if isinstance(value, dict):
-        return any(SECRET_KEY.search(str(key)) or contains_secret(item)
+        return any(SECRET_KEY.search(str(key)) or contains_secret(key) or contains_secret(item)
                    for key, item in value.items())
     if isinstance(value, (tuple, list, set)):
         return any(contains_secret(item) for item in value)
@@ -490,7 +386,7 @@ def find_sensitive(before, after, path):
             label = (*path, safe_label(key))
             if key in previous and previous[key] == value:
                 continue
-            if SECRET_KEY.search(str(key)):
+            if SECRET_KEY.search(str(key)) or contains_secret(key):
                 yield ".".join(label), value
             else:
                 yield from find_sensitive(previous.get(key, MISSING), value, label)
