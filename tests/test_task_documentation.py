@@ -19,10 +19,10 @@ def test_task_overview_links_to_every_major_category():
         assert f"| {category} |" in page
 
     for target in (
-        "[Core task reference](tasks/#core-tasks)",
-        "[Optional task reference](tasks/#optional-tasks)",
-        "[Docker guide](docker/)",
-        "[Workstation features](feature-reference/#workstation-role-features)",
+        "[Core task reference](tasks.md#core-tasks)",
+        "[Optional task reference](tasks.md#optional-tasks)",
+        "[Docker guide](docker.md)",
+        "[Workstation features](feature-reference.md#workstation-role-features)",
     ):
         assert target in page
 

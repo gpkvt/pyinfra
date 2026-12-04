@@ -8,11 +8,11 @@ It uses the separate [upstream pyinfra automation tool](https://github.com/pyinf
 
 | Area | What it manages | Documentation |
 | --- | --- | --- |
-| System | Packages, users, SSH, host configuration, storage and services | [Task reference](tasks/) |
-| Docker | Compose applications, persistent data, systemd user services and integrations | [Docker guide](docker/) |
-| Network | VPN, Samba, Syncthing, firewall and proxy-related services | [Task overview](tasks-overview/) |
-| Workstation | COSMIC, Flatpak, power management, hardware and desktop tools | [Feature reference](feature-reference/#workstation-role-features) |
-| Configuration | Inventory, host/group data, feature flags and encrypted credentials | [Configuration](configuration/) |
+| System | Packages, users, SSH, host configuration, storage and services | [Task reference](tasks.md) |
+| Docker | Compose applications, persistent data, systemd user services and integrations | [Docker guide](docker.md) |
+| Network | VPN, Samba, Syncthing, firewall and proxy-related services | [Task overview](tasks-overview.md) |
+| Workstation | COSMIC, Flatpak, power management, hardware and desktop tools | [Feature reference](feature-reference.md#workstation-role-features) |
+| Configuration | Inventory, host/group data, feature flags and encrypted credentials | [Configuration](configuration.md) |
 
 Optional features are selected through deployment code and host or group data. They are not all enabled on every target.
 
@@ -23,7 +23,7 @@ Optional features are selected through deployment code and host or group data. T
 - SSH access and suitable privileges for remote deployments.
 - Docker Engine and the Compose plugin for Docker tasks.
 
-See [development](development/) for the project environment and [configuration](configuration/) for inventory and host data.
+See [development](development.md) for the project environment and [configuration](configuration.md) for inventory and host data.
 
 ## Deployment
 
@@ -58,15 +58,15 @@ The Docker guide documents the service catalog, ports, storage paths, prerequisi
 
 [Upstream pyinfra](https://pyinfra.com/) is maintained separately at [pyinfra-dev/pyinfra](https://github.com/pyinfra-dev/pyinfra). It provides the automation engine, inventory handling, facts, operations and connectors used by this repository.
 
-See [Upstream pyinfra](upstream/) for the relationship between the engine and this deployment repository, and links to the upstream documentation.
+See [Upstream pyinfra](upstream.md) for the relationship between the engine and this deployment repository, and links to the upstream documentation.
 
 ## Reference
 
-- [Task overview](tasks-overview/) — task families and optional feature selection.
-- [Complete feature reference](feature-reference/) — task modules, feature gates and limitations.
-- [Docker services](docker/) — supported applications and their configuration.
-- [Configuration](configuration/) — inventory and host/group settings.
-- [Deployment](deployment/) — previewing and applying changes.
-- [Secrets](secrets/) — encrypted credentials.
-- [Architecture](architecture/) — repository structure and execution flow.
-- [Changelog](changelog/) — project changes.
+- [Task overview](tasks-overview.md) — task families and optional feature selection.
+- [Complete feature reference](feature-reference.md) — task modules, feature gates and limitations.
+- [Docker services](docker.md) — supported applications and their configuration.
+- [Configuration](configuration.md) — inventory and host/group settings.
+- [Deployment](deployment.md) — previewing and applying changes.
+- [Secrets](secrets.md) — encrypted credentials.
+- [Architecture](architecture.md) — repository structure and execution flow.
+- [Changelog](changelog.md) — project changes.
