@@ -40,7 +40,7 @@ addopts = "-ra"
 
 [tool.coverage.run]
 branch = true
-source = ["tasks", "scripts", "files/scripts"]
+source = ["tasks", "helpers", "scripts", "files/scripts"]
 relative_files = true
 
 [tool.coverage.report]

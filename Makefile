@@ -57,7 +57,7 @@ docs-web:
 	$(MKDOCS) build --strict --config-file mkdocs-web.yml
 
 compile:
-	$(PYTHON) -m compileall -q tasks scripts files/scripts/translate.py
+	$(PYTHON) -m compileall -q tasks helpers scripts files/scripts/translate.py
 	bash -n files/dehydrated_hook.sh
 	find files/scripts -type f ! -name '*.py' ! -path '*/__pycache__/*' -print0 | \
 		xargs -0 -r -n1 bash -n

@@ -143,8 +143,8 @@ All persistent service state is stored in host directories under the configured 
 | tasks/docker_sablier.py | Sablier server and on-demand startup labels. |
 | tasks/caddy.py | Caddy reverse proxy deployment. |
 | tasks/dehydrated.py | Certificate renewal helper/timer. |
-| tasks/homepage_config.py | Homepage configuration support. |
-| tasks/docker/linkwarden_bookmarks.py | Controller-side Linkwarden-to-Homepage bookmark synchronization. |
+| helpers/homepage_config.py | Homepage configuration support. |
+| scripts/sync-linkwarden.py | Manual Linkwarden-to-Homepage bookmark synchronization (preview by default). |
 
 ## Complete task-module inventory
 
@@ -160,14 +160,14 @@ This list includes implementation, nested feature, helper and test-fixture modul
 | tasks/docker.py | Shared Docker installation and Compose helper. |
 | tasks/docker/adguard_home.py | AdGuard Home. |
 | tasks/docker/appflowy.py | AppFlowy. |
-| tasks/docker/ci-smoke.py | CI-only Compose smoke fixture, not a production service. |
+| tests/fixtures/ci-smoke.py | CI-only Compose smoke fixture, not a production service. |
 | tasks/docker/firefly-iii.py | Firefly III. |
 | tasks/docker/forgejo.py | Forgejo. |
 | tasks/docker/grav.py | Grav. |
 | tasks/docker/huginn.py | Huginn event automation and PostgreSQL. |
 | tasks/docker/homepage.py | Homepage. |
 | tasks/docker/linkwarden.py | Linkwarden. |
-| tasks/docker/linkwarden_bookmarks.py | Bookmark synchronization helper. |
+| scripts/sync-linkwarden.py | Bookmark synchronization helper. |
 | tasks/docker/mdmesh.py | MDMesh Android MDM. |
 | tasks/docker/miniflux.py | Miniflux. |
 | tasks/docker/nocodb.py | NocoDB. |
@@ -185,8 +185,8 @@ This list includes implementation, nested feature, helper and test-fixture modul
 | tasks/flatpak.py | User-scoped Flatpak management. |
 | tasks/fonts.py | Fonts. |
 | tasks/git.py | Git configuration. |
-| tasks/homepage_config.py | Homepage configuration helpers. |
-| tasks/docker_config.py | Resolve Docker endpoint hostnames, Caddy routes and certificate discovery. |
+| helpers/homepage_config.py | Homepage configuration helpers. |
+| helpers/docker_config.py | Resolve Docker endpoint hostnames, Caddy routes and certificate discovery. |
 | tasks/hosts.py | /etc/hosts entries. |
 | tasks/mc.py | Midnight Commander. |
 | tasks/mullvad_extensions.py | Mullvad Browser extensions. |
@@ -206,7 +206,7 @@ This list includes implementation, nested feature, helper and test-fixture modul
 | tasks/wireguard.py | WireGuard installation/configuration. |
 | tasks/workstation/backup.py | Workstation backup tools. |
 | tasks/workstation/cosmic/appearance.py | COSMIC theme appearance. |
-| tasks/workstation/cosmic/config.py | COSMIC settings helpers. |
+| helpers/cosmic_config.py | COSMIC settings helpers. |
 | tasks/workstation/cosmic/config_files.py | COSMIC config directory synchronization. |
 | tasks/workstation/cosmic/deploy.py | COSMIC subtask orchestration. |
 | tasks/workstation/cosmic/dock.py | COSMIC dock. |
