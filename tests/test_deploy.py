@@ -135,4 +135,4 @@ def test_explicit_cleanup_and_cosmic_selection(monkeypatch):
     assert run_deploy(monkeypatch, {"cosmic": {"enabled": True}}) == [
         "tasks/workstation/cosmic/deploy.py",
     ]
-    assert run_deploy(monkeypatch, {"cosmic": {"enabled": False}}) == []
+    assert not run_deploy(monkeypatch, {"cosmic": {"enabled": False}})
