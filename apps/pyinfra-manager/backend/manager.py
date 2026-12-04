@@ -288,6 +288,7 @@ def discover_tasks() -> list[dict[str, object]]:
     all_includes = _literal_includes(tree)
     default_includes = _unconditional_includes(tree)
     workstation_paths = _workstation_task_paths(tree)
+    docker_paths = _literal_includes(ast.parse((ROOT / "tasks/docker_container.py").read_text(encoding="utf-8")))
     all_modules = {
         path.relative_to(ROOT).as_posix()
         for path in (ROOT / "tasks").rglob("*.py")
@@ -307,7 +308,7 @@ def discover_tasks() -> list[dict[str, object]]:
         path = ROOT / relative
         if not path.is_file():
             continue
-        entrypoint = relative in all_includes or relative in workstation_paths
+        entrypoint = relative in all_includes or relative in workstation_paths or relative in docker_paths
         if relative in core:
             group = "Core"
         elif relative.startswith("tasks/workstation/"):
@@ -323,6 +324,7 @@ def discover_tasks() -> list[dict[str, object]]:
             "included_by_default": relative in default_includes,
             "entrypoint": entrypoint,
             "selectable": relative in supported,
+            "description": (ast.get_docstring(ast.parse(path.read_text(encoding="utf-8"))) or "").split("\n\n", 1)[0].replace("\n", " "),
         })
     return tasks
 

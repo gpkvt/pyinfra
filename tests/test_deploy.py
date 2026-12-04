@@ -8,13 +8,15 @@ import types
 from conftest import Data, load_module
 
 
-def run_deploy(monkeypatch, workstation, cron_jobs=None, cosmic=None):
+def run_deploy(monkeypatch, workstation, cron_jobs=None, cosmic=None, docker=None):
     included = []
     data = Data(
         ssh_config=False,
         workstation=workstation,
         cosmic=cosmic or {},
         cron_jobs=cron_jobs or [],
+        docker=docker or {},
+        docker_sablier={"enabled": True},
     )
     host = types.SimpleNamespace(data=data)
     local = types.SimpleNamespace(include=included.append)
@@ -106,3 +108,21 @@ def test_partial_deployment_preserves_gates_and_excludes_cleanup(monkeypatch):
     assert run_deploy(monkeypatch, {}, cron_jobs=[{"name": "daily"}]) == [
         "tasks/system.py", "tasks/cron.py",
     ]
+
+
+def test_selected_docker_service_schedules_prerequisites_without_cleanup(monkeypatch):
+    monkeypatch.setenv("PYINFRA_TOOLKIT_TASKS", "tasks/docker/miniflux.py")
+    assert run_deploy(monkeypatch, {}, docker={"miniflux": {}, "forgejo": {}}) == [
+        "tasks/docker.py", "tasks/docker_sablier.py", "tasks/docker_container.py",
+    ]
+
+
+def test_docker_dispatcher_restricts_partial_selection(monkeypatch):
+    monkeypatch.setenv("PYINFRA_TOOLKIT_TASKS", "tasks/docker/miniflux.py")
+    included = []
+    pyinfra = types.ModuleType("pyinfra")
+    pyinfra.host = types.SimpleNamespace(data=Data(docker={"miniflux": {}, "forgejo": {}}))
+    pyinfra.local = types.SimpleNamespace(include=included.append)
+    monkeypatch.setitem(sys.modules, "pyinfra", pyinfra)
+    load_module("tasks/docker_container.py", "selected_docker_dispatcher")
+    assert included == ["tasks/docker/miniflux.py"]

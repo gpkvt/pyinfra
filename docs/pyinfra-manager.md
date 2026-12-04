@@ -33,7 +33,7 @@
 5. Select a host under **Deploy** and review **Preview (dry-run)** output.
    Applying changes is a separate two-step action.
 
-The Tasks page supports selecting one or more independently supported tasks from a searchable dropdown. Preview is read-only and apply requires confirmation on Deploy. An empty selection on Deploy runs the full orchestration. Configuration gates and initialization remain in effect. Docker dispatchers, cleanup and other dependency-sensitive tasks are excluded from partial execution. The catalog marks supported paths with `selectable`.
+The Tasks page supports selecting one or more independently supported tasks from a searchable dropdown. Preview is read-only and apply requires confirmation on Deploy. Full orchestration requires explicitly selecting All configured tasks. Configuration gates and initialization remain in effect. Docker services use the existing dispatcher and configured Docker/Sablier prerequisites. Partial runs exclude cleanup and manual bookmark synchronization; unconfigured services remain gated. The catalog marks supported paths with `selectable`.
 
 ## Local backend
 

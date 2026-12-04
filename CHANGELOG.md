@@ -8,6 +8,8 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ### Added
 
+- Support selected Docker services and workstation features through the existing deployment gates.
+
 - Add cached, path-filtered Rust formatting and type checks for Pyinfra Manager without release builds or desktop artifacts.
 
 - Track the Pyinfra Manager Cargo lockfile and use locked dependency resolution for normal builds, runs and Rust checks.
