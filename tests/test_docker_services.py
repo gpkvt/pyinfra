@@ -447,11 +447,10 @@ def test_adguard_home_uses_host_network_and_persistent_bind_mounts():
     assert "volumes:" not in template.split("services:", 1)[0]
 
 
-def test_adguard_public_dns_firewall_rule_is_documented_as_opt_in():
+def test_adguard_public_dns_firewall_rule_is_documented_as_opt_in(pyinfra_task_harness):
     """The sample exposes an explicit, opt-in UFW rule for public DNS."""
     example = (ROOT / "group_data/@local.py.example").read_text()
     documentation = (ROOT / "docs/docker.md").read_text()
-    firewall_task = (ROOT / "tasks/ufw.py").read_text()
 
     assert '"adguard-dns"' in example
     assert '"action": "Allow"' in example
@@ -460,7 +459,17 @@ def test_adguard_public_dns_firewall_rule_is_documented_as_opt_in():
     assert "open resolver" in example
     assert '"rule": "53"' in documentation
     assert "both TCP and UDP port 53" in documentation
-    assert "ufw {custom_action.lower()} {rule_arguments}" in firewall_task
+    harness = pyinfra_task_harness
+    harness.enable_strict_facts()
+    harness.explicit_facts[("UfwAddedRules", None)] = set()
+    harness.load("ufw.py", {"ufw": {"adguard-dns": {"action": "Allow", "rule": "53"}}})
+    operation = next(kwargs for namespace, name, kwargs in harness.calls
+                     if namespace == "server" and name == "shell"
+                     and kwargs.get("name") == "Allow adguard-dns")
+    assert operation["commands"] == ["ufw allow 53 comment adguard-dns"]
+    assert operation["_if"]()
+    harness.explicit_facts[("UfwAddedRules", None)] = {"ufw allow 53 comment adguard-dns"}
+    assert not operation["_if"]()
 
 
 @pytest.mark.parametrize(("web_port", "expected"), [
