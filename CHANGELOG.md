@@ -6,9 +6,9 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ## [04.12.2026]
 
-- Add cached, path-filtered Rust formatting and type checks for Pyinfra Manager without release builds or desktop artifacts.
-
 ### Added
+
+- Add cached, path-filtered Rust formatting and type checks for Pyinfra Manager without release builds or desktop artifacts.
 
 - Track the Pyinfra Manager Cargo lockfile and use locked dependency resolution for normal builds, runs and Rust checks.
 

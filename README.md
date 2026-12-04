@@ -6,6 +6,7 @@
 [![Platforms](https://img.shields.io/badge/platforms-Debian%20%7C%20Ubuntu-A81D33?logo=debian&logoColor=white)](https://www.debian.org/)
 [![Pytest](https://github.com/gpkvt/pyinfra-toolkit/actions/workflows/pytest.yml/badge.svg?branch=main)](https://github.com/gpkvt/pyinfra-toolkit/actions/workflows/pytest.yml)
 [![Pre-commit](https://github.com/gpkvt/pyinfra-toolkit/actions/workflows/pre-commit.yml/badge.svg?branch=main)](https://github.com/gpkvt/pyinfra-toolkit/actions/workflows/pre-commit.yml)
+[![Manager check](https://github.com/gpkvt/pyinfra-toolkit/actions/workflows/manager-check.yml/badge.svg?branch=main)](https://github.com/gpkvt/pyinfra-toolkit/actions/workflows/manager-check.yml)
 
 **Declarative Linux infrastructure and workstation automation, powered by [pyinfra](https://pyinfra.com/).**
 
