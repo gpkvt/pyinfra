@@ -1,5 +1,6 @@
 """Shared safe inventory synchronization primitives."""
 
+from argparse import BooleanOptionalAction
 import ast
 import difflib
 from hashlib import sha256
@@ -56,10 +57,10 @@ def add_sync_arguments(parser, default="local", *, aliases=()):
                              "group_data/workstation.py (default: %(default)s)")
     parser.add_argument("--inventory", *aliases, type=Path, metavar="PATH",
                         help="Override --target with an existing regular inventory file")
-    parser.add_argument("--diff", action="store_true",
-                        help="Show grouped, sanitized changes with safe before/after values instead of counts")
-    parser.add_argument("--verbose", action="store_true",
-                        help="Show discovery and exclusion diagnostics, independently of --diff")
+    parser.add_argument("--diff", action=BooleanOptionalAction, default=True,
+                        help="Show grouped, sanitized changes instead of counts (enabled by default)")
+    parser.add_argument("--verbose", action=BooleanOptionalAction, default=True,
+                        help="Show discovery and exclusion diagnostics (enabled by default)")
     parser.add_argument("--show-secrets", action="store_true",
                         help="Explicitly allow printing detected sensitive values; never import them or edit vaults")
     modes = parser.add_mutually_exclusive_group()
@@ -74,7 +75,7 @@ def report_discovery(args, message):
 
 
 def report_detail(args, message):
-    """Show routine per-item diagnostics only when explicitly requested."""
+    """Show routine per-item diagnostics when verbose reporting is enabled."""
     if getattr(args, "verbose", False):
         print(message)
 
