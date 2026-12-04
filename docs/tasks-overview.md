@@ -1,6 +1,16 @@
 # Task overview
 
-The deployment is composed of reusable Python modules under `tasks/`. The deploy entry point selects baseline tasks and optional features using inventory, host data and group data.
+<div class="page-intro" markdown>
+  <div class="page-intro-copy">
+    <span class="page-eyebrow">DEPLOYMENT TASKS</span>
+    <p class="page-lead">The deployment is composed of reusable Python modules under <code>tasks/</code>. The deploy entry point selects baseline tasks and optional features using inventory, host data and group data.</p>
+  </div>
+  <div class="page-intro-grid">
+  <div class="page-intro-item"><strong>System</strong><span>Packages and OS configuration</span></div>
+  <div class="page-intro-item"><strong>Services</strong><span>Docker and network services</span></div>
+  <div class="page-intro-item"><strong>Workstation</strong><span>Desktop and hardware configuration</span></div>
+  </div>
+</div>
 
 ## Task areas
 
