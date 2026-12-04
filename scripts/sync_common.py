@@ -187,12 +187,6 @@ SENSITIVE = re.compile(
     r"password|secret|token|credential|private|proxy|auth|session|cookie|"
     r"identity|account|email|(?:^|[._])(?:url|uri|path|key)(?:[._]|$)", re.I
 )
-SAFE_NUMBER_PREFS = frozenset({
-    "browser.tabs.minWidth", "browser.tabs.warnOnClose", "browser.tabs.loadInBackground",
-    "browser.download.useDownloadDir", "browser.startup.page", "privacy.resistFingerprinting",
-    "editor.fontSize", "editor.tabSize", "editor.insertSpaces", "editor.wordWrapColumn",
-    "editor.lineNumbers", "editor.minimap.enabled", "files.autoSaveDelay",
-})
 COSMIC_ENUMS = {
     "mode": {"dark", "light"}, "position": {"top", "bottom", "left", "right"},
     "size": {"xs", "s", "m", "l", "xl", "small", "normal", "large"},
@@ -301,24 +295,94 @@ def display_apt_repository(parts, value):
     return "[redacted]"
 
 
-def display_value(path, value):
-    """Reveal only explicitly understood non-sensitive values."""
+def display_ufw_rule(value):
+    """Render a complete firewall rule without exposing suspected credentials."""
+    if not isinstance(value, dict) or set(value) != {"action", "rule"}:
+        return "[redacted]"
+    action, rule = value["action"], value["rule"]
+    if action not in ("Allow", "Deny") or not isinstance(rule, str):
+        return "[redacted]"
+    if contains_secret(value) or re.search(r"password|secret|token|credential", rule, re.I):
+        return "[redacted]"
+    # Escape control characters without adding quotes around ordinary rule syntax.
+    return f"{action} {ascii(rule)[1:-1]}"
+
+
+def display_selected_string(path, value):
+    """Show reviewable rule bodies and selected settings, not arbitrary commands."""
     root, key = path[0], path[-1]
-    if contains_secret(value):
+    if root == "ssh_config":
+        if all(re.fullmatch(
+            r"\s*(?:HostName|User|Port|IdentityFile|IdentitiesOnly|ServerAliveInterval|"
+            r"ServerAliveCountMax|ConnectTimeout|AddressFamily)\s+[A-Za-z0-9_./~:%@+-]+",
+            line, re.I,
+        ) for line in value.splitlines()) and value:
+            return ascii(value)
+    elif root == "usbguard":
+        if key in {"implicit_policy", "present_device_policy"} and value in {
+            "allow", "block", "reject", "keep", "apply-policy",
+        }:
+            return repr(value)
+        if path[:2] == ("usbguard", "rules") and re.match(r"^(allow|block|reject)(?:\s|$)", value):
+            if not re.search(r"password|secret|token|credential", value, re.I):
+                return ascii(value)
+    elif root == "cron_jobs":
+        if key == "command" and re.fullmatch(r"/[A-Za-z0-9_./+-]+", value):
+            return repr(value)
+        if key in {"minute", "hour", "day_of_month", "month", "day_of_week"} and re.fullmatch(r"[0-9*/,-]+", value):
+            return repr(value)
+        if key == "scope" and value in {"user", "system"}:
+            return repr(value)
+    elif root == "udev":
+        # Rule files may contain executable directives. Keep those opaque.
+        if not re.search(r"password|secret|token|credential|(?:RUN|PROGRAM|IMPORT)\b", value, re.I):
+            return ascii(value)
+    return "[redacted]"
+
+
+def display_preference(path, value):
+    """Expose typed preferences and known presentation strings."""
+    key = path[-1]
+    if isinstance(value, (bool, int, float)):
+        return repr(value)
+    if isinstance(value, str) and (
+        key in {"editor.fontFamily", "editor.cursorStyle", "editor.wordWrap",
+                "editor.lineNumbers", "workbench.colorTheme", "workbench.iconTheme",
+                "browser.contentblocking.category", "intl.accept_languages",
+                "intl.locale.requested", "general.useragent.locale"}
+        or key.startswith(("font.name.", "font.name-list.", "font.default."))
+    ) and re.fullmatch(r"[A-Za-z0-9 ,._+'-]{0,250}", value):
+        return repr(value)
+    return "[redacted]"
+
+
+def display_value(path, value):
+    """Reveal understood configuration while retaining credential protection."""
+    root = path[0]
+    if contains_secret(value) or any(SECRET_KEY.search(part) for part in path):
         return "[redacted]"
     if root == "apt_sources":
         return display_apt_source(path, value)
+    if root == "ufw" and len(path) == 2 and isinstance(value, dict):
+        return display_ufw_rule(value)
+    if root == "mullvad_extensions" and path[-1] == "url" and isinstance(value, str):
+        return repr(value) if value.startswith("https://") and safe_apt_url(value) else "[redacted]"
     if any(SENSITIVE.search(part) for part in path):
         return "[redacted]"
     if root == "workstation" and path[:2] == ("workstation", "cosmic"):
         return display_cosmic_value(path, value)
+    if root in {"mullvad_browser_prefs", "vscodium"}:
+        if root == "mullvad_browser_prefs" or path[:2] == ("vscodium", "settings"):
+            return display_preference(path, value)
     if isinstance(value, str):
+        if root in {"ssh_config", "usbguard", "cron_jobs", "udev"}:
+            return display_selected_string(path, value)
+        if root == "ufw" and value in {"Allow", "Deny"}:
+            return repr(value)
         return display_string(path, value)
     numeric_sysctl = root == "sysctl" and isinstance(value, int) and not isinstance(value, bool)
-    if root in {"mullvad_browser_prefs", "vscodium"} and key in SAFE_NUMBER_PREFS:
-        return repr(value) if isinstance(value, (bool, int, float)) else "[redacted]"
-    usbguard_enabled = root == "usbguard" and key == "enabled" and isinstance(value, bool)
-    return repr(value) if numeric_sysctl or usbguard_enabled else "[redacted]"
+    enabled = root in {"usbguard", "ufw"} and path[-1] == "enabled" and isinstance(value, bool)
+    return repr(value) if numeric_sysctl or enabled else "[redacted]"
 
 
 def sync_expressions(source):
@@ -353,6 +417,14 @@ def sequence_changes(before, after, path):
 def changed_entries(before, after, path):
     """Yield semantic changes, including ordered sequence edits and redacted values."""
     if type(before) is type(after) and before == after:
+        return
+    if path[0] == "ufw" and len(path) == 2 and (
+        isinstance(before, dict) or isinstance(after, dict)
+    ):
+        action = "Add" if before is MISSING else "Remove" if after is MISSING else "Update"
+        yield (action, ".".join(path),
+               "" if before is MISSING else display_value(path, before),
+               "" if after is MISSING else display_value(path, after))
         return
     if isinstance(before, dict) and isinstance(after, dict):
         for key in before.keys() | after.keys():
@@ -410,7 +482,8 @@ def render_changes(name, entries, *, diff):
         else:
             sign = "+" if action == "Add" else "-"
             value = current if action == "Add" else previous
-            if path == name:
+            if path == name or (name == "ufw" and re.fullmatch(r"manual-[a-f0-9]{16}", label)
+                                and value != "[redacted]"):
                 print(f"  {sign} {value}")
             elif value == "[redacted]":
                 print(f"  {sign} {label} (value hidden)")
