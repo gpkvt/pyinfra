@@ -230,8 +230,9 @@ def main(argv=None):
         original = path.read_bytes().decode("utf-8")
         exported = export_supported(args.config_dir)
         if not exported:
-            print("No supported COSMIC settings found; local configuration unchanged.")
-            finish(path, original, original, args.write, diff=args.diff, show_secrets=args.show_secrets)
+            if args.verbose:
+                print("No supported COSMIC settings found; local configuration unchanged.")
+            finish(path, original, original, args.write, diff=args.diff, verbose=args.verbose, show_secrets=args.show_secrets)
             return 0
         updated = update_local_config(original, exported)
         finish(path, original, updated, args.write, diff=args.diff, show_secrets=args.show_secrets)
