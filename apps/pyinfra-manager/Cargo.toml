@@ -3,8 +3,8 @@ name = "pyinfra-manager"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
-description = "COSMIC desktop manager for the pyinfra repository"
-repository = "https://github.com/gpkvt/pyinfra"
+description = "COSMIC desktop manager for the pyinfra-toolkit repository"
+repository = "https://github.com/gpkvt/pyinfra-toolkit"
 
 [dependencies]
 tokio = { version = "1.48", features = ["process"] }

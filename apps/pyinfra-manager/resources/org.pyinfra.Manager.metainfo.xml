@@ -15,5 +15,5 @@
     <id>org.pyinfra.Manager</id>
     <id>com.system76.CosmicApplication</id>
   </provides>
-  <url type="vcs-browser">https://github.com/gpkvt/pyinfra</url>
+  <url type="vcs-browser">https://github.com/gpkvt/pyinfra-toolkit</url>
 </component>

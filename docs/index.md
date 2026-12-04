@@ -1,4 +1,4 @@
-# gpkvt/pyinfra
+# gpkvt/pyinfra-toolkit
 
 <div class="page-intro" markdown>
   <div class="page-intro-copy">

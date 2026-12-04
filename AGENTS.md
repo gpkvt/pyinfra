@@ -1,6 +1,6 @@
 # Repository instructions
 
-These requirements apply throughout the repository. This project uses Python 3.12+ and pyinfra to manage Debian and Ubuntu systems. Prioritize reliability, security, idempotency, maintainability and deployment performance.
+These requirements apply throughout the repository. pyinfra-toolkit uses Python 3.12+ and pyinfra to manage Debian and Ubuntu systems. Prioritize reliability, security, idempotency, maintainability and deployment performance.
 
 ## Repository workflow
 

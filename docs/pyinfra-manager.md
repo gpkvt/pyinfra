@@ -99,7 +99,7 @@ The resulting executable is `target/release/pyinfra-manager`. Install
 `resources/org.pyinfra.Manager.desktop` into
 `~/.local/share/applications/` to add it to the desktop launcher. The app
 expects `uv` and the Python project dependencies to be available on the
-system, and it must be pointed at a pyinfra repository checkout.
+system, and it must be pointed at a pyinfra-toolkit repository checkout.
 
 ## Local build checks
 

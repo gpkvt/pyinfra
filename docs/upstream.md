@@ -16,7 +16,7 @@
 
 [pyinfra](https://pyinfra.com/) is an open-source infrastructure automation tool maintained separately in the [pyinfra-dev/pyinfra repository](https://github.com/pyinfra-dev/pyinfra).
 
-This repository, `gpkvt/pyinfra`, contains deployment configuration built on that tool. It is not the upstream engine source tree and does not define upstream pyinfra behavior.
+This repository, `gpkvt/pyinfra-toolkit`, contains deployment configuration built on that tool. It is not the upstream engine source tree and does not define upstream pyinfra behavior.
 
 ## Upstream concepts used here
 

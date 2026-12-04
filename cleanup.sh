@@ -2,7 +2,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-REPO="gpkvt/pyinfra"
+REPO="gpkvt/pyinfra-toolkit"
 KEEP=3
 APPLY=false
 

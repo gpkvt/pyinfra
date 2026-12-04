@@ -82,7 +82,7 @@
   "publisher": "gpkvt",
   "repository": {
     "type": "git",
-    "url": "https://github.com/gpkvt/pyinfra.git"
+    "url": "https://github.com/gpkvt/pyinfra-toolkit.git"
   },
   "scripts": {
     "compile": "tsc -p ./",

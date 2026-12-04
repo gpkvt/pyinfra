@@ -1,9 +1,9 @@
 ---
-site_name: gpkvt/pyinfra
+site_name: gpkvt/pyinfra-toolkit
 site_description: >-
   Deployment configuration and task modules using upstream pyinfra.
-repo_url: https://github.com/gpkvt/pyinfra
-repo_name: gpkvt/pyinfra
+repo_url: https://github.com/gpkvt/pyinfra-toolkit
+repo_name: gpkvt/pyinfra-toolkit
 edit_uri: edit/main/docs/
 
 docs_dir: docs

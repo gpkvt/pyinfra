@@ -1,5 +1,5 @@
 [project]
-name = "pyinfra-repo"
+name = "pyinfra-toolkit"
 version = "0.1.0"
 description = "A configuration-driven automation repository built with pyinfra."
 readme = "README.md"

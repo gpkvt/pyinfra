@@ -92,4 +92,4 @@ fi
 
 echo "Release tag pushed successfully."
 echo "Create the GitHub Release manually from this tag."
-echo "https://github.com/gpkvt/pyinfra/releases/new?tag=$release_tag"
+echo "https://github.com/gpkvt/pyinfra-toolkit/releases/new?tag=$release_tag"

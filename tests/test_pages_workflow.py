@@ -72,7 +72,7 @@ def test_readme_badges_link_to_main_branch_check_results():
     """Automatic validation workflows have live main-branch status badges."""
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     for filename in CHECK_COMMANDS:
-        url = f"https://github.com/gpkvt/pyinfra/actions/workflows/{filename}"
+        url = f"https://github.com/gpkvt/pyinfra-toolkit/actions/workflows/{filename}"
         assert f"{url}/badge.svg?branch=main" in readme
         assert f"]({url})" in readme
     for filename in ("docs.yml", "publish-pages.yml"):
