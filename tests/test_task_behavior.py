@@ -1244,3 +1244,40 @@ def test_apt_optional_download_and_vpn_dependencies(pyinfra_task_harness, enable
     packages = [kwargs["packages"] for namespace, name, kwargs in pyinfra_task_harness.calls
                 if namespace == "apt" and name == "packages"]
     assert packages == ([["curl", "wireguard-tools", "unzip"]] if enabled else [])
+
+
+@pytest.mark.parametrize("existing,needs_change", [
+    (set(), True),
+    ({"ufw allow 51820/udp"}, True),
+    ({"ufw allow 51820/udp comment old"}, True),
+    ({"ufw allow in to any port 51820 proto udp comment wireguard-vpn"}, False),
+])
+def test_ufw_inventory_key_comment(pyinfra_task_harness, existing, needs_change):
+    """Update missing or stale comments without deleting existing rules."""
+    harness = pyinfra_task_harness
+    harness.enable_strict_facts()
+    harness.explicit_facts[("UfwAddedRules", None)] = existing
+    harness.load("ufw.py", {"ufw": {
+        "wireguard-vpn": {"action": "Allow", "rule": "51820/udp comment legacy"},
+    }})
+    operation = next(kwargs for namespace, name, kwargs in harness.calls
+                     if namespace == "server" and name == "shell"
+                     and kwargs.get("name") == "Allow wireguard-vpn")
+    assert operation["commands"] == ["ufw allow 51820/udp comment wireguard-vpn"]
+    assert operation["_if"]() is needs_change
+
+
+def test_ufw_builtin_rule_comments(pyinfra_task_harness):
+    """Application profiles and simple services use the same comment guard."""
+    harness = pyinfra_task_harness
+    harness.enable_strict_facts()
+    harness.explicit_facts[("UfwAddedRules", None)] = {
+        "ufw allow LocalSend comment localsend", "ufw deny 22/tcp",
+    }
+    harness.load("ufw.py", {"ufw": {"localsend": "Allow", "ssh": "Deny"}})
+    operations = {kwargs["name"]: kwargs for namespace, name, kwargs in harness.calls
+                  if namespace == "server" and name == "shell"}
+    assert operations["Allow localsend"]["commands"] == ["ufw allow localsend comment localsend"]
+    assert not operations["Allow localsend"]["_if"]()
+    assert operations["Deny ssh"]["commands"] == ["ufw deny 22/tcp comment ssh"]
+    assert operations["Deny ssh"]["_if"]()
