@@ -18,7 +18,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 
-from sync_common import add_sync_arguments, destination as select_inventory, finish, contains_secret, SECRET_KEY, repository_root as find_repository_root
+from sync_common import add_sync_arguments, destination as select_inventory, finish, contains_secret, SECRET_KEY, repository_root as find_repository_root, report_discovery
 
 DEFAULT_DISTRIBUTION = Path("/usr/lib/mullvad-browser/distribution")
 PREF = re.compile(r'^\s*user_pref\(\s*("(?:\\.|[^"\\])*")\s*,\s*(.+?)\s*\);\s*$')
@@ -344,8 +344,8 @@ def main(argv=None):  # pylint: disable=R0912,R0914,R0915
         )
         for addon_id in unresolved:
             print(f"Skipping {addon_id}: no existing HTTPS XPI URL or sourceURI", file=sys.stderr)
-        print(f"Extensions skipped (missing source URL): {len(unresolved)}")
-        finish(inventory, original, updated, args.write, diff=args.diff,
+        report_discovery(args, f"Extensions skipped (missing source URL): {len(unresolved)}")
+        finish(inventory, original, updated, args.write, diff=args.diff, verbose=args.verbose,
                show_secrets=args.show_secrets, withheld=withheld)
     except (OSError, ValueError, SyntaxError, configparser.Error):
         parser.exit(1, "Sync error: check source files and inventory; values withheld.\n")
