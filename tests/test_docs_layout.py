@@ -13,10 +13,16 @@ INTRO_PAGES = (
     "deployment.md",
     "development.md",
     "docker.md",
+    "feature-reference.md",
+    "index.md",
+    "pyinfra-manager.md",
     "secrets.md",
     "system.md",
     "samba.md",
+    "tasks.md",
+    "tasks-overview.md",
     "templates.md",
+    "upstream.md",
 )
 
 
