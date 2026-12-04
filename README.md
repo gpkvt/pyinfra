@@ -6,6 +6,7 @@
 [![Platforms](https://img.shields.io/badge/platforms-Debian%20%7C%20Ubuntu-A81D33?logo=debian&logoColor=white)](https://www.debian.org/)
 [![Pytest](https://github.com/gpkvt/pyinfra-toolkit/actions/workflows/pytest.yml/badge.svg?branch=main)](https://github.com/gpkvt/pyinfra-toolkit/actions/workflows/pytest.yml)
 [![Pre-commit](https://github.com/gpkvt/pyinfra-toolkit/actions/workflows/pre-commit.yml/badge.svg?branch=main)](https://github.com/gpkvt/pyinfra-toolkit/actions/workflows/pre-commit.yml)
+[![Manager check](https://github.com/gpkvt/pyinfra-toolkit/actions/workflows/manager-check.yml/badge.svg?branch=main)](https://github.com/gpkvt/pyinfra-toolkit/actions/workflows/manager-check.yml)
 
 **Declarative Linux infrastructure and workstation automation, powered by [pyinfra](https://pyinfra.com/).**
 
@@ -235,7 +236,7 @@ Use `./scripts/sync-vscodium.py` to preview importing portable editor settings a
 
 ## Development and checks
 
-Use `make manager` to build the optional COSMIC desktop application locally and `make manager-check` to validate its Rust sources. See the [application guide](docs/pyinfra-manager.md) for prerequisites and installation.
+Use `make manager` to build the optional COSMIC desktop application locally and `make manager-check` to validate its Rust sources. Manager changes also trigger cached formatting and type checks in CI without a release build. See the [application guide](docs/pyinfra-manager.md) for prerequisites and installation.
 
 Install development dependencies and the repository's pre-commit hooks:
 
