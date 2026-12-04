@@ -1,12 +1,15 @@
 # Task reference
 
-Run a consistent infrastructure workflow from one inventory: pyinfra's task modules turn host and group data into repeatable system configuration. Core tasks establish the baseline, optional tasks add services only when enabled, and workstation roles keep desktop-specific tooling separate.
-
-<div class="docker-stats tasks-stats">
-<div class="docker-stat"><span class="docker-stat-value">Core</span><span class="docker-stat-label">baseline on every full deployment</span></div>
-<div class="docker-stat"><span class="docker-stat-value">Opt-in</span><span class="docker-stat-label">optional features behind data gates</span></div>
-<div class="docker-stat"><span class="docker-stat-value">Per host</span><span class="docker-stat-label">host and group configuration</span></div>
-<div class="docker-stat"><span class="docker-stat-value">Repeatable</span><span class="docker-stat-label">change-aware deployment operations</span></div>
+<div class="page-intro" markdown>
+  <div class="page-intro-copy">
+    <span class="page-eyebrow">TASK MODULE REFERENCE</span>
+    <p class="page-lead">Core tasks establish the baseline, optional tasks add services only when enabled, and workstation roles keep desktop-specific tooling separate. Host and group data define repeatable system configuration.</p>
+  </div>
+  <div class="page-intro-grid">
+  <div class="page-intro-item"><strong>Core tasks</strong><span>Baseline on every full deployment</span></div>
+  <div class="page-intro-item"><strong>Optional tasks</strong><span>Features enabled through host data</span></div>
+  <div class="page-intro-item"><strong>Workstation</strong><span>Opt-in desktop and hardware features</span></div>
+  </div>
 </div>
 
 ## Task groups
