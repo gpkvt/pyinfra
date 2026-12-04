@@ -235,7 +235,7 @@ def main(argv=None):
             finish(path, original, original, args.write, diff=args.diff, verbose=args.verbose, show_secrets=args.show_secrets)
             return 0
         updated = update_local_config(original, exported)
-        finish(path, original, updated, args.write, diff=args.diff, show_secrets=args.show_secrets)
+        finish(path, original, updated, args.write, diff=args.diff, verbose=args.verbose, show_secrets=args.show_secrets)
         return 0
     except (OSError, SyntaxError, ValueError, TypeError, KeyError):
         print("COSMIC export failed; check configuration and inventory.", file=sys.stderr)
