@@ -14,6 +14,8 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ### Removed
 
+- Remove dedicated MkDocs CI builds and the obsolete GitHub Pages publishing workflow. Retain local documentation builds and regression tests.
+
 - Remove legacy deployed sync utility migration checks and cleanup operations from script deployment. Preserve existing files and links; use the repository-local sync tools.
 
 ## [03.12.2026]
