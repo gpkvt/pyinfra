@@ -89,12 +89,14 @@ def test_pages_publication_is_manual_and_builds_main_before_publishing():
 
 
 def test_readme_badges_link_to_main_branch_check_results():
-    """Every workflow has a live GitHub Actions status badge."""
+    """Automatic validation workflows have live main-branch status badges."""
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    for filename in (*CHECK_COMMANDS, "publish-pages.yml"):
+    for filename in CHECK_COMMANDS:
         url = f"https://github.com/gpkvt/pyinfra/actions/workflows/{filename}"
         assert f"{url}/badge.svg?branch=main" in readme
         assert f"]({url})" in readme
+    # Manual publication does not represent an automatic main-branch check.
+    assert "actions/workflows/publish-pages.yml/badge.svg" not in readme
 
 
 def test_feature_reference_covers_every_task_python_module():
