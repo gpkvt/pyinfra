@@ -1,11 +1,11 @@
 .DEFAULT_GOAL := help
 
 UV ?= uv
-PYTHON ?= $(UV) run python
+PYTHON ?= $(UV) run --extra dev python
 PYTEST ?= $(PYTHON) -m pytest
-PRE_COMMIT ?= $(UV) run pre-commit
+PRE_COMMIT ?= $(UV) run --extra dev pre-commit
 PYINFRA ?= $(UV) run pyinfra
-MKDOCS ?= $(UV) run mkdocs
+MKDOCS ?= $(UV) run --extra dev mkdocs
 
 INVENTORY ?= inventory.py
 DEPLOY ?= deploy.py
@@ -27,7 +27,7 @@ help:
 	@echo "  deploy     Apply deployment against selected targets"
 
 sync:
-	$(UV) sync --dev
+	$(UV) sync --extra dev
 
 hooks:
 	$(PRE_COMMIT) install
