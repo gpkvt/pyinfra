@@ -135,3 +135,74 @@ def test_existing_samba_rule_is_preserved():
     original = "ufw = {'existing': {'action': 'Allow', 'rule': '445/tcp'}}\n"
     selected, _ = sync["select_rules"]("ufw allow 445/tcp", set(), set())
     assert sync["update_inventory"](original, selected) == original
+
+
+def test_ufw_remove_preview_write_and_noop(tmp_path, monkeypatch, capsys):
+    """Only explicit removal mode reconciles absent rules in the selected file."""
+    sync = load_sync()
+    group = tmp_path / "group_data"
+    group.mkdir()
+    (tmp_path / "deploy.py").touch()
+    (tmp_path / "files/ufw").mkdir(parents=True)
+    inventory = group / "@local.py"
+    original = (
+        "other = True\n"
+        "ufw = {\n"
+        "    'wireguard-vpn': {'action': 'Allow', 'rule': '51820/udp'},\n"
+        "    'ssh': 'Allow',  # retain comment\n"
+        "    'samba': {'action': 'Allow', 'rule': '445/tcp'},\n"
+        "}\n"
+    )
+    inventory.write_text(original)
+    shared = group / "workstation.py"
+    shared.write_text("ufw = {'web': {'action': 'Allow', 'rule': '443/tcp'}}\n")
+    shared_before = shared.read_bytes()
+    monkeypatch.chdir(tmp_path)
+
+    def cli(command, **_kwargs):
+        assert command == ["sudo", "--", "env", "LC_ALL=C", "ufw", "show", "added"]
+        return subprocess.CompletedProcess(command, 0, stdout=(
+            "Added user rules (see 'ufw status' for running firewall):\n"
+            "ufw allow in 22/tcp\n"
+        ))
+
+    monkeypatch.setattr(subprocess, "run", cli)
+    sync["main"](["--write"])
+    assert inventory.read_text() == original
+    capsys.readouterr()
+    sync["main"](["--remove"])
+    assert "- wireguard-vpn: Allow 51820/udp" in capsys.readouterr().out
+    assert inventory.read_text() == original
+    sync["main"](["--remove", "--write"])
+    updated = inventory.read_text()
+    assert sync["literal_config"](updated, "ufw")[0] == {
+        "ssh": "Allow", "samba": {"action": "Allow", "rule": "445/tcp"},
+    }
+    assert "# retain comment" in updated
+    assert updated.startswith("other = True\n")
+    assert shared.read_bytes() == shared_before
+    before = inventory.stat().st_mtime_ns
+    sync["main"](["--remove", "--write"])
+    assert inventory.stat().st_mtime_ns == before
+
+
+@pytest.mark.parametrize("live", [
+    "",
+    "unexpected output",
+    "Added user rules (see 'ufw status' for running firewall):\nufw limit 22/tcp",
+    "Added user rules (see 'ufw status' for running firewall):\nufw allow '",
+])
+def test_ufw_remove_refuses_ambiguous_discovery(live):
+    """Never infer absence from incomplete or unsupported discovery."""
+    sync = load_sync()
+    with pytest.raises(ValueError):
+        sync["obsolete_rules"]("ufw = {'ssh': 'Allow'}", live)
+
+
+def test_ufw_remove_empty_rules_and_inline_mapping():
+    """An explicitly empty result can remove the last rule safely."""
+    sync = load_sync()
+    original = "ufw = {'ssh': 'Allow', 'localsend': 'Allow'}\nother = True\n"
+    names = sync["obsolete_rules"](original, "Added user rules (see 'ufw status' for running firewall):\nNone\n")
+    assert names == {"ssh", "localsend"}
+    assert sync["remove_inventory_rules"](original, names) == "ufw = {}\nother = True\n"
