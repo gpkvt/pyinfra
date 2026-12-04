@@ -51,6 +51,7 @@ def run_make(directory, *args, check=True):
     ("debug", ["build --locked"]),
     ("run", ["run --locked"]),
     ("fmt", ["fmt --all"]),
+    ("type-check", ["check --locked --all-targets"]),
     ("lint", ["clippy --locked --all-targets -- -D warnings"]),
     ("test", ["test --locked"]),
     ("check", ["fmt --all -- --check", "clippy --locked --all-targets -- -D warnings", "test --locked"]),
