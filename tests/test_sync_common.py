@@ -71,12 +71,12 @@ def test_sync_semantic_report_redacts_and_lists_changes(tmp_path, capsys):
     original = (
         "unrelated = secret_function()\n"
         "mullvad_browser_prefs = {'browser.tabs.minWidth': 90, 'browser.private.token': 'secret-old'}\n"
-        "usbguard = {'rules': ['allow secret-device-a', 'block secret-device-b']}\n"
+        "usbguard = {'rules': ['allow password=secret-device-a', 'block password=secret-device-b']}\n"
         "vscodium = {'settings': {'editor.fontSize': 12, 'other': 'secret-url'}}\n"
     )
     updated = original.replace("90,", "110,").replace("secret-old", "secret-new").replace(
-        "['allow secret-device-a', 'block secret-device-b']",
-        "['block secret-device-b', 'allow secret-device-a']",
+        "['allow password=secret-device-a', 'block password=secret-device-b']",
+        "['block password=secret-device-b', 'allow password=secret-device-a']",
     ).replace("'editor.fontSize': 12", "'editor.fontSize': 14")
     path.write_text(original)
     report_inventory_changes(original, updated)
@@ -167,3 +167,19 @@ def test_sync_reporting_modes(tmp_path, capsys, flags, diff, summary, detail):
         assert "No changes." in output
     assert path.read_text() == source
     assert path.stat().st_mtime_ns == before
+
+
+@pytest.mark.parametrize("name,value,expected", [
+    ("ssh_config", {"example": "    HostName example.invalid\\n    User alice"}, "HostName example.invalid"),
+    ("usbguard", {"rules": ['allow id 1234:5678 serial "example"']}, "allow id 1234:5678"),
+    ("cron_jobs", [{"command": "/usr/bin/true", "minute": "*/5"}], "/usr/bin/true"),
+    ("udev", {"90-custom.rules": 'SUBSYSTEM=="usb", MODE="0660"'}, "0660"),
+    ("mullvad_browser_prefs", {"browser.startup.homepage": "https://example.invalid"}, "https://example.invalid"),
+    ("vscodium", {"settings": {"editor.fontFamily": "Example Mono"}}, "Example Mono"),
+    ("workstation", {"cosmic": {"panel": {"size": "large"}}}, "large"),
+    ("mullvad_extensions", {"example": {"url": "https://example.invalid/addon.xpi"}}, "addon.xpi"),
+])
+def test_reviewable_configuration_diff(name, value, expected, capsys):
+    """Ordinary configuration is visible without a category-specific allowlist."""
+    report_inventory_changes("", f"{name} = {value!r}\n", diff=True)
+    assert expected in capsys.readouterr().out
