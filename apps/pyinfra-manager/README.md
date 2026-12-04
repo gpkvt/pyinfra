@@ -28,6 +28,9 @@ make manager
 make -C apps/pyinfra-manager install
 ```
 
+Normal builds and checks use the committed `Cargo.lock` with `--locked`.
+Run `make -C apps/pyinfra-manager upgrade` to intentionally update dependencies.
+
 Run `make -C apps/pyinfra-manager help` for all targets and see the
 [application guide](../../docs/pyinfra-manager.md#building-locally) for
 installation paths, overrides and prerequisites.

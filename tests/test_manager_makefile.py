@@ -25,7 +25,7 @@ def manager_checkout_fixture(tmp_path, monkeypatch):
     cargo.write_text(
         '#!/bin/sh\nset -eu\nprintf "%s\\n" "$*" >> "$CARGO_LOG"\n'
         'if [ "${FAIL_BUILD:-}" = 1 ]; then exit 1; fi\n'
-        'if [ "$*" = "build --release" ]; then\n'
+        'if [ "$*" = "build --locked --release" ]; then\n'
         '  mkdir -p "$CARGO_TARGET_DIR/release"\n'
         '  printf "binary\\n" > "$CARGO_TARGET_DIR/release/pyinfra-manager"\n'
         'fi\n', encoding="utf-8",
@@ -47,13 +47,13 @@ def run_make(directory, *args, check=True):
 
 
 @pytest.mark.parametrize(("target", "commands"), [
-    ("build", ["build --release"]),
-    ("debug", ["build"]),
-    ("run", ["run"]),
+    ("build", ["build --locked --release"]),
+    ("debug", ["build --locked"]),
+    ("run", ["run --locked"]),
     ("fmt", ["fmt --all"]),
-    ("lint", ["clippy --all-targets -- -D warnings"]),
-    ("test", ["test"]),
-    ("check", ["fmt --all -- --check", "clippy --all-targets -- -D warnings", "test"]),
+    ("lint", ["clippy --locked --all-targets -- -D warnings"]),
+    ("test", ["test --locked"]),
+    ("check", ["fmt --all -- --check", "clippy --locked --all-targets -- -D warnings", "test --locked"]),
     ("clean", ["clean"]),
     ("upgrade", ["update"]),
 ])
@@ -71,7 +71,7 @@ def test_default_target_and_root_shortcuts(manager_checkout):
     run_make(root, "manager")
     run_make(root, "manager-check")
     assert log.read_text(encoding="utf-8").splitlines() == [
-        "build --release", "fmt --all -- --check", "clippy --all-targets -- -D warnings", "test",
+        "build --locked --release", "fmt --all -- --check", "clippy --locked --all-targets -- -D warnings", "test --locked",
     ]
 
 

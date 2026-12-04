@@ -123,6 +123,10 @@ include the checkout or backend.
 | `clean` | Remove Cargo build artifacts. |
 | `upgrade` | Explicitly update Cargo dependencies. |
 
+The committed `Cargo.lock` fixes the resolved dependency graph, including Git
+revisions. Build, run, test and Clippy use `--locked`; `make upgrade` explicitly
+refreshes the lockfile. Review and commit lockfile updates after `make check`.
+
 Override `CARGO`, `CARGO_TARGET_DIR`, `PREFIX` or `DESTDIR` as needed.
 Use the same prefix and staging directory for uninstall. For example,
 `make install PREFIX=/usr DESTDIR=/tmp/staging` stages files without installing
