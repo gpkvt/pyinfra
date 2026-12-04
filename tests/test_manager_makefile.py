@@ -10,8 +10,8 @@ ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / "apps/pyinfra-manager"
 
 
-@pytest.fixture
-def manager_checkout(tmp_path, monkeypatch):
+@pytest.fixture(name="manager_checkout")
+def manager_checkout_fixture(tmp_path, monkeypatch):
     """Use a disposable checkout, fake Cargo and a private home directory."""
     app = tmp_path / "apps/pyinfra-manager"
     app.mkdir(parents=True)
