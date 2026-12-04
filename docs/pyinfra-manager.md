@@ -113,6 +113,7 @@ include the checkout or backend.
 | `debug` | Build debug executable. |
 | `run` | Build and launch debug executable. |
 | `fmt` | Format Rust sources. |
+| `type-check` | Check Rust types for all targets without linking an executable. |
 | `lint` | Run Clippy with warnings treated as errors. |
 | `test` | Run Rust tests. |
 | `check` | Check formatting, lint and tests without formatting sources. |
@@ -133,10 +134,15 @@ remove the corresponding files.
 
 ## Local build checks
 
-The repository has no GitHub Actions desktop-build workflow or downloadable
-Actions build artifact. The root `make manager-check` runs the app checks;
-`make check` continues to run the Python repository checks only. The app
-Makefile is tested with isolated simulated Cargo commands in the Python suite.
+The Manager check workflow runs on changes under `apps/pyinfra-manager/` or
+to the workflow itself, and can be dispatched manually. It runs
+`cargo fmt --all -- --check` and `cargo check --locked --all-targets` with
+cached Cargo registry, Git dependencies and dependency build artifacts.
+A cold cache still requires dependency downloads and compilation of build
+scripts and procedural macros. No release executable or downloadable desktop
+artifact is produced. Run `make -C apps/pyinfra-manager type-check` locally
+for the type check alone; `make manager-check` also runs Clippy and Rust tests.
+The root `make check` continues to run the Python repository checks only.
 
 ## Page feedback
 

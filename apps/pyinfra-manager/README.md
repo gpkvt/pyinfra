@@ -18,8 +18,8 @@ preview.
 
 ## Local application builds
 
-There is no GitHub Actions build workflow or automatically published desktop
-artifact. Install Rust/Cargo and the required COSMIC development libraries,
+GitHub Actions runs a cached formatting and type check on manager changes,
+without building or publishing a desktop executable. Install Rust/Cargo and the required COSMIC development libraries,
 then run from the repository root:
 
 ```bash

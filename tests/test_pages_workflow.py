@@ -23,7 +23,7 @@ def test_actions_workflows_run_validation_on_prs_and_main():
     """Checks run on PRs and main without deploying or publishing."""
     found = {path.name for path in WORKFLOWS.glob("*.yml")}
     found.update(path.name for path in WORKFLOWS.glob("*.yaml"))
-    assert found == set(CHECK_COMMANDS)
+    assert found == set(CHECK_COMMANDS) | {"manager-check.yml"}
 
     for filename, command in CHECK_COMMANDS.items():
         workflow = yaml.safe_load((WORKFLOWS / filename).read_text(encoding="utf-8"))
@@ -49,7 +49,7 @@ def test_actions_workflows_run_validation_on_prs_and_main():
 
 def test_only_complexity_is_an_advisory_ci_check():
     """Functional validation cannot be masked by continue-on-error."""
-    for filename in CHECK_COMMANDS:
+    for filename in (*CHECK_COMMANDS, "manager-check.yml"):
         workflow = yaml.safe_load((WORKFLOWS / filename).read_text(encoding="utf-8"))
         advisory = [step.get("run") for job in workflow["jobs"].values()
                     for step in job["steps"] if step.get("continue-on-error", False)]
@@ -71,7 +71,7 @@ def test_pytest_uploads_only_sanitized_results():
 def test_readme_badges_link_to_main_branch_check_results():
     """Automatic validation workflows have live main-branch status badges."""
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    for filename in CHECK_COMMANDS:
+    for filename in (*CHECK_COMMANDS, "manager-check.yml"):
         url = f"https://github.com/gpkvt/pyinfra-toolkit/actions/workflows/{filename}"
         assert f"{url}/badge.svg?branch=main" in readme
         assert f"]({url})" in readme
@@ -116,3 +116,29 @@ def test_feature_reference_is_in_mkdocs_navigation():
     """The complete feature index is reachable from the local documentation site."""
     navigation = MKDOCS.read_text(encoding="utf-8")
     assert "Feature reference: feature-reference.md" in navigation
+
+
+def test_manager_workflow_checks_types_without_publishing_or_building_release():
+    workflow = yaml.safe_load((WORKFLOWS / "manager-check.yml").read_text(encoding="utf-8"))
+    triggers = workflow["on"]
+    assert triggers["push"]["branches"] == ["main"]
+    assert triggers["push"]["paths"] == triggers["pull_request"]["paths"]
+    assert set(triggers["push"]["paths"]) == {
+        "apps/pyinfra-manager/**", ".github/workflows/manager-check.yml",
+    }
+    assert "workflow_dispatch" in triggers
+    assert workflow["permissions"] == {"contents": "read"}
+    assert workflow["concurrency"]["cancel-in-progress"] is True
+    job = workflow["jobs"]["check"]
+    assert job["defaults"]["run"]["working-directory"] == "apps/pyinfra-manager"
+    assert not job.get("continue-on-error", False)
+    assert job.get("permissions", {"contents": "read"}) == {"contents": "read"}
+    steps = job["steps"]
+    commands = {step.get("run", "") for step in steps}
+    assert {"cargo fmt --all -- --check", "cargo check --locked --all-targets"} <= commands
+    assert not any("cargo build" in command or "cargo test" in command
+                   or "make deploy" in command or "make docs" in command for command in commands)
+    assert not any("upload-artifact" in step.get("uses", "")
+                   or "gh-pages" in step.get("uses", "") for step in steps)
+    cache = next(step for step in steps if step.get("uses", "").startswith("Swatinem/rust-cache@"))
+    assert cache["with"]["workspaces"] == "apps/pyinfra-manager -> target"

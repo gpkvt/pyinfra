@@ -11,7 +11,7 @@ BINDIR := $(DESTDIR)$(PREFIX)/bin
 APPLICATIONSDIR := $(DESTDIR)$(PREFIX)/share/applications
 METAINFODIR := $(DESTDIR)$(PREFIX)/share/metainfo
 
-.PHONY: help build debug run fmt fmt-check lint test check install uninstall clean upgrade
+.PHONY: help build debug run fmt fmt-check type-check lint test check install uninstall clean upgrade
 
 help:
 	@echo "Available targets:"
@@ -19,6 +19,7 @@ help:
 	@echo "  debug      Build debug executable"
 	@echo "  run        Build and launch debug executable"
 	@echo "  fmt        Format Rust sources"
+	@echo "  type-check Check Rust types without building an executable"
 	@echo "  lint       Run Clippy"
 	@echo "  test       Run Rust tests"
 	@echo "  check      Check formatting, lint and tests"
@@ -41,6 +42,9 @@ fmt:
 
 fmt-check:
 	$(CARGO) fmt --all -- --check
+
+type-check:
+	$(CARGO) check --locked --all-targets
 
 lint:
 	$(CARGO) clippy --locked --all-targets -- -D warnings

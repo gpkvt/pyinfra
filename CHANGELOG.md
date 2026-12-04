@@ -8,6 +8,8 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ### Added
 
+- Add cached, path-filtered Rust formatting and type checks for Pyinfra Manager without release builds or desktop artifacts.
+
 - Track the Pyinfra Manager Cargo lockfile and use locked dependency resolution for normal builds, runs and Rust checks.
 
 - Add a local Pyinfra Manager Makefile for building, checking, running, installing and upgrading the desktop app, with root-level build and check shortcuts.
