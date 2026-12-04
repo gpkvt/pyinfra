@@ -71,9 +71,9 @@ def samba_allowance(action, arguments):
     protocol = tokens[tokens.index("proto") + 1] if "proto" in tokens[:-1] else ""
     if "to" in tokens or "from" in tokens:
         # Only destination ports or applications open a local SMB service.
-        destination = tokens[tokens.index("to") + 1:] if "to" in tokens else []
-        for index, token in enumerate(destination[:-1]):
-            if token in {"port", "app"} and samba_port(destination[index + 1], protocol):
+        destination_tokens = tokens[tokens.index("to") + 1:] if "to" in tokens else []
+        for index, token in enumerate(destination_tokens[:-1]):
+            if token in {"port", "app"} and samba_port(destination_tokens[index + 1], protocol):
                 return True
         return False
     if tokens[0] == "in":
