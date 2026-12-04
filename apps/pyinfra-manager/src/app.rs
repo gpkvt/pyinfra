@@ -187,6 +187,7 @@ pub struct AppModel {
     host: Option<String>,
     catalog: Vec<Value>,
     selected: Vec<String>,
+    all_tasks: bool,
     search: String,
     settings: Vec<(String, String, bool)>,
     overview: Value,
@@ -345,7 +346,7 @@ impl AppModel {
         let options = task_options(&self.catalog, &self.search);
         let mut labels = vec!["All configured tasks".to_owned()];
         labels.extend(options.iter().map(|task| task_label(task)));
-        let selected = if self.selected.is_empty() { Some(0) } else { None };
+        let selected = self.all_tasks.then_some(0);
         let mut section = widget::column::with_capacity(self.selected.len() + 4)
             .push(widget::text::heading("Tasks"))
             .push(widget::text_input("Find a task", &self.search).on_input(Message::SearchTasks))
@@ -396,7 +397,7 @@ impl cosmic::Application for AppModel {
             core, nav, page: Page::Overview, project_path: checkout.clone(), checkout,
             generation: 0, loading: false, running: false, feedback: PageFeedback::default(),
             confirm_apply: false, hosts: Vec::new(), host: None, catalog: Vec::new(),
-            selected: Vec::new(), search: String::new(), settings: Vec::new(),
+            selected: Vec::new(), all_tasks: false, search: String::new(), settings: Vec::new(),
             overview: Value::Null, vault: Value::Null,
         };
         let task = app.reload();
@@ -440,13 +441,14 @@ impl cosmic::Application for AppModel {
                     let unavailable = self.catalog.iter().filter(|task| task["selectable"].as_bool() != Some(true)).count();
                     body = body.push(widget::text(format!("{unavailable} modules require full deployment or are internal helpers.")));
                 }
-                let ready = !busy && self.host.is_some() && !self.catalog.is_empty();
+                let ready = !busy && self.host.is_some() && !self.catalog.is_empty()
+                    && (self.all_tasks || !self.selected.is_empty());
                 body = body.push(widget::row::with_capacity(2)
                     .push(widget::button::suggested("Preview changes").on_press_maybe(ready.then_some(Message::Preview)))
                     .push(widget::button::standard("Apply…").on_press_maybe(ready.then_some(Message::RequestApply)))
                     .spacing(spacing.space_s));
                 if self.confirm_apply {
-                    body = body.push(widget::text(format!("Apply {} to {}?", if self.selected.is_empty() { "all configured tasks".into() } else { format!("{} selected tasks", self.selected.len()) }, self.host.as_deref().unwrap_or("no host"))))
+                    body = body.push(widget::text(format!("Apply {} to {}?", if self.all_tasks { "all configured tasks".into() } else { format!("{} selected tasks", self.selected.len()) }, self.host.as_deref().unwrap_or("no host"))))
                         .push(widget::row::with_capacity(2)
                             .push(widget::button::suggested("Confirm apply").on_press_maybe(ready.then_some(Message::ConfirmApply)))
                             .push(widget::button::standard("Cancel").on_press(Message::CancelApply))
@@ -504,7 +506,7 @@ impl cosmic::Application for AppModel {
                         self.checkout = root.display().to_string();
                         self.feedback = PageFeedback::default();
                         self.catalog.clear(); self.hosts.clear(); self.host = None;
-                        self.selected.clear(); self.settings.clear();
+                        self.selected.clear(); self.all_tasks = false; self.settings.clear();
                         self.overview = Value::Null; self.vault = Value::Null;
                         self.confirm_apply = false;
                         return self.reload();
@@ -518,9 +520,10 @@ impl cosmic::Application for AppModel {
             }
             Message::SearchTasks(query) => self.search = query,
             Message::TaskSelected(index) => {
-                if index == 0 { self.selected.clear(); }
+                if index == 0 { self.selected.clear(); self.all_tasks = true; }
                 else if let Some(task) = task_options(&self.catalog, &self.search).get(index - 1) {
                     let path = task_path(task).to_owned();
+                    self.all_tasks = false;
                     if !self.selected.contains(&path) { self.selected.push(path); }
                 }
                 self.confirm_apply = false;
@@ -530,7 +533,7 @@ impl cosmic::Application for AppModel {
                 self.confirm_apply = false;
             }
             Message::Preview | Message::ConfirmApply => {
-                if self.loading || (matches!(message, Message::ConfirmApply) && !self.confirm_apply) { return Task::none(); }
+                if self.loading || (!self.all_tasks && self.selected.is_empty()) || (matches!(message, Message::ConfirmApply) && !self.confirm_apply) { return Task::none(); }
                 if let Some(host) = &self.host {
                     let args = deployment_args(host, &self.selected.join(","), matches!(message, Message::ConfirmApply));
                     self.confirm_apply = false;
@@ -539,7 +542,8 @@ impl cosmic::Application for AppModel {
                     return self.execute(Page::Deploy, args);
                 }
             }
-            Message::RequestApply => self.confirm_apply = !self.loading && self.host.is_some(),
+            Message::RequestApply => self.confirm_apply = !self.loading && self.host.is_some()
+                && (self.all_tasks || !self.selected.is_empty()),
             Message::CancelApply => self.confirm_apply = false,
             Message::SettingChanged(name, value) => {
                 if let Some(setting) = self.settings.iter_mut().find(|item| item.0 == name) { setting.1 = value; }
@@ -580,6 +584,7 @@ impl cosmic::Application for AppModel {
                             }
                             if self.selected.iter().any(|path| !self.catalog.iter().any(|task| task_path(task) == path && task["selectable"].as_bool() == Some(true))) {
                                 self.selected.clear();
+                                self.all_tasks = false;
                                 self.feedback.set(page, "Task availability changed. Review the selection before deploying.".into());
                                 self.host = None;
                             }
