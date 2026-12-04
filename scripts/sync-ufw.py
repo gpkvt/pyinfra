@@ -177,6 +177,66 @@ def select_rules(source, managed, profiles):
     return list(selected.values()), counts
 
 
+def obsolete_rules(source, live):
+    """Find absent selected-inventory rules only after a complete supported read."""
+    lines = [line.strip() for line in live.splitlines() if line.strip()]
+    if not lines or lines[0] != "Added user rules (see 'ufw status' for running firewall):":
+        raise ValueError("Unrecognized UFW output; refusing removals")
+    if lines[1:] == ["None"]:
+        lines = lines[:1]
+    identities = set()
+    for line in lines[1:]:
+        tokens = shlex.split(line)
+        if (len(tokens) < 3 or tokens[0] != "ufw" or tokens[1] not in {"allow", "deny"}
+                or any(token.startswith("-") for token in tokens[2:])):
+            raise ValueError("Unsupported UFW output; refusing removals")
+        identity = rule_identity(tokens[1], shlex.join(tokens[2:]))
+        if not identity[1]:
+            raise ValueError("Empty UFW rule; refusing removals")
+        identities.add(identity)
+    current, _ = literal_config(source, "ufw")
+    obsolete = set()
+    for name, config in current.items():
+        if isinstance(config, dict):
+            action, rule = config["action"], config["rule"]
+        elif name in APPLICATIONS and config in ("Allow", "Deny"):
+            action, rule = config, APPLICATIONS[name]
+        else:
+            continue
+        if not samba_allowance(action, rule) and rule_identity(action, rule) not in identities:
+            obsolete.add(name)
+    return obsolete
+
+
+def remove_inventory_rules(source, names):
+    """Remove only selected literal entries, retaining unrelated source and comments."""
+    if not names:
+        return source
+    current, node = literal_config(source, "ufw")
+    raw = source.encode("utf-8")
+    lines = raw.splitlines(keepends=True)
+    offsets = [0]
+    for line in lines:
+        offsets.append(offsets[-1] + len(line))
+    spans = []
+    for key, value in zip(node.keys, node.values):
+        if ast.literal_eval(key) not in names:
+            continue
+        start = offsets[key.lineno - 1] + key.col_offset
+        end = offsets[value.end_lineno - 1] + value.end_col_offset
+        comma = re.match(rb"\s*,", raw[end:])
+        if comma:
+            end += comma.end()
+        spans.append((start, end))
+    for start, end in reversed(spans):
+        raw = raw[:start] + raw[end:]
+    updated = raw.decode("utf-8")
+    expected = {key: value for key, value in current.items() if key not in names}
+    if literal_config(updated, "ufw")[0] != expected:
+        raise ValueError("Unable to safely remove UFW inventory entries")
+    return updated
+
+
 def update_inventory(source, additions):
     """Append custom entries without rewriting existing inventory text or comments."""
     current, node = literal_config(source, "ufw")
@@ -204,14 +264,20 @@ def main(argv=None):
     """Preview by default; never apply UFW commands."""
     parser = argparse.ArgumentParser(description=__doc__)
     add_sync_arguments(parser)
+    parser.add_argument("--remove", action="store_true",
+                        help="Also remove absent rules from the selected inventory; never change UFW")
     args = parser.parse_args(argv)
     try:
         root = repository_root()
         inventory = destination(args, root)
         original = inventory.read_bytes().decode("utf-8")
         managed = managed_rules(root, inventory, original)
-        additions, counts = select_rules(read_rules(), managed, profile_names(root))
-        updated = update_inventory(original, additions)
+        live = read_rules()
+        removals = obsolete_rules(original, live) if args.remove else set()
+        additions, counts = select_rules(live, managed, profile_names(root))
+        updated = update_inventory(remove_inventory_rules(original, removals), additions)
+        if args.remove:
+            report_discovery(args, f"UFW rules: {len(removals)} obsolete to remove.")
         report_discovery(args, f"UFW rules: {len(additions)} to import, {counts['managed']} managed/excluded, "
               f"{counts['duplicate']} duplicates, {counts['unsupported']} unsupported/skipped.")
         if counts["unsupported"]:
