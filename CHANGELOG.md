@@ -6,6 +6,8 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ## [04.12.2026]
 
+- Simplify the README to a concise project overview, getting-started workflow, safety warnings and a single documentation directory link. Keep detailed maintenance instructions in the documentation.
+
 ### Added
 
 - Select multiple enabled inventory hosts in Pyinfra Manager and use clearer project-directory terminology.

@@ -17,6 +17,8 @@ Run deployments from the repository root. `deploy.py` initializes shared state a
 
 ## Before the first deployment
 
+Install Python 3.12 or newer and your distribution's uv package (see [Development](development.md) for environment requirements). From the repository root, initialize the runtime environment with `uv sync` and activate it with `source .venv/bin/activate`. Copy the tracked `group_data/@local.py.example` and `group_data/workstation.py.example` files to their ignored counterparts if they do not already exist. Never overwrite existing inventory just to initialize the project.
+
 1. Read the safety notes in the [README](https://github.com/gpkvt/pyinfra-toolkit/blob/main/README.md).
 2. Review `inventory.py`; verify target names, SSH hostnames, ports, users and `_sudo` settings.
 3. Review the matching `group_data/<host>.py` and every group-data file for groups assigned to that target. Remove example settings that do not belong on the target. For example, `@local` belongs to the `workstation` group in the supplied inventory and therefore receives `group_data/workstation.py`.
