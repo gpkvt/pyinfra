@@ -1,6 +1,16 @@
 # Complete feature and configuration reference
 
-This page indexes every deployment feature and Python task module. It explains what is always included, what is optional, which host/group settings enable it, and where to find operational detail.
+<div class="page-intro" markdown>
+  <div class="page-intro-copy">
+    <span class="page-eyebrow">FEATURE AND CONFIGURATION INDEX</span>
+    <p class="page-lead">This page indexes every deployment feature and Python task module. It explains what is always included, what is optional, which host/group settings enable it, and where to find operational detail.</p>
+  </div>
+  <div class="page-intro-grid">
+  <div class="page-intro-item"><strong>Features</strong><span>Core and optional capabilities</span></div>
+  <div class="page-intro-item"><strong>Configuration</strong><span>Host and role settings</span></div>
+  <div class="page-intro-item"><strong>Task modules</strong><span>Implementation reference</span></div>
+  </div>
+</div>
 
 Use this page to discover capabilities; use [Host configuration](configuration.md), [Task reference](tasks.md), [Docker services](docker.md), [System configuration](system.md), [Samba](samba.md), and [Secrets management](secrets.md) for detailed settings and safety notes. The current implementation in deploy.py, each task module and its template remains authoritative.
 
