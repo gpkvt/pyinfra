@@ -13,6 +13,8 @@ import yaml
 
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
 def test_declared_dependencies_are_compatible_and_installed():
     """Validate installed versions against the manifest and upstream requirements."""
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
@@ -23,7 +25,7 @@ def test_declared_dependencies_are_compatible_and_installed():
         name = canonicalize_name(requirement.name)
         assert name not in declared, name
         declared.add(name)
-        assert requirement.specifier.contains(version(name)), declaration
+        assert requirement.specifier.contains(version(name), prereleases=False), declaration
 
     for declaration in requires("pyinfra") or []:
         requirement = Requirement(declaration)
@@ -41,7 +43,8 @@ def test_pyinfra_allows_future_stable_releases():
     assert not requirement.specifier.contains("3.11.2")
     assert requirement.specifier.contains("3.11.3")
     assert requirement.specifier.contains("4.0.0")
-    assert not requirement.specifier.contains("4.1.0rc1")
+    assert not requirement.specifier.prereleases
+    assert not requirement.specifier.contains("4.1.0rc1", prereleases=False)
 
 
 def test_dependabot_updates_the_python_manifest():
