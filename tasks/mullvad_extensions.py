@@ -48,10 +48,11 @@ import re
 import shlex
 from urllib.parse import urlsplit
 
-from common import command_output, initialize
 from pyinfra import host, logger
 from pyinfra.operations import files, server
 from pyinfra.operations.util import any_changed
+
+from common import command_output, initialize
 
 if not hasattr(__import__('builtins'), 'homedir'):
     initialize(host)

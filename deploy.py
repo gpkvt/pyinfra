@@ -14,8 +14,9 @@ Optional tasks are included depending on available software,
 host configuration, and configured secrets.
 """
 
-from common import initialize
 from pyinfra import host, local
+
+from common import initialize
 from tasks.docker_config import resolve_docker_config
 
 initialize(host, check_flatpak=True)
