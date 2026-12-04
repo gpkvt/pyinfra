@@ -192,7 +192,7 @@ def safe_label(key):
 
 def display_value(path, value):
     """Render configuration without value allowlists; protect detected credentials."""
-    if contains_secret(value) or any(SECRET_KEY.search(part) for part in path):
+    if contains_secret(value) or any(SECRET_KEY.search(part) or part == "[key redacted]" for part in path):
         return "[redacted]"
     if path[0] == "apt_sources" and isinstance(value, str):
         if path[-1] == "public_data" and re.fullmatch(r"(?:[A-Fa-f0-9]{2})+", value):
@@ -353,7 +353,7 @@ SECRET_VALUE = re.compile(
 def contains_secret(value):
     """Recognize common credential markers recursively; never print them."""
     if isinstance(value, dict):
-        return any(SECRET_KEY.search(str(key)) or contains_secret(item)
+        return any(SECRET_KEY.search(str(key)) or contains_secret(key) or contains_secret(item)
                    for key, item in value.items())
     if isinstance(value, (tuple, list, set)):
         return any(contains_secret(item) for item in value)
@@ -386,7 +386,7 @@ def find_sensitive(before, after, path):
             label = (*path, safe_label(key))
             if key in previous and previous[key] == value:
                 continue
-            if SECRET_KEY.search(str(key)):
+            if SECRET_KEY.search(str(key)) or contains_secret(key):
                 yield ".".join(label), value
             else:
                 yield from find_sensitive(previous.get(key, MISSING), value, label)
