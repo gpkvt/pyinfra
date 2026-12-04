@@ -8,6 +8,8 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ### Fixed
 
+- Stack documentation introductions above width-responsive information cards, avoiding cramped columns and improving text readability.
+
 - Use a standard `dev` optional dependency extra and select it explicitly in development commands, restoring compatibility with distribution-provided uv 0.4.21. Keep runtime dependencies and all existing explicit pins unchanged; check documentation builds with older and newer uv versions.
 
 ### Removed
