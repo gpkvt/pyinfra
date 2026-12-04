@@ -61,6 +61,19 @@ These requirements apply throughout the repository. This project uses Python 3.1
 
 ## Testing and quality assurance
 
+### Mandatory pre-PR quality gate
+
+- Aim for first-pass CI success; CI is a verification gate, not a substitute for pre-PR testing and review.
+- Before committing, search the entire repository for dependent tests, callers, fixtures, mocks, documentation and examples affected by changed functions, signatures, commands, defaults, configuration schemas or output formats. Review indirect dependencies, including cross-task tests and source-text assertions; do not limit the search to files named after the changed feature.
+- Inspect the actual CI workflows, Makefile, pytest configuration and pre-commit/linter configuration. Validate proposed changes against their requirements, including imports, naming, formatting and supported Python versions.
+- Run focused regression tests first, then `make check` against the complete proposed change before opening a PR where the environment permits. If a full checkout or dependencies are unavailable, attempt feasible isolated execution of the actual changed code and relevant tests, syntax checks and careful static review. Do not equate these partial checks with a successful full suite. Record the concrete blocker and exact checks executed or omitted in the PR description.
+- Prefer behavioral assertions over incidental source strings, whitespace, exact counts or internal variable names. Update dependent tests when behavior legitimately changes; retain their original safety and correctness guarantees. Explicitly test unchanged state, idempotency, backward compatibility and relevant failure paths.
+- Review the complete proposed diff, including all test and documentation changes, before opening the PR. Check that the branch includes every intended commit and no unrelated edits. Re-run affected checks after review fixes.
+- After pushing, verify CI against the latest PR head SHA, not an earlier successful run. Investigate actual failure logs, fix root causes, and repeat verification after each correction. Never report CI success, merge readiness or completion without evidence; if checks cannot be completed, report the specific pending or blocked checks. Never bypass required checks.
+- Treat every avoidable CI failure as a review gap: identify the missed dependency, assumption or lint rule and incorporate the lesson into subsequent pre-PR reviews. Do not weaken tests or quality gates to improve apparent first-pass success.
+
+### Test requirements
+
 - Add or update tests for implementation changes where applicable, including regression tests for fixed bugs.
 - Test both changed and unchanged states; verify no-op behavior explicitly. Cover relevant edge cases, optional configuration and failure conditions.
 - For Docker lifecycle changes, cover paused, stopped, running and absent containers as relevant, and verify persistent data is preserved.
