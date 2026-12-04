@@ -4,6 +4,12 @@ All notable changes to this project are documented in this file.
 
 Changes are tracked in date-based entries in this changelog and published as GitHub Releases from semantic-version tags. See [Releasing](docs/releasing.md).
 
+## [04.12.2026]
+
+### Removed
+
+- Remove legacy deployed sync utility migration checks and cleanup operations from script deployment. Preserve existing files and links; use the repository-local sync tools.
+
 ## [03.12.2026]
 
 ### Fixed
