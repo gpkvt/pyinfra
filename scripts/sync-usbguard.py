@@ -125,7 +125,7 @@ def main(argv=None):
         settings = parse_daemon_config(read_policy_file(args.daemon_config))
         settings["rules"] = parse_rules(list_rules())
         updated = update_inventory(original, settings)
-        finish(inventory, original, updated, args.write, diff=args.diff, show_secrets=args.show_secrets)
+        finish(inventory, original, updated, args.write, diff=args.diff, verbose=args.verbose, show_secrets=args.show_secrets)
     except (OSError, ValueError, SyntaxError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"USBGuard sync error: {exc}\n")
 
