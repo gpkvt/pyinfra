@@ -154,7 +154,10 @@ pub enum Message {
     ProjectPathChanged(String),
     OpenCheckout,
     HostSelected(usize),
-    TaskSelected(usize),
+    TaskSelected(String),
+    SelectAllTasks,
+    ToggleTaskPicker,
+    CloseTaskPicker,
     RemoveTask(String),
     SearchTasks(String),
     Preview,
@@ -189,6 +192,7 @@ pub struct AppModel {
     selected: Vec<String>,
     all_tasks: bool,
     search: String,
+    picker_open: bool,
     settings: Vec<(String, String, bool)>,
     overview: Value,
     vault: Value,
@@ -266,9 +270,9 @@ fn task_options<'a>(catalog: &'a [Value], search: &str) -> Vec<&'a Value> {
     catalog
         .iter()
         .filter(|task| {
-            task["selectable"].as_bool() == Some(true)
-                && !task_path(task).is_empty()
-                && task_label(task).to_lowercase().contains(&query)
+            !task_path(task).is_empty()
+                && (task_label(task).to_lowercase().contains(&query)
+                    || task["description"].as_str().unwrap_or("").to_lowercase().contains(&query))
         })
         .collect()
 }
@@ -370,25 +374,76 @@ impl AppModel {
     }
 
     fn task_controls(&self) -> Element<'_, Message> {
-        let options = task_options(&self.catalog, &self.search);
-        let mut labels = vec!["All configured tasks".to_owned()];
-        labels.extend(options.iter().map(|task| task_label(task)));
-        let selected = self.all_tasks.then_some(0);
-        let mut section = widget::column::with_capacity(self.selected.len() + 4)
+        let spacing = cosmic::theme::spacing();
+        let label = if self.all_tasks {
+            "All configured tasks".into()
+        } else if self.selected.is_empty() {
+            "Choose tasks…".into()
+        } else {
+            format!("{} selected tasks", self.selected.len())
+        };
+        let trigger = widget::button::standard(label)
+            .on_press_maybe((!self.loading && !self.running).then_some(Message::ToggleTaskPicker));
+        let mut picker = widget::popover(trigger)
+            .position(widget::popover::Position::Bottom)
+            .on_close(Message::CloseTaskPicker);
+        if self.picker_open {
+            let options = task_options(&self.catalog, &self.search);
+            let mut list = widget::column::with_capacity(options.len() * 2 + 5)
+                .spacing(spacing.space_s);
+            if self.search.trim().is_empty() {
+                list = list.push(widget::button::standard("All configured tasks")
+                    .on_press(Message::SelectAllTasks));
+            }
+            for group in ["Core", "Optional", "Workstation", "Docker services"] {
+                let items: Vec<_> = options.iter().filter(|task| task["group"].as_str() == Some(group)).collect();
+                if items.is_empty() {
+                    continue;
+                }
+                list = list.push(widget::text::heading(group));
+                for task in items {
+                    let path = task_path(task);
+                    let selected = self.selected.iter().any(|item| item == path);
+                    let selectable = task["selectable"].as_bool() == Some(true);
+                    let name = task["name"].as_str().unwrap_or("Unnamed task");
+                    let description = task["description"].as_str().unwrap_or("");
+                    let label = if !selectable {
+                        format!("{name} (not independently deployable)")
+                    } else if selected {
+                        format!("{name} (selected)")
+                    } else {
+                        name.to_owned()
+                    };
+                    list = list.push(widget::button::standard(label)
+                        .on_press_maybe(selectable.then(|| Message::TaskSelected(path.to_owned()))));
+                    if !description.is_empty() {
+                        list = list.push(widget::text::caption(description));
+                    }
+                }
+            }
+            if options.is_empty() {
+                list = list.push(widget::text("No matching tasks"));
+            }
+            let popup = widget::column::with_capacity(3)
+                .push(widget::text_input("Search tasks", &self.search).on_input(Message::SearchTasks))
+                .push(widget::scrollable(list).height(Length::Fixed(300.0)))
+                .push(widget::button::suggested("Done").on_press(Message::CloseTaskPicker))
+                .spacing(spacing.space_s)
+                .padding(spacing.space_m)
+                .width(Length::Fixed(420.0));
+            picker = picker.popup(widget::container(popup).class(cosmic::theme::Container::Card));
+        }
+        let mut section = widget::column::with_capacity(self.selected.len() + 2)
             .push(widget::text::heading("Tasks"))
-            .push(widget::text_input("Find a task", &self.search).on_input(Message::SearchTasks))
-            .push(widget::dropdown(labels, selected, Message::TaskSelected))
-            .spacing(cosmic::theme::spacing().space_s);
+            .push(picker)
+            .spacing(spacing.space_s);
         for path in &self.selected {
             if let Some(task) = self.catalog.iter().find(|task| task_path(task) == path) {
                 section = section.push(
                     widget::row::with_capacity(2)
                         .push(widget::text(task_label(task)))
-                        .push(
-                            widget::button::text("Remove")
-                                .on_press(Message::RemoveTask(path.clone())),
-                        )
-                        .spacing(cosmic::theme::spacing().space_s),
+                        .push(widget::button::text("Remove").on_press(Message::RemoveTask(path.clone())))
+                        .spacing(spacing.space_s),
                 );
             }
         }
@@ -458,6 +513,7 @@ impl cosmic::Application for AppModel {
             selected: Vec::new(),
             all_tasks: false,
             search: String::new(),
+            picker_open: false,
             settings: Vec::new(),
             overview: Value::Null,
             vault: Value::Null,
@@ -474,6 +530,8 @@ impl cosmic::Application for AppModel {
         self.nav.activate(id);
         if let Some(page) = self.nav.active_data::<Page>().copied() {
             self.page = page;
+            self.picker_open = false;
+            self.search.clear();
             self.confirm_apply = false;
             return self.reload();
         }
@@ -662,6 +720,8 @@ impl cosmic::Application for AppModel {
                     remember_project(&root);
                     self.checkout = root.display().to_string();
                     self.feedback = PageFeedback::default();
+                    self.picker_open = false;
+                    self.search.clear();
                     self.catalog.clear();
                     self.hosts.clear();
                     self.host = None;
@@ -680,19 +740,30 @@ impl cosmic::Application for AppModel {
                 self.confirm_apply = false;
             }
             Message::SearchTasks(query) => self.search = query,
-            Message::TaskSelected(index) => {
-                if index == 0 {
-                    self.selected.clear();
-                    self.all_tasks = true;
-                } else if let Some(task) = task_options(&self.catalog, &self.search).get(index - 1)
-                {
-                    let path = task_path(task).to_owned();
+            Message::ToggleTaskPicker => {
+                self.picker_open = !self.picker_open;
+                self.search.clear();
+                self.confirm_apply = false;
+            }
+            Message::CloseTaskPicker => {
+                self.picker_open = false;
+                self.search.clear();
+            }
+            Message::SelectAllTasks => {
+                self.selected.clear();
+                self.all_tasks = true;
+                self.confirm_apply = false;
+            }
+            Message::TaskSelected(path) => {
+                if self.catalog.iter().any(|task| task_path(task) == path && task["selectable"].as_bool() == Some(true)) {
                     self.all_tasks = false;
-                    if !self.selected.contains(&path) {
+                    if self.selected.contains(&path) {
+                        self.selected.retain(|item| item != &path);
+                    } else {
                         self.selected.push(path);
                     }
+                    self.confirm_apply = false;
                 }
-                self.confirm_apply = false;
             }
             Message::RemoveTask(path) => {
                 self.selected.retain(|item| item != &path);
@@ -712,6 +783,7 @@ impl cosmic::Application for AppModel {
                         matches!(message, Message::ConfirmApply),
                     );
                     self.confirm_apply = false;
+                    self.picker_open = false;
                     self.page = Page::Deploy;
                     self.nav.activate_position(Page::Deploy.index());
                     return self.execute(Page::Deploy, args);
@@ -864,17 +936,17 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     #[test]
-    fn dropdown_excludes_unsafe_tasks_and_filters_names() {
+    fn picker_includes_unsafe_tasks_but_filters_names() {
         let catalog = vec![
             serde_json::json!({"path":"tasks/system.py","name":"System","group":"Core","selectable":true}),
             serde_json::json!({"path":"tasks/docker/helper.py","name":"Helper","group":"Docker","selectable":false}),
         ];
-        assert_eq!(task_options(&catalog, "").len(), 1);
+        assert_eq!(task_options(&catalog, "").len(), 2);
         assert_eq!(
             task_path(task_options(&catalog, "SYSTEM")[0]),
             "tasks/system.py"
         );
-        assert!(task_options(&catalog, "Helper").is_empty());
+        assert_eq!(task_options(&catalog, "Helper")[0]["selectable"].as_bool(), Some(false));
     }
 
     #[test]
