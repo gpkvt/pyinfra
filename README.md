@@ -51,6 +51,15 @@ To restrict a preview to the machine running pyinfra, add `--limit @local`. When
 
 See [docs/](docs/) for detailed documentation, configuration options and usage instructions.
 
+To generate a searchable HTML documentation site with [MkDocs Material](https://squidfunk.github.io/mkdocs-material/), run from the project directory:
+
+```bash
+uv sync --extra dev
+make docs
+```
+
+Open `site/index.html` in your browser. Navigation and search work locally without a web server; the initial build may require internet access. Use `make docs-web` instead for HTTP hosting. Generated files under `site/` are ignored by Git.
+
 ## Development
 
 ```bash
