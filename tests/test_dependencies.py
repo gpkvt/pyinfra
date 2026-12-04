@@ -56,6 +56,7 @@ def test_dependabot_updates_the_python_manifest():
     ("lint-advisory", ["run", "python", "-m", "pylint"], True),
     ("test", ["run", "python", "-m", "pytest"], True),
     ("docs", ["run", "mkdocs"], True),
+    ("docs-web", ["run", "mkdocs", "build", "--strict", "--config-file", "mkdocs-web.yml"], True),
     ("compile", ["run", "python", "-m", "compileall"], True),
     ("dry-run", ["run", "pyinfra"], False),
     ("deploy", ["run", "pyinfra"], False),
