@@ -8,7 +8,7 @@ import re
 import shlex
 import subprocess
 
-from sync_common import add_sync_arguments, destination, finish, report_discovery, repository_root
+from sync_common import add_sync_arguments, contains_secret, destination, finish, report_discovery, repository_root
 
 APPLICATIONS = {"chromecast-dlna": "cast", "kdeconnect": "kdeconnect",
                 "localsend": "localsend", "ssh": "22/tcp"}
@@ -25,8 +25,8 @@ def read_rules():
 def rule_identity(action, arguments):
     """Normalize direction, unrestricted source/destination and simple ports."""
     tokens = shlex.split(arguments)
-    if "comment" in tokens:
-        tokens = tokens[:tokens.index("comment")]
+    if len(tokens) >= 2 and tokens[-2] == "comment":
+        tokens = tokens[:-2]
     if tokens and tokens[0] == "in":
         tokens.pop(0)
     if tokens[:2] == ["from", "any"]:
@@ -64,8 +64,8 @@ def samba_allowance(action, arguments):
     if action.lower() != "allow":
         return False
     tokens = shlex.split(arguments)
-    if "comment" in tokens:
-        tokens = tokens[:tokens.index("comment")]
+    if len(tokens) >= 2 and tokens[-2] == "comment":
+        tokens = tokens[:-2]
     if not tokens or tokens[0] == "out":
         return False
     protocol = tokens[tokens.index("proto") + 1] if "proto" in tokens[:-1] else ""
@@ -113,7 +113,7 @@ def literal_config(source, name):
     return value, matches[0].value
 
 
-def managed_rules(root, inventory, original):
+def managed_rules(root, inventory, original, *, reserved=None):
     """Collect declared firewall rules conservatively."""
     paths = sorted((root / "group_data").glob("*.py"))
     sources = [original]
@@ -122,6 +122,8 @@ def managed_rules(root, inventory, original):
     managed = set()
     for source in sources:
         rules, _ = literal_config(source, "ufw")
+        if reserved is not None:
+            reserved.update(rules)
         for name, config in rules.items():
             if name == "enabled" and isinstance(config, bool):
                 continue
@@ -237,17 +239,25 @@ def remove_inventory_rules(source, names):
     return updated
 
 
-def update_inventory(source, additions):
+def update_inventory(source, additions, *, reserved=()):
     """Append custom entries without rewriting existing inventory text or comments."""
     current, node = literal_config(source, "ufw")
     if not additions:
         return source
     entries = {}
+    occupied = set(current) | set(reserved) | set(APPLICATIONS) | {"enabled"}
     for config in additions:
+        tokens = shlex.split(config["rule"])
+        comment = tokens[-1] if len(tokens) >= 2 and tokens[-2] == "comment" else ""
         digest = hashlib.sha256(repr(rule_identity(config["action"], config["rule"])).encode())
         name = "manual-" + digest.hexdigest()[:16]
-        if name in current or name in entries:
+        if (re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_. -]{0,79}", comment)
+                and comment not in occupied and not contains_secret(comment)):
+            name = comment
+            config = {**config, "rule": shlex.join(tokens[:-2])}
+        if name in occupied:
             raise ValueError("Generated UFW rule name conflicts with existing configuration")
+        occupied.add(name)
         entries[name] = config
     lines = [f"    {name!r}: {config!r},\n" for name, config in entries.items()]
     if node is None:
@@ -271,7 +281,8 @@ def main(argv=None):
         root = repository_root()
         inventory = destination(args, root)
         original = inventory.read_bytes().decode("utf-8")
-        managed = managed_rules(root, inventory, original)
+        reserved = set()
+        managed = managed_rules(root, inventory, original, reserved=reserved)
         live = read_rules()
         try:
             obsolete = obsolete_rules(original, live)
@@ -285,7 +296,7 @@ def main(argv=None):
                   "preserved. Use --remove to preview removal (add --write to apply).")
         removals = obsolete if args.remove else set()
         additions, counts = select_rules(live, managed, profile_names(root))
-        updated = update_inventory(remove_inventory_rules(original, removals), additions)
+        updated = update_inventory(remove_inventory_rules(original, removals), additions, reserved=reserved)
         if args.remove:
             report_discovery(args, f"UFW rules: {len(removals)} obsolete to remove.")
         report_discovery(args, f"UFW rules: {len(additions)} to import, {counts['managed']} managed/excluded, "

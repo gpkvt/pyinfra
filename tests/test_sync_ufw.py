@@ -50,7 +50,7 @@ def test_ufw_sync_excludes_managed_and_transient_rules(tmp_path, monkeypatch, ca
     assert inventory.read_text() == original
     output = capsys.readouterr().out
     assert "1 to import, 5 managed/excluded, 1 duplicates, 1 unsupported/skipped" in output
-    assert "+ Deny 22/tcp comment" in output
+    assert "+ manual rule: Deny 22/tcp" in output
     assert "manual rule" in output
     assert "value hidden" not in output
     assert "+ Allow 445/tcp" not in output
@@ -61,7 +61,7 @@ def test_ufw_sync_excludes_managed_and_transient_rules(tmp_path, monkeypatch, ca
     mapping = ast.literal_eval(ast.parse(updated).body[1].value)
     assert mapping["ssh"] == "Allow"
     assert len(mapping) == 2
-    assert {"action": "Deny", "rule": "22/tcp comment 'manual rule'"} in mapping.values()
+    assert mapping["manual rule"] == {"action": "Deny", "rule": "22/tcp"}
     before = inventory.stat().st_mtime_ns
     sync["main"](["--write"])
     assert inventory.stat().st_mtime_ns == before
@@ -217,3 +217,21 @@ def test_ufw_remove_empty_rules_and_inline_mapping():
     assert not sync["literal_config"](updated, "ufw")[0]
     assert updated.endswith("\nother = True\n")
     assert sync["remove_inventory_rules"](updated, set()) == updated
+
+
+def test_ufw_import_comment_names_and_collisions():
+    """Reuse unique comments without overwriting names in other inventories."""
+    sync = load_sync()
+    original = "ufw = {'existing': {'action': 'Allow', 'rule': '80/tcp'}}\n"
+    additions = [
+        {"action": "Allow", "rule": "51820/udp comment 'VPN listener'"},
+        {"action": "Allow", "rule": "443/tcp comment 'VPN listener'"},
+        {"action": "Allow", "rule": "8080/tcp comment existing"},
+        {"action": "Allow", "rule": "8081/tcp comment shared"},
+    ]
+    updated = sync["update_inventory"](original, additions, reserved={"shared"})
+    mapping, _ = sync["literal_config"](updated, "ufw")
+    assert mapping["VPN listener"] == {"action": "Allow", "rule": "51820/udp"}
+    assert mapping["existing"] == {"action": "Allow", "rule": "80/tcp"}
+    assert "shared" not in mapping
+    assert sum(key.startswith("manual-") for key in mapping) == 3

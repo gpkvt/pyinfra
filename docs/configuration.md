@@ -430,7 +430,7 @@ The package creates the device identity and initial configuration on first start
 
 ### Firewall
 
-UFW supports the application/service keys `chromecast-dlna`, `kdeconnect`, `localsend` and `ssh` (TCP port 22), with `Allow` or `Deny` string values. It also accepts custom rules as dictionaries containing an `action` and a `rule` argument string. Custom rules are checked against `ufw show added` before they are applied, including normalization of UFW's optional `in` token, so repeated deployments do not add duplicate rules. Unsupported keys and invalid values raise an error.
+UFW supports the application/service keys `chromecast-dlna`, `kdeconnect`, `localsend` and `ssh` (TCP port 22), with `Allow` or `Deny` string values. It also accepts custom rules as dictionaries containing an `action` and a `rule` argument string. All configured rules use their inventory key as the UFW comment. Existing matching rules are relabelled in place using UFW's comment update, replacing any comment embedded in a custom rule string. Rules with matching comments are left untouched. Reverse synchronization reuses suitable unique comments as keys, falling back to stable generated names for missing or conflicting comments. Unsupported keys and invalid values raise an error.
 
 For example:
 

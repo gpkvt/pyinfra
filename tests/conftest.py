@@ -171,7 +171,7 @@ def pyinfra_task_harness(monkeypatch):  # pylint: disable=R0914,R0915
             return ""
         if name == "UfwActive":
             return False
-        if name == "UfwRules":
+        if name in {"UfwRules", "UfwAddedRules"}:
             return set()
         if name == "UfwDefaults":
             return {"incoming": "deny", "outgoing": "allow"}
