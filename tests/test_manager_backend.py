@@ -192,3 +192,30 @@ def test_catalog_contains_infrastructure_and_cosmic_entrypoints_only():
             "tasks/ufw.py", "tasks/workstation/cosmic/panel.py"} <= catalog
     assert "tasks/docker_config.py" not in catalog
     assert "tasks/docker/ci-smoke.py" not in catalog
+
+
+def test_enabled_hosts_are_read_without_executing_inventory(monkeypatch, tmp_path):
+    monkeypatch.setattr(manager, "ROOT", tmp_path)
+    (tmp_path / "inventory.py").write_text(
+        "disabled_hosts = {'disabled'}\n_all_hosts = {'@local': {}, 'remote': {}, 'disabled': {}}\n"
+        "raise RuntimeError('must not execute')\n", encoding="utf-8",
+    )
+    assert manager.configured_hosts() == ["@local", "remote"]
+
+
+def test_multi_host_deployment_validates_every_target(monkeypatch):
+    monkeypatch.setattr(manager, "configured_hosts", lambda: ["@local", "remote"])
+    calls = []
+
+    def fake_run(command, **_kwargs):
+        calls.append(command)
+        return type("Result", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+
+    monkeypatch.setattr(manager.subprocess, "run", fake_run)
+    manager.run_deployment(["@local", "remote", "@local"])
+    assert calls[0][calls[0].index("--limit") + 1] == "@local,remote"
+    assert "--dry" in calls[0]
+    for targets in ([], ["@local", "disabled"], ["*"]):
+        with pytest.raises(manager.ManagerError):
+            manager.run_deployment(targets, apply=True)
+    assert len(calls) == 1

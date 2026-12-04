@@ -15,10 +15,10 @@
 ## Using the application
 
 1. Start Pyinfra Manager. It first checks `PYINFRA_REPOSITORY`, the last
-   valid checkout saved under `$XDG_CONFIG_HOME/pyinfra-manager/repository`
+   valid project directory saved under `$XDG_CONFIG_HOME/pyinfra-manager/repository`
    (or `~/.config/pyinfra-manager/repository`), the launch directory, and
-   the executable's parent directories. You can also enter a checkout path
-   directly in the path field. A valid checkout must contain `deploy.py`,
+   the executable's parent directories. You can also enter a project directory
+   directly in the path field. A valid project must contain `deploy.py`,
    `inventory.py`, `pyproject.toml`, `group_data/`, `tasks/`, and the
    manager backend. Valid paths are remembered for the next launch.
 2. Open **Deploy**; the catalog loads automatically. It includes literal includes from
@@ -28,7 +28,7 @@
    desktop's configured editor.
 4. Use **Validate both settings files** after editing. Validation parses Python
    syntax only; it never imports or executes configuration.
-5. Select a host under **Deploy** and review **Preview (dry-run)** output.
+5. Select one or more enabled hosts under **Deploy** and review **Preview (dry-run)** output.
    Applying changes is a separate two-step action.
 
 The Deploy page supports selecting one or more independently supported tasks from a grouped popup picker with an integrated search and immediately visible results. Preview is read-only and apply requires confirmation on Deploy. Full orchestration requires explicitly selecting All configured tasks. Configuration gates and initialization remain in effect. Docker services use the existing dispatcher and configured Docker/Sablier prerequisites. Partial runs exclude cleanup unless explicitly selected, and exclude manual bookmark synchronization; unconfigured services remain gated. The catalog marks supported paths with `selectable`.
@@ -73,8 +73,10 @@ Git. Deployment output may contain sensitive host details and is kept local.
 ## Safety model
 
 - Dry-run is the default; applying changes requires an explicit second action.
-- Only hosts declared in the literal `_all_hosts` inventory mapping are
-  accepted by the backend.
+- Only hosts declared in the literal `_all_hosts` inventory mapping and absent
+  from the literal `disabled_hosts` collection are accepted by the backend.
+  Select individual hosts or All enabled hosts; an empty selection cannot run.
+  All requested hosts are validated again before execution.
 - Configuration file paths are allowlisted; symlinked config files and a
   symlinked `group_data` directory are rejected.
 - Settings syntax is parsed without evaluating arbitrary Python.

@@ -313,29 +313,40 @@ def discover_tasks() -> list[dict[str, object]]:
 
 
 def configured_hosts() -> list[str]:
-    """Read inventory host names from its literal _all_hosts dictionary."""
+    """Read enabled hosts from literal inventory declarations without executing Python."""
     tree = ast.parse((ROOT / "inventory.py").read_text(encoding="utf-8"))
+    declarations = {}
     for node in tree.body:
-        if isinstance(node, ast.Assign) and any(
-            isinstance(target, ast.Name) and target.id == "_all_hosts"
-            for target in node.targets
-        ):
-            value = node.value
-            if isinstance(value, ast.Dict):
-                return [
-                    key.value for key in value.keys
-                    if isinstance(key, ast.Constant) and isinstance(key.value, str)
-                ]
-    raise ManagerError("Could not discover literal _all_hosts in inventory.py")
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name) and target.id in {"_all_hosts", "disabled_hosts"}:
+                    declarations[target.id] = node.value
+    hosts = declarations.get("_all_hosts")
+    if not isinstance(hosts, ast.Dict) or not all(
+        isinstance(key, ast.Constant) and isinstance(key.value, str) for key in hosts.keys
+    ):
+        raise ManagerError("Could not discover literal _all_hosts in inventory.py")
+    try:
+        disabled = ast.literal_eval(declarations["disabled_hosts"])
+    except (KeyError, ValueError, TypeError) as error:
+        raise ManagerError("Could not discover literal disabled_hosts in inventory.py") from error
+    if not isinstance(disabled, (set, list, tuple)) or not all(isinstance(item, str) for item in disabled):
+        raise ManagerError("disabled_hosts must be a literal collection of host names")
+    return [key.value for key in hosts.keys if key.value not in disabled]
 
 
-def run_deployment(host: str, apply: bool = False, tasks: list[str] | None = None) -> dict[str, object]:
-    """Run the repository deployment for one inventory target."""
-    if host not in configured_hosts():
-        raise ManagerError(f"Unknown inventory host: {host}")
+def run_deployment(host: str | list[str], apply: bool = False, tasks: list[str] | None = None) -> dict[str, object]:
+    """Run one deployment for explicitly selected enabled inventory targets."""
+    hosts = [host] if isinstance(host, str) else list(host)
+    enabled = configured_hosts()
+    if not hosts:
+        raise ManagerError("Select at least one enabled inventory host")
+    for name in hosts:
+        if name not in enabled or any(char in name for char in ",*?[]"):
+            raise ManagerError(f"Unknown inventory host or disabled/unsupported target: {name}")
     command = [
         "uv", "run", "pyinfra", "inventory.py", "deploy.py",
-        "--diff", "--limit", host,
+        "--diff", "--limit", ",".join(dict.fromkeys(hosts)),
     ]
     if not apply:
         command.insert(5, "--dry")
@@ -397,7 +408,7 @@ def main() -> int:
     validate.add_argument("key", choices=CONFIG_FILES)
     validate.add_argument("file", type=Path)
     run = sub.add_parser("run")
-    run.add_argument("host")
+    run.add_argument("host", nargs="+", help="Enabled inventory host(s)")
     run.add_argument("--task", action="append", dest="tasks")
     run.add_argument("--apply", action="store_true", help="Apply changes; default is dry-run")
     args = parser.parse_args()
