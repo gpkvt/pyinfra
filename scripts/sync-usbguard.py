@@ -9,7 +9,7 @@ import subprocess
 from pathlib import Path
 
 
-from sync_common import add_sync_arguments, atomic_write, destination, finish, inventory_mapping, report_mapping, repository_root as find_repository_root
+from sync_common import add_sync_arguments, atomic_write, destination, finish, repository_root as find_repository_root
 
 
 def read_policy_file(path):
@@ -125,13 +125,6 @@ def main(argv=None):
         settings = parse_daemon_config(read_policy_file(args.daemon_config))
         settings["rules"] = parse_rules(list_rules())
         updated = update_inventory(original, settings)
-        before = inventory_mapping(original, "usbguard")
-        after = inventory_mapping(updated, "usbguard")
-        print(f"USBGuard rules: {len(before.get('rules', []))} configured, "
-              f"{len(after.get('rules', []))} proposed; "
-              f"{'changed' if before.get('rules', []) != after.get('rules', []) else 'unchanged'}.")
-        report_mapping("USBGuard options", {k: v for k, v in before.items() if k != "rules"},
-                       {k: v for k, v in after.items() if k != "rules"})
         finish(inventory, original, updated, args.write, diff=args.diff, show_secrets=args.show_secrets)
     except (OSError, ValueError, SyntaxError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"USBGuard sync error: {exc}\n")

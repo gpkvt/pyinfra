@@ -187,7 +187,7 @@ def collect(root, inventory, source, args):
           f"{len(custom)} explicitly excluded, {len(skipped_unverified)} portability excluded, "
           f"{len(unavailable)} unavailable.")
     report_selection((
-        ("Add", additions), ("Skip release-specific", versioned),
+        ("Skip release-specific", versioned),
         ("Skip excluded", custom), ("Skip unavailable", unavailable),
         ("Skip repository portability unverified", skipped_unverified),
         ("Warning: repository portability unverified", set(additions) & unverified),

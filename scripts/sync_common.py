@@ -57,7 +57,7 @@ def add_sync_arguments(parser, default="local", *, aliases=()):
     parser.add_argument("--inventory", *aliases, type=Path, metavar="PATH",
                         help="Override --target with an existing regular inventory file")
     parser.add_argument("--diff", action="store_true",
-                        help="Show a sanitized semantic diff; never print raw inventory or secrets")
+                        help="Show grouped, sanitized changes with safe before/after values instead of counts")
     parser.add_argument("--show-secrets", action="store_true",
                         help="Explicitly allow printing detected sensitive values; never import them or edit vaults")
     modes = parser.add_mutually_exclusive_group()
@@ -341,10 +341,16 @@ def changed_entries(before, after, path):
         for key in before.keys() | after.keys():
             yield from changed_entries(before.get(key, MISSING), after.get(key, MISSING),
                                        (*path, safe_label(key)))
-        if list(before) != list(after) and before.keys() == after.keys():
-            yield "Update", ".".join(path), "[mapping order changed]", "[mapping order changed]"
         return
     if isinstance(before, list) and isinstance(after, list):
+        if path in {("apt_packages",), ("flatpak_packages",), ("vscodium", "extensions")} and all(
+            isinstance(item, str) for item in before + after
+        ):
+            for item in sorted(set(before) - set(after)):
+                yield "Remove", ".".join(path), display_value(path, item), ""
+            for item in sorted(set(after) - set(before)):
+                yield "Add", ".".join(path), "", display_value(path, item)
+            return
         yield from sequence_changes(before, after, path)
         return
     if before is MISSING and isinstance(after, (dict, list)):
@@ -366,10 +372,38 @@ def changed_entries(before, after, path):
 MISSING = object()
 
 
+def render_changes(name, entries, *, diff):
+    """Render a section once, with counts or meaningful sanitized details."""
+    if not entries:
+        return
+    if not diff:
+        counts = ", ".join(
+            f"{count} {label}" for action, label in (
+                ("Add", "added"), ("Remove", "removed"), ("Update", "changed")
+            ) if (count := sum(entry[0] == action for entry in entries))
+        )
+        print(f"{name}: {counts}")
+        return
+    print(f"{name}:")
+    for action, path, previous, current in entries:
+        label = path.removeprefix(name + ".")
+        if action == "Update":
+            detail = "changed (value hidden)" if previous == current == "[redacted]" else f"{previous} -> {current}"
+            print(f"  {label}: {detail}")
+        else:
+            sign = "+" if action == "Add" else "-"
+            value = current if action == "Add" else previous
+            if path == name:
+                print(f"  {sign} {value}")
+            elif value == "[redacted]":
+                print(f"  {sign} {label} (value hidden)")
+            else:
+                print(f"  {sign} {label}: {value}")
+
+
 def report_inventory_changes(original, updated, *, diff=False):
     """Compare changed literal fields only, never emit a raw source diff."""
     old, new = sync_expressions(original), sync_expressions(updated)
-    print("Inventory changes (sensitive values redacted):")
     count = 0
     for name in sorted(old.keys() | new.keys()):
         if name in old and name in new and ast.dump(old[name]) == ast.dump(new[name]):
@@ -378,21 +412,14 @@ def report_inventory_changes(original, updated, *, diff=False):
             before = ast.literal_eval(old[name]) if name in old else MISSING
             after = ast.literal_eval(new[name]) if name in new else MISSING
         except (ValueError, TypeError, SyntaxError):
-            print(f"  Update: {name} [nonliteral value redacted]")
+            print(f"{name}: changed (nonliteral value hidden)")
             count += 1
             continue
-        for action, path, previous, current in sorted(changed_entries(before, after, (name,))):
-            count += 1
-            if diff:
-                if action != "Add":
-                    print(f"  - {path} = {previous}")
-                if action != "Remove":
-                    print(f"  + {path} = {current}")
-            else:
-                detail = f"{previous} -> {current}" if action == "Update" else previous or current
-                print(f"  {action}: {path} = {detail}")
+        entries = sorted(changed_entries(before, after, (name,)))
+        count += len(entries)
+        render_changes(name, entries, diff=diff)
     if not count:
-        print("  Formatting or comments changed; no supported semantic changes.")
+        print("No supported semantic changes (formatting, ordering or comments only).")
 
 
 # Credentials are distinct from values redacted merely for privacy in ordinary reports.

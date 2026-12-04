@@ -44,8 +44,6 @@ def collect(root, inventory, source, args):
                 for mapping in configured(root, inventory, source, "hostnames") for key in mapping}
     additions = parse_hosts(args.hosts_file.read_text(encoding="utf-8"), excluded)
     print(f"Hosts: {len(additions)} address mappings to import.")
-    for address, names in sorted(additions.items()):
-        print(f"  Add: {address} -> {', '.join(names)}")
     return merge_additions(source, "hostnames", additions)
 
 

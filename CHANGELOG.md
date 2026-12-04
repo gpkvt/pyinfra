@@ -8,6 +8,8 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ### Fixed
 
+- Simplify all inventory sync reports: concise default counts, grouped semantic `--diff`, single hidden-value updates and no duplicate package addition lines.
+
 - Use native pyinfra downloads for Mullvad extensions, retaining staged promotion and retries. Ensure VPN activation has WireGuard tools and optional font extraction has unzip.
 
 - Consolidate Zsh, playerctl and zplug dependencies into the core APT operation, avoiding duplicate package installation and excluding zplug from APT reverse sync.

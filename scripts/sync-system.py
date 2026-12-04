@@ -69,7 +69,6 @@ def collect(root, inventory, source, args):
     for name, value in persistent_settings(args.etc).items():
         old, _ = assignment(source, name)
         if old is None and not configured(root, inventory, source, name):
-            print(f"  Add: {name}")
             source = replace_value(source, name, value)
         elif old is not None and old != value:
             print(f"  Preserve configured: {name} (differs from system)")
