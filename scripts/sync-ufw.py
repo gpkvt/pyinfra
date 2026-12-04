@@ -4,7 +4,6 @@
 import argparse
 import ast
 import hashlib
-import ipaddress
 import re
 import shlex
 import subprocess
@@ -43,6 +42,47 @@ def rule_identity(action, arguments):
     return action.lower(), tuple(tokens)
 
 
+def samba_port(spec, protocol):
+    """Recognize Samba service names and numeric port lists or ranges."""
+    ports, separator, suffix = spec.lower().partition("/")
+    if separator:
+        protocol = suffix
+    if ports in {"samba", "smb", "microsoft-ds", "netbios-ssn", "netbios-ns", "netbios-dgm"}:
+        return True
+    targets = {"tcp": {139, 445}, "udp": {137, 138}}.get(protocol, {137, 138, 139, 445})
+    for part in ports.split(","):
+        if not re.fullmatch(r"[0-9]{1,5}(?::[0-9]{1,5})?", part):
+            continue
+        low, _, high = part.partition(":")
+        if any(int(low) <= port <= int(high or low) for port in targets):
+            return True
+    return False
+
+
+def samba_allowance(action, arguments):
+    """Exclude incoming Samba allowances independently of configured networks."""
+    if action.lower() != "allow":
+        return False
+    tokens = shlex.split(arguments)
+    if "comment" in tokens:
+        tokens = tokens[:tokens.index("comment")]
+    if not tokens or tokens[0] == "out":
+        return False
+    protocol = tokens[tokens.index("proto") + 1] if "proto" in tokens[:-1] else ""
+    if "to" in tokens or "from" in tokens:
+        # Only destination ports or applications open a local SMB service.
+        destination_tokens = tokens[tokens.index("to") + 1:] if "to" in tokens else []
+        for index, token in enumerate(destination_tokens[:-1]):
+            if token in {"port", "app"} and samba_port(destination_tokens[index + 1], protocol):
+                return True
+        return False
+    if tokens[0] == "in":
+        tokens = tokens[1:]
+    if tokens[:1] == ["on"]:
+        tokens = tokens[2:]
+    return bool(tokens and samba_port(tokens[0], protocol))
+
+
 def literal_config(source, name):
     """Reject ambiguous or computed managed mappings rather than execute inventory."""
     tree = ast.parse(source)
@@ -74,7 +114,7 @@ def literal_config(source, name):
 
 
 def managed_rules(root, inventory, original):
-    """Collect declared rules and transient Samba allowances conservatively."""
+    """Collect declared firewall rules conservatively."""
     paths = sorted((root / "group_data").glob("*.py"))
     sources = [original]
     sources.extend(path.read_text(encoding="utf-8") for path in paths
@@ -91,10 +131,6 @@ def managed_rules(root, inventory, original):
                 managed.add(rule_identity(config, APPLICATIONS[name]))
             else:
                 raise ValueError("Unsupported configured UFW rule")
-        samba, _ = literal_config(source, "samba")
-        for network in samba.get("allowed_networks", []):
-            cidr = str(ipaddress.ip_network(network, strict=False))
-            managed.add(rule_identity("allow", f"from {cidr} to any port 445 proto tcp"))
     return managed
 
 
@@ -128,7 +164,9 @@ def select_rules(source, managed, profiles):
             continue
         action, arguments = tokens[1], shlex.join(tokens[2:])
         identity = rule_identity(action, arguments)
-        if identity in managed or any(token.lower() in profiles for token in identity[1]):
+        if samba_allowance(action, arguments):
+            counts["managed"] += 1
+        elif identity in managed or any(token.lower() in profiles for token in identity[1]):
             counts["managed"] += 1
         elif identity in selected:
             counts["duplicate"] += 1
