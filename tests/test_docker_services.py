@@ -10,7 +10,7 @@ import types
 
 import pytest
 
-from conftest import ROOT
+from conftest import ROOT, Data, load_module
 
 def test_mdmesh_runtime_directories_are_creation_only():
     """MDMesh containers may own runtime files; preserve their metadata."""
@@ -428,11 +428,17 @@ def test_forgejo_rejects_invalid_http_host_ports(
     assert not pyinfra_task_harness.calls
 
 
-def test_adguard_home_is_dispatched_only_when_configured():
+@pytest.mark.parametrize("configured", [False, True])
+def test_adguard_home_is_dispatched_only_when_configured(monkeypatch, configured):
     """AdGuard Home remains opt-in through the docker host-data mapping."""
-    source = (ROOT / "tasks/docker_container.py").read_text()
-    assert 'if "adguard_home" in container:' in source
-    assert 'local.include("tasks/docker/adguard_home.py")' in source
+    monkeypatch.delenv("PYINFRA_TOOLKIT_TASKS", raising=False)
+    included = []
+    pyinfra = types.ModuleType("pyinfra")
+    pyinfra.host = types.SimpleNamespace(data=Data(docker={"adguard_home": {}} if configured else {}))
+    pyinfra.local = types.SimpleNamespace(include=included.append)
+    monkeypatch.setitem(sys.modules, "pyinfra", pyinfra)
+    load_module("tasks/docker_container.py", "adguard_dispatcher")
+    assert ("tasks/docker/adguard_home.py" in included) is configured
 
 
 def test_adguard_home_uses_host_network_and_persistent_bind_mounts():
