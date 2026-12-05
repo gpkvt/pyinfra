@@ -1,5 +1,6 @@
 """Local advisory description generation and literal configuration helpers."""
 import ast
+import fcntl
 import hashlib
 import json
 import math
@@ -9,6 +10,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import urllib.request
 
 
 def inference_context(source):
@@ -139,9 +141,95 @@ def local_advice(prompt, cache_only=False, refresh=False, tokens=96, max_chars=5
         return {"status": "unavailable", "description": ""}
 
 
+MODEL_REPOSITORY = "Qwen/Qwen2.5-1.5B-Instruct-GGUF"
+MODEL_FILENAME = "qwen2.5-1.5b-instruct-q4_k_m.gguf"
+MODEL_LIMIT = 2 * 1024**3
+
+
+def model_directory():
+    """Keep downloaded models outside managed projects."""
+    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "pyinfra-manager" / "models"
+
+
+def model_download_status():
+    """Check resources without creating files or accessing the network."""
+    directory = model_directory()
+    ancestor = next(path for path in (directory, *directory.parents) if path.is_dir())
+    free = shutil.disk_usage(ancestor).free
+    try:
+        memory = os.sysconf("SC_AVPHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
+    except (OSError, ValueError):
+        memory = 0
+    return {"download_ready": free >= MODEL_LIMIT and memory >= 3 * 1024**3,
+            "download_disk_gib": free // 1024**3,
+            "download_ram_gib": memory // 1024**3}
+
+
+def download_model():
+    """Download only the curated public GGUF and verify its publisher metadata."""
+    if not model_download_status()["download_ready"]:
+        raise ValueError("Not enough available RAM or disk space for the recommended model")
+    directory = model_directory()
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if directory.is_symlink() or directory.stat().st_uid != os.getuid() or directory.stat().st_mode & 0o077:
+        raise ValueError("Unsafe model directory")
+    # Fetch the public file metadata first; no project data or credentials are sent.
+    url = f"https://huggingface.co/api/models/{MODEL_REPOSITORY}/tree/main"
+    with urllib.request.urlopen(url, timeout=30) as response:
+        entries = json.loads(response.read(1024 * 1024))
+    entry = next((item for item in entries if item.get("path") == MODEL_FILENAME), None)
+    if not entry:
+        raise ValueError("Recommended model is unavailable")
+    expected = entry.get("lfs", {}).get("oid", "")
+    size = entry.get("size", 0)
+    if not re.fullmatch(r"[a-f0-9]{64}", expected) or not isinstance(size, int) or not 0 < size <= MODEL_LIMIT:
+        raise ValueError("Invalid publisher model metadata")
+    target = directory / MODEL_FILENAME
+    if target.is_symlink():
+        raise ValueError("Refusing symlinked model file")
+    if target.exists():
+        with target.open("rb") as stream:
+            if target.stat().st_size == size and hashlib.file_digest(stream, "sha256").hexdigest() == expected:
+                return {"model": str(target), "status": "existing"}
+        raise ValueError("Existing model differs from publisher metadata; choose it manually or move it")
+    lock = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return download_model_file(directory, target, size, expected)
+    finally:
+        os.close(lock)
+
+
+def download_model_file(directory, target, size, expected):
+    """Publish verified data under an exclusive directory lock."""
+    partial = directory / (MODEL_FILENAME + ".part")
+    partial.unlink(missing_ok=True)
+    fd = os.open(partial, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+    try:
+        digest = hashlib.sha256()
+        count = 0
+        with os.fdopen(fd, "wb") as stream, urllib.request.urlopen(
+                f"https://huggingface.co/{MODEL_REPOSITORY}/resolve/main/{MODEL_FILENAME}", timeout=30) as response:
+            while chunk := response.read(1024 * 1024):
+                count += len(chunk)
+                if count > size:
+                    raise ValueError("Model exceeds published size")
+                digest.update(chunk)
+                stream.write(chunk)
+            stream.flush()
+            os.fsync(stream.fileno())
+        if count != size or digest.hexdigest() != expected:
+            raise ValueError("Model checksum or size verification failed")
+        os.link(partial, target)
+    finally:
+        partial.unlink(missing_ok=True)
+    return {"model": str(target), "status": "downloaded"}
+
+
 def ai_setup_status():
     """Inspect prerequisites without downloading or executing anything."""
     return {
+        **model_download_status(),
         "engine": bool(llama_command()),
         "model": configured_model(),
         "override": "PYINFRA_MANAGER_MODEL" in os.environ,
