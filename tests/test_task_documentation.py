@@ -35,4 +35,4 @@ def test_task_overview_uses_shared_documentation_styles():
     ).read_text(encoding="utf-8")
 
     assert "stylesheets/extra.css" in config
-    assert ".page-intro {" in stylesheet
+    assert ".md-typeset table" in stylesheet

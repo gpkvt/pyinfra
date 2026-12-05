@@ -103,6 +103,7 @@ These requirements apply throughout the repository. pyinfra-toolkit uses Python 
 
 ## Documentation
 
+- Use native Markdown in Markdown files, not raw HTML layout elements. Keep developer acceptance procedures in development documentation rather than end-user guides.
 - Keep README.md, relevant files under docs/, configuration examples, task/function docstrings, changelog and local documentation sources synchronized with implementation changes where applicable.
 - Document supported options, defaults, prerequisites, limitations and migrations.
 - Verify examples, commands and internal links against the actual implementation.

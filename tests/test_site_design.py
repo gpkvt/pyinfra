@@ -50,9 +50,8 @@ def test_stylesheet_contains_documentation_styles_not_landing_page_artwork():
     stylesheet = STYLESHEET.read_text(encoding="utf-8")
 
     assert ".md-content__inner" in stylesheet
-    assert ".docker-stats" in stylesheet
-    assert ".page-intro {" in stylesheet
-    assert ".page-intro-grid {" in stylesheet
+    assert ".md-typeset table" in stylesheet
+    assert ".page-intro" not in stylesheet
     assert ".site-hero" not in stylesheet
     assert ".terminal-window" not in stylesheet
     assert "@media (max-width: 600px)" in stylesheet

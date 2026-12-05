@@ -27,19 +27,32 @@ INTRO_PAGES = (
 
 
 def test_technical_pages_have_consistent_introductions():
-    """Every technical guide starts with a concise, structured introduction."""
+    """Technical guides start with a plain Markdown introduction."""
     for page in INTRO_PAGES:
-        content = (DOCS / page).read_text()
-        assert '<div class="page-intro" markdown>' in content, page
-        assert '<div class="page-intro-grid">' in content, page
-        assert content.count("page-intro-item") >= 3, page
+        content = (DOCS / page).read_text(encoding="utf-8")
+        sections = content.split("\n\n")
+        assert sections[0].startswith("# "), page
+        assert sections[1].strip() and not sections[1].startswith("#"), page
+        assert len(sections[2].splitlines()) >= 3, page
+        assert all(line.startswith("- **") for line in sections[2].splitlines()), page
 
 
-def test_shared_page_intro_styles_are_responsive():
-    """The shared intro component has desktop and mobile layouts."""
-    stylesheet = (DOCS / "stylesheets" / "extra.css").read_text()
-    intro = re.findall(r"(?m)^\s*\.page-intro\s*\{([^}]+)\}", stylesheet)
-    grid = re.findall(r"(?m)^\s*\.page-intro-grid\s*\{([^}]+)\}", stylesheet)
-    assert len(intro) == len(grid) == 1
-    assert "grid-template-columns: minmax(0, 1fr);" in intro[0]
-    assert "grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));" in grid[0]
+def test_documentation_has_no_inline_html():
+    """Permit code examples but reject HTML elements in ordinary Markdown."""
+    pattern = re.compile(r"</?[A-Za-z][A-Za-z0-9-]*(?:\s[^>]*|)>|<!--")
+    paths = [*DOCS.rglob("*.md"), *ROOT.glob("*.md")]
+    paths.extend((ROOT / "apps").rglob("README.md"))
+    for path in paths:
+        relative = path.relative_to(ROOT)
+        if any(part.startswith(".") or part in {"site", "target", "node_modules"}
+               for part in relative.parts):
+            continue
+        fenced = False
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line.lstrip().startswith(("```", "~~~")):
+                fenced = not fenced
+                continue
+            if fenced:
+                continue
+            prose = re.sub(r"`[^`]*`", "", line)
+            assert not pattern.search(prose), f"Raw HTML in {relative}: {line}"
