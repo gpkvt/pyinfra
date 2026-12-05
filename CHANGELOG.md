@@ -6,6 +6,8 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ## [05.12.2026]
 
+- Move static and AI project analysis into a dedicated Diagnostics sidebar page.
+
 - Support the unified llama.cpp CLI (`llama cli`) alongside the standalone `llama-cli` executable in Manager.
 
 - Add a guided local AI setup wizard with prerequisite checks, GGUF selection, synthetic inference testing and persistent opt-in preferences.
