@@ -94,7 +94,7 @@ def run_inference(executable, model, prompt, tokens, directory):
     command = [*executable, "-m", str(model), "-p", prompt, "-n", str(tokens), "-c", "8192",
                "--no-display-prompt", "--simple-io"]
     deadline = time.monotonic() + 90
-    for option in ("--no-conversation", "-no-cnv", "--single-turn", "-st"):
+    for option in ("--single-turn", "-st", "--no-conversation", "-no-cnv"):
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise subprocess.TimeoutExpired(command, 90)
@@ -113,7 +113,7 @@ def run_inference(executable, model, prompt, tokens, directory):
 
 
 def local_advice(prompt, cache_only=False, refresh=False, tokens=96, max_chars=500, model_name=None):
-    """Run bounded, explicitly requested local inference with a private cache."""
+    """Run bounded local inference; an absent character limit bypasses caching."""
     status, model, executable = model_configuration(model_name)
     if status != "ready":
         return {"status": status, "description": ""}
@@ -122,7 +122,7 @@ def local_advice(prompt, cache_only=False, refresh=False, tokens=96, max_chars=5
         info = model.stat()
         executable_info = Path(executable[0]).stat()
         key = hashlib.sha256(json.dumps([
-            prompt, tokens, max_chars, str(model), info.st_size, info.st_mtime_ns,
+            "noninteractive-v2", prompt, tokens, max_chars, str(model), info.st_size, info.st_mtime_ns,
             executable, executable_info.st_size, executable_info.st_mtime_ns,
         ]).encode()).hexdigest()
         if directory.is_symlink():
@@ -133,7 +133,7 @@ def local_advice(prompt, cache_only=False, refresh=False, tokens=96, max_chars=5
         if directory.stat().st_uid != os.getuid() or directory.stat().st_mode & 0o077:
             return {"status": "unsafe-cache", "description": ""}
         cache = directory / (key + ".json")
-        if not refresh and cache.is_file() and not cache.is_symlink():
+        if max_chars is not None and not refresh and cache.is_file() and not cache.is_symlink():
             try:
                 value = json.loads(cache.read_text(encoding="utf-8"))
             except (OSError, ValueError):
@@ -146,8 +146,10 @@ def local_advice(prompt, cache_only=False, refresh=False, tokens=96, max_chars=5
         if failure:
             return {"status": failure, "description": "", "exit_code": completed.returncode}
         value = " ".join(completed.stdout.split())
-        if not value or len(value) > max_chars or not value.isprintable():
+        if not value or not value.isprintable() or (max_chars is not None and len(value) > max_chars):
             return {"status": "invalid-output", "description": ""}
+        if max_chars is None:
+            return {"status": "generated", "description": value}
         fd, temporary = tempfile.mkstemp(dir=directory)
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as stream:
@@ -178,7 +180,7 @@ def installed_models(configured=""):
     candidates = []
     try:
         candidates = sorted(directory.iterdir(), key=lambda path: (path.name != MODEL_FILENAME, path.name))
-    except FileNotFoundError:
+    except (FileNotFoundError, NotADirectoryError):
         pass
     if isinstance(configured, str) and configured:
         candidates.insert(0, Path(configured).expanduser())
@@ -195,8 +197,10 @@ def installed_models(configured=""):
                     or int.from_bytes(header[4:8], "little") not in (2, 3)
                     or not int.from_bytes(header[8:16], "little")):
                 continue
-            models[str(path)] = {"path": str(path), "name": candidate.name, "size": size,
-                                 "recommended": candidate.name == MODEL_FILENAME}
+            entry = {"path": str(path), "name": candidate.name, "size": size,
+                     "recommended": candidate == directory / MODEL_FILENAME}
+            if str(path) not in models or entry["recommended"]:
+                models[str(path)] = entry
         except (OSError, RuntimeError):
             continue
     return list(models.values())
@@ -301,7 +305,7 @@ def ai_setup_status():
         **resources,
         "download_ready": resources["download_ready"] and not any(item["recommended"] for item in models),
         "engine": bool(llama_command()),
-        "model": configured or (models[0]["path"] if models else ""),
+        "model": configured if "PYINFRA_MANAGER_MODEL" in os.environ else configured or (models[0]["path"] if models else ""),
         "models": models,
         "override": "PYINFRA_MANAGER_MODEL" in os.environ,
         "status": model_status()["status"],
@@ -310,12 +314,19 @@ def ai_setup_status():
 
 def ai_setup_test(model):
     """Run a bounded synthetic prompt, without project or secret context."""
-    result = local_advice("Reply with one short sentence confirming local inference.",
-                          refresh=True, tokens=24, max_chars=240, model_name=model)
+    # The answer phrase is deliberately absent from the prompt itself, so an
+    # echoed prompt or ordinary startup banner cannot satisfy the smoke test.
+    result = local_advice("Reply with two words: inference followed by works.",
+                          refresh=True, tokens=24, max_chars=None, model_name=model)
+    response = result.get("description", "")
+    result["description"] = ""
+    if result["status"] == "generated" and not re.search(r"(?i)\binference\s+works\b", response):
+        return {"status": "invalid-output", "description": "",
+                "detail": "No expected answer received. The model should reply: Inference works."}
     messages = {
         "unsupported-cli": "Installed llama.cpp rejects all supported noninteractive mode options.",
         "engine-error": "llama.cpp exited unsuccessfully. Check model compatibility, memory and engine libraries.",
-        "invalid-output": "Engine returned empty, excessively long or nonprintable text.",
+        "invalid-output": "Engine returned empty or nonprintable text.",
         "timeout": "Inference exceeded 90 seconds. Try a smaller model or faster engine.",
         "unavailable": "Check the selected model path, llama.cpp installation and cache access.",
         "unsafe-cache": "Check private cache directory ownership and permissions.",
