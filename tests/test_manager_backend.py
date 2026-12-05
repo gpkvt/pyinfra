@@ -328,4 +328,40 @@ def test_inventory_targets_discover_groups_without_evaluation(monkeypatch, tmp_p
     assert result["groups"] == {
         "workstation": ["@local"], "servers": ["remote"], "production": ["@local", "remote"],
     }
-    assert any("dynamic" in warning for warning in result["warnings"])
+    assert any("dynamic" in warning for warning in result["warnings"])async fn open_settings(project: String, key: String, relative: String) -> Result<String, String> {
+    let root = repository_root(&PathBuf::from(&project))?;
+    backend(project.clone(), vec!["init-config".into()]).await?;
+    backend(project, vec!["backup-config".into(), key]).await?;
+    Command::new("xdg-open")
+        .arg(root.join(relative))
+        .spawn()
+        .map_err(|error| error.to_string())?;
+    Ok("Opened configuration; private backup created.".into())
+}
+                    .push(widget::text::heading("Advanced configuration"));
+                if let Some(files) = self.config_files.as_object() {
+                    for (key, entry) in files {
+                        if let Some(relative) = entry[1].as_str() {
+                            body = body.push(
+                                widget::button::standard(format!("Edit {relative}"))
+                                    .on_press_maybe((!busy).then(|| {
+                                        Message::OpenConfig(key.clone(), relative.into())
+                                    })),
+                            );
+                        }
+                    }
+                }
+                body = body.push(
+                    widget::button::standard("Validate configuration")
+                        .on_press_maybe((!busy).then_some(Message::ValidateSettings)),
+                );            Message::OpenConfig(key, relative) => {
+                self.running = true;
+                return Task::perform(open_settings(self.checkout.clone(), key, relative), |result| {
+                    Message::Finished(Page::Settings, result)
+                })
+                .map(cosmic::Action::App);
+            }
+            Message::ValidateSettings => {
+                return self.execute(Page::Settings, vec!["validate-all-config".into()]);
+            }
+

@@ -18,9 +18,7 @@
    valid project directory saved under `$XDG_CONFIG_HOME/pyinfra-manager/repository`
    (or `~/.config/pyinfra-manager/repository`), the launch directory, and
    the executable's parent directories. You can also enter a project directory
-   directly in the path field. A valid project must contain `deploy.py`,
-   `inventory.py`, `pyproject.toml`, `group_data/`, `tasks/`, and the
-   manager backend. Valid paths are remembered for the next launch.
+   directly in the path field. A project must contain `deploy.py` and `inventory.py`. The backend is embedded in the executable. Valid paths are remembered for the next launch.
 2. Open **Deploy**; the catalog loads automatically. It includes literal includes from
    `deploy.py`, the workstation task loop parsed from that file, and child entrypoints from the Docker and COSMIC dispatchers. Internal helpers and manual utilities are excluded.
 3. Open **Settings** to initialize and edit `group_data/@local.py` and
@@ -62,12 +60,7 @@ to make changes.
 
 ## Settings and backups
 
-The settings menu manages only these ignored local files:
-
-- `group_data/@local.py` — host-specific configuration.
-- `group_data/workstation.py` — shared workstation-role configuration.
-
-Settings uses searchable groups and consistently sized controls. Timezone choices
+Settings discovers literal values in Python files under `group_data/` and `host_data/`. Examples provide defaults; missing or computed settings are not automatically inserted into existing files. Obvious credential names and values are excluded, but heuristic detection cannot identify every possible secret.\n\nSettings uses searchable groups and consistently sized controls. Timezone choices
 come from the local IANA timezone database; locale choices come from the
 distribution's supported UTF-8 locale list (not just already-generated locales).
 If the locale list is unavailable, only C.UTF-8 is offered. Existing values
@@ -92,8 +85,7 @@ Git. Deployment output may contain sensitive host details and is kept local.
 ## Safety model
 
 - Dry-run is the default; applying changes requires an explicit second action.
-- Only hosts declared in the literal `_all_hosts` inventory mapping and absent
-  from the literal `disabled_hosts` collection are accepted by the backend.
+- Only hosts discovered from supported literal inventory groups or the toolkit enabled-host mapping are accepted.
   Select individual hosts, inventory groups or All enabled hosts; an empty selection cannot run.
   All requested hosts are validated again before execution.
 - Configuration file paths are allowlisted; symlinked config files and a
@@ -170,7 +162,7 @@ Navigation uses the native COSMIC navigation model. Pages automatically load rea
 
 ## Basic settings editor
 
-Settings exposes a grouped searchable schema for local and workstation settings, including nested booleans, choices, text, non-negative integers and string lists (JSON syntax). Defaults are shown separately from explicitly configured values; computed settings and commented lists require the external editor. Save changes validates the complete batch before writing changed files with private timestamped backups. Each file is replaced atomically; the two files do not form a single filesystem transaction. External changes to edited values are rejected. Credentials are excluded from the schema.
+Settings exposes a grouped searchable schema for local and workstation settings, including nested booleans, choices, text, numbers and editable string tags. Defaults are shown separately from explicitly configured values; computed settings and commented lists require the external editor. Save changes validates the complete batch before writing changed files with private timestamped backups. Each file is replaced atomically; the two files do not form a single filesystem transaction. External changes to edited values are rejected. Credentials are excluded from the schema.
 
 ## Secrets
 

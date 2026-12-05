@@ -1596,3 +1596,23 @@ mod tests {
         std::fs::remove_dir_all(path).expect("remove test checkout");
     }
 }
+
+
+def test_generic_settings_and_inventory(monkeypatch, tmp_path):
+    monkeypatch.setattr(manager, "ROOT", tmp_path)
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    data = tmp_path / "host_data"
+    data.mkdir()
+    target = data / "node.py"
+    source = "feature = True # enable feature\ncustom = {'ratio': 1.5, 'items': ['one']}\npassword = 'synthetic-private-61823'\ncomputed = load()\n"
+    target.write_text(source, encoding="utf-8")
+    (tmp_path / "inventory.py").write_text("servers = ['node', 'other']\nweb = ['node']\n", encoding="utf-8")
+    rows = {row["id"]: row for row in manager.setting_catalog()}
+    assert set(rows) == {"host_data/node.py:feature", "host_data/node.py:custom.ratio", "host_data/node.py:custom.items"}
+    assert "synthetic-private-61823" not in repr(rows)
+    assert rows["host_data/node.py:custom.ratio"]["kind"] == "number"
+    assert manager.inventory_targets()["groups"]["web"] == ["node"]
+    edit = {"id": "host_data/node.py:custom.ratio", "value": 2.5, "expected": 1.5, "present": True}
+    assert manager.save_settings([edit])
+    assert target.read_text(encoding="utf-8") == source.replace("1.5", "2.5")
+    assert not manager.save_settings([dict(edit, expected=2.5)])
