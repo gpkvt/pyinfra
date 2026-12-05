@@ -1,16 +1,10 @@
 # Pyinfra Manager (COSMIC desktop app)
 
-<div class="page-intro" markdown>
-  <div class="page-intro-copy">
-    <span class="page-eyebrow">NATIVE COSMIC DESKTOP APP</span>
-    <p class="page-lead">Pyinfra Manager is a native COSMIC desktop front end for pyinfra projects. It delegates deployment to the selected deployment entrypoint and does not duplicate pyinfra task logic.</p>
-  </div>
-  <div class="page-intro-grid">
-  <div class="page-intro-item"><strong>COSMIC</strong><span>Native desktop interface</span></div>
-  <div class="page-intro-item"><strong>Preview</strong><span>Review planned changes</span></div>
-  <div class="page-intro-item"><strong>Execution</strong><span>Explicit deployment confirmation</span></div>
-  </div>
-</div>
+Pyinfra Manager is a native COSMIC desktop front end for pyinfra projects. It delegates deployment to the selected deployment entrypoint and does not duplicate pyinfra task logic.
+
+- **COSMIC:** Native desktop interface
+- **Preview:** Review planned changes
+- **Execution:** Explicit deployment confirmation
 
 ## Using the application
 

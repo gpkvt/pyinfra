@@ -1,16 +1,10 @@
 # gpkvt/pyinfra-toolkit
 
-<div class="page-intro" markdown>
-  <div class="page-intro-copy">
-    <span class="page-eyebrow">PROJECT OVERVIEW</span>
-    <p class="page-lead">This repository contains a pyinfra deployment configuration for Debian and Ubuntu systems. It uses the separate <a href="https://github.com/pyinfra-dev/pyinfra">upstream pyinfra automation tool</a> to execute operations on local and remote machines.</p>
-  </div>
-  <div class="page-intro-grid">
-  <div class="page-intro-item"><strong>Debian / Ubuntu</strong><span>Target operating systems</span></div>
-  <div class="page-intro-item"><strong>pyinfra</strong><span>Configuration-driven automation</span></div>
-  <div class="page-intro-item"><strong>Local / remote</strong><span>Inventory-based deployment</span></div>
-  </div>
-</div>
+This repository contains a pyinfra deployment configuration for Debian and Ubuntu systems. It uses the separate [upstream pyinfra automation tool](https://github.com/pyinfra-dev/pyinfra) to execute operations on local and remote machines.
+
+- **Debian / Ubuntu:** Target operating systems
+- **pyinfra:** Configuration-driven automation
+- **Local / remote:** Inventory-based deployment
 
 This repository includes inventory, host and group data, deployment entry points, reusable task modules, templates, files and scripts. It is deployment code, not the upstream pyinfra engine.
 

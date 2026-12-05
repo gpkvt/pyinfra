@@ -1,46 +1,24 @@
 # Task reference
 
-<div class="page-intro" markdown>
-  <div class="page-intro-copy">
-    <span class="page-eyebrow">TASK MODULE REFERENCE</span>
-    <p class="page-lead">Core tasks establish the baseline, optional tasks add services only when enabled, and workstation roles keep desktop-specific tooling separate. Host and group data define repeatable system configuration.</p>
-  </div>
-  <div class="page-intro-grid">
-  <div class="page-intro-item"><strong>Core tasks</strong><span>Baseline on every full deployment</span></div>
-  <div class="page-intro-item"><strong>Optional tasks</strong><span>Features enabled through host data</span></div>
-  <div class="page-intro-item"><strong>Workstation</strong><span>Opt-in desktop and hardware features</span></div>
-  </div>
-</div>
+Core tasks establish the baseline, optional tasks add services only when enabled, and workstation roles keep desktop-specific tooling separate. Host and group data define repeatable system configuration.
+
+- **Core tasks:** Baseline on every full deployment
+- **Optional tasks:** Features enabled through host data
+- **Workstation:** Opt-in desktop and hardware features
 
 ## Task groups
 
-<div class="docker-info-grid tasks-groups">
-<div class="docker-info-card">
-<strong>Core baseline</strong>
-<p>Packages, system settings, users' SSH and Git configuration, scripts, fonts and other essentials included in every full deployment.</p>
-</div>
-<div class="docker-info-card">
-<strong>Optional features</strong>
-<p>WireGuard, VPN activation, firewall rules, Docker services, Syncthing, Proton apps, browser extensions and other capabilities enabled through host data.</p>
-</div>
-<div class="docker-info-card">
-<strong>Workstation role</strong>
-<p>Explicitly enabled desktop and hardware features such as power management, firmware tools, storage utilities, peripherals and COSMIC settings.</p>
-</div>
-<div class="docker-info-card">
-<strong>Focused task runs</strong>
-<p>Run an individual task module for diagnosis or targeted work, while keeping the full deployment entry point for normal provisioning.</p>
-</div>
-</div>
+- **Core baseline:** Packages, system settings, users' SSH and Git configuration, scripts, fonts and other essentials included in every full deployment.
+- **Optional features:** WireGuard, VPN activation, firewall rules, Docker services, Syncthing, Proton apps, browser extensions and other capabilities enabled through host data.
+- **Workstation role:** Explicitly enabled desktop and hardware features such as power management, firmware tools, storage utilities, peripherals and COSMIC settings.
+- **Focused task runs:** Run an individual task module for diagnosis or targeted work, while keeping the full deployment entry point for normal provisioning.
 
 ## How tasks are applied
 
-<div class="docker-flow tasks-flow">
-<div><b>01 · Inventory</b><p>Inventory membership and host/group data define the target machines and their desired configuration.</p></div>
-<div><b>02 · Gate</b><p><code>deploy.py</code> always includes core modules and evaluates feature flags before loading optional modules.</p></div>
-<div><b>03 · Configure</b><p>Task modules use pyinfra operations and templates to install packages and manage system or user configuration.</p></div>
-<div><b>04 · Reconcile</b><p>Change-aware operations avoid unnecessary restarts and updates; rerunning deployment converges toward the same state.</p></div>
-</div>
+1. **Inventory.** Inventory membership and host/group data define the target machines and their desired configuration.
+2. **Gate.** `deploy.py` always includes core modules and evaluates feature flags before loading optional modules.
+3. **Configure.** Task modules use pyinfra operations and templates to install packages and manage system or user configuration.
+4. **Reconcile.** Change-aware operations avoid unnecessary restarts and updates; rerunning deployment converges toward the same state.
 
 ## Configuration model
 

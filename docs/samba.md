@@ -1,16 +1,10 @@
 # On-demand Samba file exchange
 
-<div class="page-intro" markdown>
-  <div class="page-intro-copy">
-    <span class="page-eyebrow">NETWORK FILE SHARING</span>
-    <p class="page-lead">Deploy and configure Samba shares with host-specific settings, controlled access and repeatable service management.</p>
-  </div>
-  <div class="page-intro-grid">
-  <div class="page-intro-item"><strong>Shares</strong><span>Define exported paths</span></div>
-  <div class="page-intro-item"><strong>Access</strong><span>Manage users and permissions</span></div>
-  <div class="page-intro-item"><strong>Service</strong><span>Apply configuration safely</span></div>
-  </div>
-</div>
+Deploy and configure Samba shares with host-specific settings, controlled access and repeatable service management.
+
+- **Shares:** Define exported paths
+- **Access:** Manage users and permissions
+- **Service:** Apply configuration safely
 
 
 The optional Samba task provides two guest-accessible SMB shares for quick LAN/VPN file exchange:
