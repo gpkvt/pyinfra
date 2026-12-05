@@ -50,23 +50,50 @@ fn project_config_file() -> Option<PathBuf> {
         .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))?;
     Some(base.join("pyinfra-manager").join("repository"))
 }
-fn remember_project(root: &std::path::Path) {
-    if let Some(file) = project_config_file()
-        && let Some(parent) = file.parent()
-        && std::fs::create_dir_all(parent).is_ok()
-    {
-        let _ = std::fs::write(file, root.display().to_string());
-    }
+fn saved_projects(file: &std::path::Path) -> serde_json::Value {
+    std::fs::read_to_string(file)
+        .ok()
+        .and_then(|source| serde_json::from_str(&source).ok())
+        .filter(serde_json::Value::is_object)
+        .unwrap_or_else(|| serde_json::json!({}))
 }
-fn discover_project() -> Option<PathBuf> {
+
+fn remembered_entries(file: &std::path::Path, root: &std::path::Path) -> [String; 2] {
+    serde_json::from_value(saved_projects(file)["projects"][root.to_string_lossy().as_ref()].clone())
+        .unwrap_or_default()
+}
+
+fn remember_project(root: &std::path::Path, entries: &[String; 2]) -> Result<(), String> {
+    let file = project_config_file().ok_or("No configuration directory available")?;
+    let parent = file.parent().ok_or("Invalid configuration path")?;
+    std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    let mut data = saved_projects(&file);
+    if !data["projects"].is_object() {
+        data["projects"] = serde_json::json!({});
+    }
+    data["last"] = serde_json::json!(root);
+    data["projects"][root.to_string_lossy().as_ref()] = serde_json::json!(entries);
+    let source = serde_json::to_string_pretty(&data).map_err(|error| error.to_string())?;
+    if std::fs::read_to_string(&file).ok().as_deref() != Some(&source) {
+        std::fs::write(&file, source).map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+fn discover_project() -> Option<(PathBuf, [String; 2])> {
     let mut candidates = Vec::new();
     if let Some(path) = std::env::var_os("PYINFRA_REPOSITORY") {
         candidates.push(PathBuf::from(path));
     }
-    if let Some(file) = project_config_file()
-        && let Ok(path) = std::fs::read_to_string(file)
+    let file = project_config_file();
+    if let Some(file) = &file
+        && let Ok(source) = std::fs::read_to_string(file)
     {
-        candidates.push(PathBuf::from(path.trim()));
+        if let Some(last) = saved_projects(file)["last"].as_str() {
+            candidates.push(PathBuf::from(last));
+        } else {
+            candidates.push(PathBuf::from(source.trim()));
+        }
     }
     if let Ok(path) = std::env::current_dir() {
         candidates.push(path);
@@ -78,8 +105,11 @@ fn discover_project() -> Option<PathBuf> {
     }
     for candidate in candidates {
         for ancestor in candidate.ancestors() {
-            if let Ok(root) = repository_root(ancestor, &Default::default()) {
-                return Some(root);
+            if let Ok(canonical) = ancestor.canonicalize() {
+                let entries = file.as_ref().map(|file| remembered_entries(file, &canonical)).unwrap_or_default();
+                if let Ok(root) = repository_root(&canonical, &entries) {
+                    return Some((root, entries));
+                }
             }
         }
     }
@@ -815,10 +845,11 @@ impl cosmic::Application for AppModel {
     }
 
     fn init(core: cosmic::Core, _flags: ()) -> (Self, Task<cosmic::Action<Message>>) {
-        let checkout = discover_project()
-            .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")))
-            .display()
-            .to_string();
+        let (root, entries) = discover_project().unwrap_or_else(|| (
+            std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
+            Default::default(),
+        ));
+        let checkout = root.display().to_string();
         let mut nav = nav_bar::Model::builder().build();
         for (page, label) in [
             (Page::Overview, "Overview"),
@@ -834,8 +865,8 @@ impl cosmic::Application for AppModel {
             nav,
             page: Page::Overview,
             project_path: checkout.clone(),
-            entry_paths: Default::default(),
-            active_entries: Default::default(),
+            entry_paths: entries.clone(),
+            active_entries: entries,
             checkout,
             generation: 0,
             loading: false,
@@ -1113,15 +1144,23 @@ impl cosmic::Application for AppModel {
             return Task::none();
         }
         match message {
-            Message::ProjectPathChanged(path) => self.project_path = path,
+            Message::ProjectPathChanged(path) => {
+                self.entry_paths = project_config_file()
+                    .and_then(|file| PathBuf::from(&path).canonicalize().ok().map(|root| remembered_entries(&file, &root)))
+                    .unwrap_or_default();
+                self.project_path = path;
+            }
             Message::InventoryPathChanged(path) => self.entry_paths[0] = path,
             Message::DeploymentPathChanged(path) => self.entry_paths[1] = path,
             Message::OpenCheckout => match repository_root(&PathBuf::from(&self.project_path), &self.entry_paths) {
                 Ok(root) => {
-                    remember_project(&root);
+                    let persistence = remember_project(&root, &self.entry_paths);
                     self.checkout = root.display().to_string();
                     self.active_entries = self.entry_paths.clone();
                     self.feedback = PageFeedback::default();
+                    if let Err(error) = persistence {
+                        self.feedback.set(Page::Overview, format!("Project opened but could not save selection: {error}"));
+                    }
                     self.picker_open = false;
                     self.search.clear();
                     self.catalog.clear();
