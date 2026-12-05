@@ -8,8 +8,8 @@ import pytest
 import manager
 
 
-@pytest.fixture
-def configuration(monkeypatch, tmp_path):
+@pytest.fixture(name="configuration")
+def configuration_fixture(monkeypatch, tmp_path):
     """Provide one disposable configuration and a private state root."""
     monkeypatch.setattr(manager, "ROOT", tmp_path)
     monkeypatch.delenv("PYINFRA_MANAGER_INVENTORY", raising=False)
