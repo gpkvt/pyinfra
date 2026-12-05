@@ -24,8 +24,8 @@ from zoneinfo import available_timezones
 from manager_support import (
     assignment_index, exact_host_limits, failure_advice, initialize_data_file, literal_dependencies, literal_kind, local_description,
     ai_setup_status, ai_setup_test, download_model, save_ai_preferences,
-    model_status, project_advice, project_dependencies, readonly_settings, safe_data_directory,
-    secret_references, single_assignment_value, settings_source, setting_warning,
+    model_status, project_advice, project_dependencies, safe_data_directory,
+    secret_references, sensitive_setting, single_assignment_value, settings_source, setting_warning,
 )
 
 ROOT = Path(os.environ["PYINFRA_MANAGER_PROJECT"]).resolve() if "PYINFRA_MANAGER_PROJECT" in os.environ else Path.cwd().resolve()
@@ -187,6 +187,51 @@ def save_config(key: str, source: str) -> bool:
         if os.path.exists(temporary):
             os.unlink(temporary)
     return True
+
+
+def readonly_settings(tree, scope, editable_paths):
+    """Expose unsupported setting names and reasons, but never their values."""
+    rows = []
+
+    def add(path, reason):
+        rows.append({
+            "id": f"{scope}:{path}", "scope": scope, "path": path,
+            "label": path.replace("_", " "), "group": scope + " / " + path.split(".")[0],
+            "kind": "readonly", "default": None, "choices": [], "value": None,
+            "present": True, "editable": False, "description": reason,
+        })
+
+    def visit(path, node):
+        if sensitive_setting(path) or path in editable_paths:
+            return
+        if isinstance(node, ast.Dict):
+            if all(isinstance(key, ast.Constant) and isinstance(key.value, str)
+                   and re.fullmatch(r"[a-zA-Z0-9_@-]+", key.value) for key in node.keys):
+                keys = [key.value for key in node.keys]
+                if keys and len(keys) == len(set(keys)):
+                    for key, child in zip(keys, node.values):
+                        visit(f"{path}.{key}", child)
+                    return
+            add(path, "Empty, ambiguous or computed mapping; use external editor")
+            return
+        try:
+            ast.literal_eval(node)
+        except (ValueError, TypeError):
+            add(path, "Computed value; use external editor")
+        else:
+            add(path, "Complex, multiline or unsupported literal; use external editor")
+
+    for name, statements in assignment_index(tree).items():
+        if sensitive_setting(name):
+            continue
+        try:
+            node = single_assignment_value(statements)
+        except ValueError:
+            add(name, "Ambiguous or unsupported assignment; use external editor")
+        else:
+            visit(name, node)
+    return rows
+
 
 
 def settings_snapshot():
@@ -809,12 +854,14 @@ def description_catalog(kind, cache_only=True, report_status=False):
             remaining -= 1
             result = local_description(source, subject=subject)
             if report_status:
-                return {"description_catalog": True, "status": result["status"]}
+                return dict(description_catalog=True, status=result["status"],
+                            **({"detail": result["detail"]} if result.get("detail") else {}))
         if result["description"]:
             row["description"] = "AI suggestion: " + result["description"]
             status = "cached"
         elif report_status and result["status"] != "not-cached":
-            return {"description_catalog": True, "status": result["status"]}
+            return dict(description_catalog=True, status=result["status"],
+                        **({"detail": result["detail"]} if result.get("detail") else {}))
     return {"description_catalog": True, "status": status} if report_status else rows
 
 

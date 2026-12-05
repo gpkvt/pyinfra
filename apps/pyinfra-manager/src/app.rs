@@ -813,10 +813,13 @@ impl AppModel {
             async move {
                 let value = backend_with_cancel(project, entries, args, cancel).await?;
                 if value["description_catalog"].as_bool() == Some(true) {
-                    Ok(format!(
-                        "Description analysis: {}.",
-                        value["status"].as_str().unwrap_or("unknown")
-                    ))
+                    let status = value["status"].as_str().unwrap_or("unknown");
+                    let detail = value["detail"].as_str().unwrap_or("");
+                    Ok(if detail.is_empty() {
+                        format!("Description analysis: {status}.")
+                    } else {
+                        format!("Description analysis: {status}. {detail}")
+                    })
                 } else if let Some(changed) = value["changed"].as_bool() {
                     Ok(if changed {
                         "Settings saved."
