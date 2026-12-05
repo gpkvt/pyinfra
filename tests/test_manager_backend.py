@@ -429,3 +429,26 @@ def test_local_description_caches_without_resending_literals(monkeypatch, tmp_pa
 def test_local_description_missing_model(monkeypatch, tmp_path):
     monkeypatch.setenv("PYINFRA_MANAGER_MODEL", str(tmp_path / "missing.gguf"))
     assert manager.local_description("x = 1")["status"] == "unavailable"
+
+
+
+def test_description_catalog_only_changes_missing_presentation_fields(monkeypatch):
+    rows = [{"path": "example.py", "description": "", "selectable": False},
+            {"path": "documented.py", "description": "Existing documentation", "selectable": True}]
+    monkeypatch.setattr(manager, "discover_tasks", lambda: rows)
+    # Settings use identifiers, not current values or defaults.
+    settings = [{"path": "service.enabled", "description": "", "value": "synthetic-private-43211",
+                 "editable": False, "choices": []}]
+    monkeypatch.setattr(manager, "setting_catalog", lambda: settings)
+
+    def fake_description(source, subject="task", cache_only=False):
+        assert source == "service.enabled"
+        assert subject == "configuration setting"
+        return {"status": "cached", "description": "Enable the service."}
+
+    monkeypatch.setattr(manager, "local_description", fake_description)
+    result = manager.description_catalog("settings")
+    assert result[0]["description"] == "AI suggestion: Enable the service."
+    assert result[0]["value"] == "synthetic-private-43211"
+    assert result[0]["editable"] is False
+    assert result[0]["choices"] == []
