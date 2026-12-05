@@ -343,7 +343,11 @@ fn deployment_args(hosts: &[String], selection: &str, apply: bool) -> Vec<String
     args
 }
 
-async fn backend(project: String, entries: [String; 2], args: Vec<String>) -> Result<Value, String> {
+async fn backend(
+    project: String,
+    entries: [String; 2],
+    args: Vec<String>,
+) -> Result<Value, String> {
     let root = repository_root(&PathBuf::from(&project), &entries)?;
     let output = Command::new("python3")
         .args([
@@ -384,7 +388,11 @@ async fn backend(project: String, entries: [String; 2], args: Vec<String>) -> Re
     parsed.map_err(|error| format!("Invalid backend response: {error}"))
 }
 
-async fn load_page(project: String, entries: [String; 2], page: Page) -> Result<Vec<Value>, String> {
+async fn load_page(
+    project: String,
+    entries: [String; 2],
+    page: Page,
+) -> Result<Vec<Value>, String> {
     let mut values = Vec::new();
     for command in page.commands() {
         values.push(backend(project.clone(), entries.clone(), vec![(*command).into()]).await?);
