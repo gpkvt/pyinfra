@@ -88,7 +88,7 @@ def local_description(source, subject="task", cache_only=False):
     return local_advice(prompt, cache_only=cache_only)
 
 
-def local_advice(prompt, cache_only=False, refresh=False, tokens=96, max_chars=500, model_name=None):
+def local_advice(prompt, cache_only=False, refresh=False, tokens=96, max_chars=500, model_name=None, diagnostics=False):
     """Run bounded, explicitly requested local inference with a private cache."""
     status, model, executable = model_configuration(model_name)
     if status != "ready":
@@ -98,7 +98,7 @@ def local_advice(prompt, cache_only=False, refresh=False, tokens=96, max_chars=5
         info = model.stat()
         executable_info = Path(executable[0]).stat()
         key = hashlib.sha256(json.dumps([
-            prompt, tokens, max_chars, str(model), info.st_size, info.st_mtime_ns,
+            "single-turn", prompt, tokens, max_chars, str(model), info.st_size, info.st_mtime_ns,
             executable, executable_info.st_size, executable_info.st_mtime_ns,
         ]).encode()).hexdigest()
         if directory.is_symlink():
@@ -120,13 +120,29 @@ def local_advice(prompt, cache_only=False, refresh=False, tokens=96, max_chars=5
             return {"status": "not-cached", "description": ""}
         completed = subprocess.run(
             [*executable, "-m", str(model), "-p", prompt, "-n", str(tokens), "-c", "8192",
-             "--no-display-prompt", "--simple-io", "--no-conversation"],
+             "--no-display-prompt", "--simple-io", "--single-turn"],
             cwd=directory, env={"PATH": os.defpath, "HOME": str(directory)},
             stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=90, check=False,
         )
         value = " ".join(completed.stdout.split())
         if completed.returncode or not value or len(value) > max_chars or not value.isprintable():
-            return {"status": "invalid-output", "description": ""}
+            result = {"status": "invalid-output", "description": ""}
+            if diagnostics:
+                if completed.returncode:
+                    reason = f"llama.cpp exited with code {completed.returncode}"
+                    # Only the synthetic setup prompt may expose local CLI diagnostics.
+                    detail = " ".join("".join(
+                        char if char.isprintable() or char.isspace() else " "
+                        for char in completed.stderr
+                    ).split())[-1200:]
+                    result["detail"] = reason + (f": {detail}" if detail else "")
+                elif not value:
+                    result["detail"] = "No generated text received"
+                elif len(value) > max_chars:
+                    result["detail"] = f"Output exceeds {max_chars} characters ({len(value)} received)"
+                else:
+                    result["detail"] = "Output contains non-printable characters"
+            return result
         fd, temporary = tempfile.mkstemp(dir=directory)
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as stream:
@@ -136,9 +152,15 @@ def local_advice(prompt, cache_only=False, refresh=False, tokens=96, max_chars=5
             Path(temporary).unlink(missing_ok=True)
         return {"status": "generated", "description": value}
     except subprocess.TimeoutExpired:
-        return {"status": "timeout", "description": ""}
-    except (OSError, ValueError):
-        return {"status": "unavailable", "description": ""}
+        result = {"status": "timeout", "description": ""}
+        if diagnostics:
+            result["detail"] = "llama.cpp did not finish within 90 seconds"
+        return result
+    except (OSError, ValueError) as error:
+        result = {"status": "unavailable", "description": ""}
+        if diagnostics:
+            result["detail"] = f"Unable to run inference: {type(error).__name__}"
+        return result
 
 
 MODEL_REPOSITORY = "Qwen/Qwen2.5-1.5B-Instruct-GGUF"
@@ -254,7 +276,7 @@ def ai_setup_status():
 def ai_setup_test(model):
     """Run a bounded synthetic prompt, without project or secret context."""
     return local_advice("Reply with one short sentence confirming local inference.",
-                        refresh=True, tokens=24, max_chars=240, model_name=model)
+                        refresh=True, tokens=24, max_chars=240, model_name=model, diagnostics=True)
 
 
 def save_ai_preferences(model):

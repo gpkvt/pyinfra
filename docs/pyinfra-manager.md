@@ -383,3 +383,5 @@ Raw deployment output is not sent to the model by this analyzer.
 The **Diagnostics** sidebar page displays static project analysis, configuration validation and optional AI project analysis. Overview retains project selection, basic project information and AI setup.
 
 The AI setup wizard measures Linux `MemAvailable` (including reclaimable cache), not just completely unused RAM. If `/proc/meminfo` is unavailable, it conservatively falls back to free physical pages.
+
+Inference uses llama.cpp single-turn mode (`--single-turn`), including for the unified `llama cli` executable. The synthetic setup test reports exit codes, bounded local stderr diagnostics, rejected output and timeouts. Ordinary project inference does not expose raw CLI diagnostics.

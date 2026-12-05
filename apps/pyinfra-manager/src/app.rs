@@ -2027,6 +2027,10 @@ impl cosmic::Application for AppModel {
                     Ok(value) if kind == 1 => {
                         self.ai_setup_tested = value["status"].as_str() == Some("generated");
                         self.ai_setup_feedback = format!("Inference test: {}", value["status"].as_str().unwrap_or("failed"));
+                        if let Some(detail) = value["detail"].as_str() {
+                            self.ai_setup_feedback.push_str("\n");
+                            self.ai_setup_feedback.push_str(detail);
+                        }
                     }
                     Ok(_) => {
                         self.ai_setup_step = None;
