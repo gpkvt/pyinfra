@@ -637,6 +637,8 @@ def inventory_targets() -> dict[str, object]:
             else:
                 groups[name] = list(dict.fromkeys(members))
         enabled = list(dict.fromkeys(host for members in groups.values() for host in members))
+        if not enabled:
+            warnings.append("No statically discoverable hosts; dynamic inventory requires the pyinfra CLI.")
         return {"hosts": enabled, "groups": groups, "warnings": warnings}
     if not isinstance(hosts, ast.Dict) or not all(
         isinstance(key, ast.Constant) and isinstance(key.value, str) for key in hosts.keys
@@ -726,7 +728,7 @@ def run_deployment(host: str | list[str], apply: bool = False, tasks: list[str] 
     for name in hosts:
         if name not in enabled or any(char in name for char in ",*?[]"):
             raise ManagerError(f"Unknown inventory host or disabled/unsupported target: {name}")
-    runner = ["uv", "run", "pyinfra"] if (ROOT / "pyproject.toml").is_file() else ["pyinfra"]
+    runner = ["uv", "run", "pyinfra"] if (ROOT / "pyproject.toml").is_file() and shutil.which("uv") else ["pyinfra"]
     entrypoints = project_entrypoints()
     command = runner + [entrypoints["inventory"], entrypoints["deployment"], "--diff", "--limit", ",".join(dict.fromkeys(hosts))]
     if not apply:
