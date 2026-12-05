@@ -3,7 +3,7 @@
 <div class="page-intro" markdown>
   <div class="page-intro-copy">
     <span class="page-eyebrow">NATIVE COSMIC DESKTOP APP</span>
-    <p class="page-lead">Pyinfra Manager is a native COSMIC desktop front end for this repository. It delegates deployment to the existing <code>deploy.py</code> entry point and does not duplicate pyinfra task logic.</p>
+    <p class="page-lead">Pyinfra Manager is a native COSMIC desktop front end for pyinfra projects. It delegates deployment to the existing <code>deploy.py</code> entry point and does not duplicate pyinfra task logic.</p>
   </div>
   <div class="page-intro-grid">
   <div class="page-intro-item"><strong>COSMIC</strong><span>Native desktop interface</span></div>
@@ -21,10 +21,9 @@
    directly in the path field. A project must contain `deploy.py` and `inventory.py`. The backend is embedded in the executable. Valid paths are remembered for the next launch.
 2. Open **Deploy**; the catalog loads automatically. It includes literal includes from
    `deploy.py`, the workstation task loop parsed from that file, and child entrypoints from the Docker and COSMIC dispatchers. Internal helpers and manual utilities are excluded.
-3. Open **Settings** to initialize and edit `group_data/@local.py` and
-   `group_data/workstation.py`. The app opens the selected file with the
-   desktop's configured editor.
-4. Use **Validate both settings files** after editing. Validation parses Python
+3. Open **Settings** to edit discovered host and group data files. The app can
+   open a selected file with the desktop's configured editor.
+4. Use **Validate configuration** after editing. Validation parses Python
    syntax only; it never imports or executes configuration.
 5. Select one or more enabled hosts under **Deploy** and review **Preview (dry-run)** output.
    Applying changes is a separate two-step action.
@@ -49,6 +48,8 @@ Metadata cannot expose excluded credential settings or enable computed settings.
 Choices are checked before saving. No metadata file is required.
 
 The manager discovers literal task includes without importing project modules.
+Generic task groups are derived from their source directories. The overview
+reports the number of discovered configuration files.
 Projects without the toolkit's partial-deployment protocol run their complete
 deployment entrypoint. This preserves project initialization and dependencies.
 The vault controls are available only when the project provides the existing

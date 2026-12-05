@@ -632,13 +632,18 @@ def discover_tasks() -> list[dict[str, object]]:
         "tasks/fonts.py", "tasks/scripts.py", "tasks/mc.py",
     }
     tasks = []
+    toolkit = toolkit_task_support()
     for relative in sorted(task_paths):
         if not relative.endswith(".py") or Path(relative).is_absolute() or ".." in Path(relative).parts:
             continue
         path = ROOT / relative
         if not path.is_file() or not path.resolve().is_relative_to(ROOT):
             continue
-        if relative in core:
+        if not toolkit:
+            group = Path(relative).parent.as_posix()
+            if group == ".":
+                group = "Deployment"
+        elif relative in core:
             group = "Core"
         elif relative.startswith("tasks/workstation/"):
             group = "Workstation"
@@ -652,7 +657,7 @@ def discover_tasks() -> list[dict[str, object]]:
             "group": group,
             "included_by_default": relative in default_includes,
             "entrypoint": True,
-            "selectable": toolkit_task_support(),
+            "selectable": toolkit,
             "description": (ast.get_docstring(ast.parse(path.read_text(encoding="utf-8"))) or "").split("\n\n", 1)[0].replace("\n", " "),
         })
     return tasks
@@ -787,8 +792,7 @@ def overview() -> dict[str, object]:
     return {
         "hosts": configured_hosts(),
         "tasks": len(discover_tasks()),
-        "local_config": _safe_config_path("local").is_file(),
-        "workstation_config": _safe_config_path("workstation").is_file(),
+        "config_files": sum(_safe_config_path(key).is_file() for key in config_files()),
         "vault": vault_status(),
     }
 

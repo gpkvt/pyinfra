@@ -419,7 +419,13 @@ impl AppModel {
                         .on_press(Message::SelectAllTasks),
                 );
             }
-            for group in ["Core", "Optional", "Workstation", "Docker services"] {
+            let mut groups: Vec<_> = options
+                .iter()
+                .filter_map(|task| task["group"].as_str())
+                .collect();
+            groups.sort_unstable();
+            groups.dedup();
+            for group in groups {
                 let items: Vec<_> = options
                     .iter()
                     .filter(|task| task["group"].as_str() == Some(group))
@@ -867,20 +873,8 @@ impl cosmic::Application for AppModel {
                             self.overview["tasks"]
                         )))
                         .push(widget::text(format!(
-                            "Host configuration: {}",
-                            if self.overview["local_config"].as_bool() == Some(true) {
-                                "Present"
-                            } else {
-                                "Not initialized"
-                            }
-                        )))
-                        .push(widget::text(format!(
-                            "Workstation configuration: {}",
-                            if self.overview["workstation_config"].as_bool() == Some(true) {
-                                "Present"
-                            } else {
-                                "Not initialized"
-                            }
+                            "{} configuration files",
+                            self.overview["config_files"]
                         )));
                 }
             }

@@ -173,8 +173,8 @@ def test_overview_reads_metadata_without_initializing_config(monkeypatch, tmp_pa
     monkeypatch.setattr(manager, "discover_tasks", lambda: [{"path": "tasks/system.py"}])
     monkeypatch.setattr(manager, "_safe_config_path", lambda key: tmp_path / key)
     assert manager.overview() == {
-        "hosts": ["@local"], "tasks": 1, "local_config": False,
-        "workstation_config": False, "vault": {"encrypted": False, "plaintext": False},
+        "hosts": ["@local"], "tasks": 1, "config_files": 0,
+        "vault": {"encrypted": False, "plaintext": False},
     }
     assert not list(tmp_path.iterdir())
 
@@ -387,4 +387,5 @@ def test_generic_task_discovery_does_not_import_project_helpers(monkeypatch, tmp
     (helper / "task_selection.py").write_text("raise RuntimeError('never import')\n", encoding="utf-8")
     task, = manager.discover_tasks()
     assert task["path"] == "setup.py"
+    assert task["group"] == "Deployment"
     assert not task["selectable"]
