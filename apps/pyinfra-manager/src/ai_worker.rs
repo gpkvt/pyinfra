@@ -167,12 +167,13 @@ pub async fn request(
             }
             match result {
                 Some(Err(error)) => Err(error),
-                _ => Err("Local AI operation cancelled. Completed descriptions remain cached.".into()),
+                _ => Err(
+                    "Local AI operation cancelled. Completed descriptions remain cached.".into(),
+                ),
             }
         }
     }
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -190,7 +191,13 @@ mod tests {
         ] {
             assert!(handles(&[action.into()]));
         }
-        for action in ["settings-catalog", "catalog", "model-status", "run", "vault-edit"] {
+        for action in [
+            "settings-catalog",
+            "catalog",
+            "model-status",
+            "run",
+            "vault-edit",
+        ] {
             assert!(!handles(&[action.into()]));
         }
         assert!(!handles(&[]));

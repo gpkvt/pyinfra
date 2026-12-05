@@ -1,5 +1,6 @@
 """Private, reusable llama.cpp server sessions and bounded JSON inference."""
 import atexit
+from contextlib import closing
 import ctypes
 import http.client
 import json
@@ -98,7 +99,8 @@ class LocalServer:
             "--no-webui", "--no-slots",
         ]
         try:
-            self.process = subprocess.Popen(
+            # The worker owns this process across requests; close() terminates and reaps it.
+            self.process = subprocess.Popen(  # pylint: disable=consider-using-with
                 command, cwd=folder, env={"PATH": os.defpath, "HOME": str(folder)},
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             )
@@ -116,8 +118,7 @@ class LocalServer:
 
     def request(self, method, route, payload, timeout):
         """Read a bounded JSON response with no ambient HTTP configuration."""
-        connection = UnixConnection(Path(self.directory.name) / "inference.sock", timeout)
-        try:
+        with closing(UnixConnection(Path(self.directory.name) / "inference.sock", timeout)) as connection:
             connection.request(method, route, body=None if payload is None else json.dumps(payload),
                                headers={"Authorization": "Bearer " + self.key,
                                         "Content-Type": "application/json"})
@@ -130,8 +131,6 @@ class LocalServer:
             except (ValueError, UnicodeError):
                 value = None
             return response.status, value
-        finally:
-            connection.close()
 
     def ready(self, deadline):
         """Wait for model loading without sending a project prompt."""

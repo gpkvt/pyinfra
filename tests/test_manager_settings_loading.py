@@ -197,7 +197,7 @@ def test_batch_continues_after_bad_answer_but_stops_after_engine_failure(monkeyp
             return {"status": "generated", "description": "Good answer"}
         if path == "three":
             return {"status": "engine-error", "description": ""}
-        pytest.fail("unexpected generation after engine failure")
+        raise AssertionError("unexpected generation after engine failure")
 
     monkeypatch.setattr(manager, "local_description", describe)
     result = manager.description_catalog("settings", cache_only=False, report_status=True)

@@ -892,26 +892,25 @@ def test_complex_workstation_values_are_readonly_and_safe_lists_remain_editable(
 
 def test_ai_setup_preferences_are_explicit_and_idempotent(monkeypatch, tmp_path):
     """Save only local AI preferences and respect explicit environment overrides."""
-    import manager_support  # pylint: disable=import-outside-toplevel
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     monkeypatch.delenv("PYINFRA_MANAGER_MODEL", raising=False)
     model = tmp_path / "model.gguf"
     model.write_bytes(b"synthetic")
     engine = tmp_path / "llama-server"
     engine.touch(mode=0o700)
-    monkeypatch.setattr(manager_support.shutil, "which", lambda name: str(engine) if name == "llama-server" else None)
-    assert manager_support.model_status()["status"] == "disabled"
-    assert manager_support.save_ai_preferences(str(model))["changed"]
-    assert not manager_support.save_ai_preferences(str(model))["changed"]
-    assert manager_support.model_status()["status"] == "ready"
-    assert manager_support.ai_preferences_path().stat().st_mode & 0o777 == 0o600
+    monkeypatch.setattr(support.shutil, "which", lambda name: str(engine) if name == "llama-server" else None)
+    assert support.model_status()["status"] == "disabled"
+    assert support.save_ai_preferences(str(model))["changed"]
+    assert not support.save_ai_preferences(str(model))["changed"]
+    assert support.model_status()["status"] == "ready"
+    assert support.ai_preferences_path().stat().st_mode & 0o777 == 0o600
     monkeypatch.setenv("PYINFRA_MANAGER_MODEL", "")
-    assert manager_support.model_status()["status"] == "disabled"
+    assert support.model_status()["status"] == "disabled"
     with pytest.raises(ValueError):
-        manager_support.save_ai_preferences(str(model))
+        support.save_ai_preferences(str(model))
     monkeypatch.delenv("PYINFRA_MANAGER_MODEL")
-    assert manager_support.save_ai_preferences("")["changed"]
-    assert manager_support.model_status()["status"] == "disabled"
+    assert support.save_ai_preferences("")["changed"]
+    assert support.model_status()["status"] == "disabled"
 
 
 def test_server_command_prefers_standalone_and_supports_unified(monkeypatch, tmp_path):
@@ -936,7 +935,6 @@ def test_model_download_verifies_checksum_and_reuses_file(monkeypatch, tmp_path)
     import hashlib  # pylint: disable=import-outside-toplevel
     import io  # pylint: disable=import-outside-toplevel
     import json  # pylint: disable=import-outside-toplevel
-    import manager_support as support  # pylint: disable=import-outside-toplevel
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
     monkeypatch.setattr(support, "model_download_status", lambda: {"download_ready": True})
     payload = b"GGUF synthetic test bytes"
@@ -971,7 +969,6 @@ def test_model_download_verifies_checksum_and_reuses_file(monkeypatch, tmp_path)
 ])
 def test_available_memory_uses_reclaimable_pages(monkeypatch, tmp_path, contents, expected):
     """Use MemAvailable rather than MemFree, including a real zero estimate."""
-    import manager_support as support  # pylint: disable=import-outside-toplevel
     meminfo = tmp_path / "meminfo"
     meminfo.write_text(contents, encoding="ascii")
     values = {"SC_AVPHYS_PAGES": 524288, "SC_PAGE_SIZE": 4096}
@@ -981,7 +978,6 @@ def test_available_memory_uses_reclaimable_pages(monkeypatch, tmp_path, contents
 
 def test_model_download_uses_available_memory(monkeypatch, tmp_path):
     """Permit a download when reclaimable memory satisfies the threshold."""
-    import manager_support as support  # pylint: disable=import-outside-toplevel
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
     monkeypatch.setattr(support, "available_memory", lambda: 17 * 1024**3)
     usage = support.shutil._ntuple_diskusage(40 * 1024**3, 10 * 1024**3, 30 * 1024**3)  # pylint: disable=protected-access

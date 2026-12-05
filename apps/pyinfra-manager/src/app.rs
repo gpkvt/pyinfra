@@ -498,7 +498,10 @@ async fn backend_with_cancel(
     let mut command = crate::ai_worker::backend_command();
     command
         .env("PYINFRA_MANAGER_PROJECT", &root)
-        .env("PYINFRA_MANAGER_VAULT_SOURCE", include_str!("../backend/vault.py"))
+        .env(
+            "PYINFRA_MANAGER_VAULT_SOURCE",
+            include_str!("../backend/vault.py"),
+        )
         .env("PYINFRA_MANAGER_INVENTORY", &entries[0])
         .env("PYINFRA_MANAGER_DEPLOYMENT", &entries[1])
         .args(args)
@@ -1627,10 +1630,11 @@ impl cosmic::Application for AppModel {
                             .on_input(Message::SearchSettings),
                     )
                     .push(
-                        widget::button::standard("Generate missing AI descriptions").on_press_maybe(
-                            (!busy && self.model_status == "ready")
-                                .then_some(Message::GenerateDescription),
-                        ),
+                        widget::button::standard("Generate missing AI descriptions")
+                            .on_press_maybe(
+                                (!busy && self.model_status == "ready")
+                                    .then_some(Message::GenerateDescription),
+                            ),
                     );
                 let searching = !self.settings_search.trim().is_empty();
                 let scopes = matching_settings(&self.settings, &self.settings_search);

@@ -9,7 +9,6 @@ from pathlib import Path
 import re
 import shutil
 import tempfile
-import time
 import urllib.request
 
 from manager_ai import ServerError, request_completion, stop_server
