@@ -531,7 +531,7 @@ def exact_host_limits(root, inventory, hosts):
     # Python inventory variable names cannot contain brackets. Inventory file
     # names and group-data file names can, and pyinfra also treats them as groups.
     group_names = {Path(inventory).stem}
-    for directory in {root / "group_data", (root / inventory).parent / "group_data"}:
+    for directory in dict.fromkeys((root / "group_data", (root / inventory).parent / "group_data")):
         if directory.is_dir():
             group_names.update(path.stem for path in directory.iterdir() if path.suffix == ".py")
     arguments = []
