@@ -21,6 +21,8 @@ Both real secret files are listed in `.gitignore`.
 
 The repository includes `files/scripts/gpg-vault`, an interactive helper deployed by `tasks/scripts.py`. It manages the plaintext/encrypted file pair locally; it does not change the JSON schema or the way pyinfra loads secrets. The repository also includes a [Visual Studio Code extension](https://github.com/gpkvt/pyinfra-toolkit/blob/main/vscode/gpg-vault/README.md) for performing the same GPG operations from the editor.
 
+Pyinfra Manager also offers an [integrated vault editor](pyinfra-manager.md#secrets) with optional session-only passphrase caching and independent external editing. The integrated editor never creates a plaintext vault file.
+
 ## How loading works
 
 `common.initialize()` checks for `secrets.json.gpg` using pyinfra's `File` fact. If found, it executes `gpg --decrypt secrets.json.gpg`, parses standard output as JSON, selects the current inventory host's secrets, and assigns the resolved dictionary to `builtins.secrets`. If the file is absent, `builtins.secrets` becomes `{}` and deployment continues.

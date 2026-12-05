@@ -264,6 +264,7 @@ pub enum Message {
     VaultSearch(String),
     VaultDiscovery,
     VaultSelect(String),
+    VaultToggle(String),
     VaultReveal,
     VaultHide,
     VaultInput(Private<String>),
@@ -1281,6 +1282,9 @@ impl cosmic::Application for AppModel {
             if page != Page::Secrets && self.vault_session.mode == CacheMode::Never {
                 self.vault_session.lock();
             }
+            if page != Page::Secrets {
+                self.vault_session.hide();
+            }
             self.page = page;
             self.picker_open = false;
             self.search.clear();
@@ -1586,11 +1590,17 @@ impl cosmic::Application for AppModel {
                                     .then_some(Message::VaultSave)))
                             .push(widget::text_input("Search secret names", &session.search)
                                 .on_input(Message::VaultSearch));
-                        for (path, label, container) in vault::entries(document, &session.search) {
+                        for (path, label, container) in vault::entries(document, &session.search, &session.expanded) {
                             let name = if path.is_empty() { label } else { path.clone() };
-                            body = body.push(widget::button::standard(format!(
-                                "{} {}", if container { "▸" } else { "•••" }, name
-                            )).on_press_maybe((!busy).then_some(Message::VaultSelect(path))));
+                            let mut row = widget::row::with_capacity(2);
+                            if container {
+                                row = row.push(widget::button::standard(
+                                    if session.expanded.contains(&path) { "▾" } else { "▸" }
+                                ).on_press_maybe((!busy).then_some(Message::VaultToggle(path.clone()))));
+                            }
+                            row = row.push(widget::button::standard(name)
+                                .on_press_maybe((!busy).then_some(Message::VaultSelect(path))));
+                            body = body.push(row);
                         }
                         if let Some(path) = session.selected.as_ref() {
                             if let Some(value) = document.pointer(path) {
@@ -2050,6 +2060,7 @@ impl cosmic::Application for AppModel {
                 self.vault_session.touch();
             }
             Message::VaultSelect(path) => self.vault_session.select(path),
+            Message::VaultToggle(path) => self.vault_session.toggle(path),
             Message::VaultReveal => self.vault_session.reveal(),
             Message::VaultHide => self.vault_session.hide(),
             Message::VaultInput(value) => {

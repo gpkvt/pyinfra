@@ -49,6 +49,7 @@ pub struct VaultSession {
     pub revision: String,
     pub search: String,
     pub selected: Option<String>,
+    pub expanded: std::collections::BTreeSet<String>,
     pub input: Private<String>,
     pub revealed: bool,
     pub dirty: bool,
@@ -92,6 +93,7 @@ impl VaultSession {
         self.document = Some(result["document"].clone());
         self.dirty = false;
         self.selected = None;
+        self.expanded = [String::new()].into_iter().collect();
         self.revealed = false;
         self.input.0.clear();
         self.touch();
@@ -103,6 +105,13 @@ impl VaultSession {
         self.revealed = false;
         self.new_key.clear();
         self.selected = self.document.as_ref().and_then(|doc| doc.pointer(&path)).map(|_| path);
+        self.touch();
+    }
+
+    pub fn toggle(&mut self, path: String) {
+        if !self.expanded.remove(&path) {
+            self.expanded.insert(path);
+        }
         self.touch();
     }
 
@@ -153,6 +162,7 @@ impl VaultSession {
         } else {
             return Err("Select an object or list".into());
         }
+        self.expanded.insert(path.to_owned());
         self.new_key.clear();
         self.dirty = true;
         self.touch();
@@ -195,25 +205,28 @@ impl VaultSession {
     }
 }
 
-pub fn entries(document: &Value, query: &str) -> Vec<(String, String, bool)> {
-    fn walk(value: &Value, path: &str, label: &str, query: &str, rows: &mut Vec<(String, String, bool)>) {
+pub fn entries(document: &Value, query: &str, expanded: &std::collections::BTreeSet<String>) -> Vec<(String, String, bool)> {
+    fn walk(value: &Value, path: &str, label: &str, query: &str, expanded: &std::collections::BTreeSet<String>, rows: &mut Vec<(String, String, bool)>) {
         let container = value.is_object() || value.is_array();
         if path.to_lowercase().contains(query) {
             rows.push((path.to_owned(), label.to_owned(), container));
         }
+        if query.is_empty() && !expanded.contains(path) {
+            return;
+        }
         if let Some(object) = value.as_object() {
             for (key, child) in object {
                 let key_path = key.replace('~', "~0").replace('/', "~1");
-                walk(child, &format!("{path}/{key_path}"), key, query, rows);
+                walk(child, &format!("{path}/{key_path}"), key, query, expanded, rows);
             }
         } else if let Some(array) = value.as_array() {
             for (index, child) in array.iter().enumerate() {
-                walk(child, &format!("{path}/{index}"), &index.to_string(), query, rows);
+                walk(child, &format!("{path}/{index}"), &index.to_string(), query, expanded, rows);
             }
         }
     }
     let mut rows = Vec::new();
-    walk(document, "", "Vault root", &query.trim().to_lowercase(), &mut rows);
+    walk(document, "", "Vault root", &query.trim().to_lowercase(), expanded, &mut rows);
     rows
 }
 
@@ -274,10 +287,25 @@ mod tests {
     }
 
     #[test]
+    fn collapsing_containers_does_not_change_document() {
+        let data = json!({"hosts":{"node":{"key":"synthetic"}}});
+        let mut session = VaultSession::default();
+        session.accept_unlock(json!({"document":data,"revision":"r"})).unwrap();
+        assert_eq!(entries(&data, "", &session.expanded).len(), 2);
+        session.toggle("/hosts".into());
+        assert_eq!(entries(&data, "", &session.expanded).len(), 3);
+        assert_eq!(entries(&data, "key", &session.expanded).len(), 1);
+        session.toggle("/hosts".into());
+        assert_eq!(entries(&data, "", &session.expanded).len(), 2);
+        assert_eq!(session.document, Some(data));
+        assert!(!session.dirty);
+    }
+
+    #[test]
     fn search_and_debug_do_not_expose_values() {
         let data = json!({"shared":{"key":"synthetic-private"}});
-        assert!(entries(&data, "synthetic-private").is_empty());
-        assert_eq!(entries(&data, "key").len(), 1);
+        assert!(entries(&data, "synthetic-private", &Default::default()).is_empty());
+        assert_eq!(entries(&data, "key", &Default::default()).len(), 1);
         assert!(!format!("{:?}", Private(data)).contains("synthetic-private"));
     }
 }

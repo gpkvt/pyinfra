@@ -170,7 +170,16 @@ Settings exposes a grouped searchable schema for local and workstation settings,
 
 ## Secrets
 
-The Secrets page reports encrypted/plaintext file presence and opens the existing `gpg-vault` helper in COSMIC Terminal for creating or editing the vault. GPG handles passphrases; the manager never reads decrypted values or captures editor output. A launch is not a successful save: reopen the Secrets page after the terminal closes. Existing plaintext files and symlinked vault files are rejected. This initial integration requires `cosmic-term` and retains the helper's private temporary-file workflow; it is not an embedded masked secret editor.
+The Secrets page supports integrated editing of an existing symmetric GPG vault and retains the external editor for creating or editing it. Opening the page never decrypts the vault.
+
+- Choose **Never cache**, **Lock after 15 minutes** (default), or **Until exit**. Never cache requires the passphrase again for each save and locks when leaving the Secrets page.
+- Enter the passphrase and select **Unlock**. Expand shared and host-specific objects and lists; search matches names, not values. Select an entry to reveal and edit its JSON value, then stage it. Select a container to add entries; removals are staged until saving.
+- **Save encrypted vault** validates JSON and the original encrypted revision before replacing the ciphertext. No plaintext file is written by the integrated editor. Unchanged saves do not rewrite the vault.
+- **Lock** discards unsaved edits and releases decrypted state and the passphrase. Automatic locking discards unsaved edits too. Switching projects locks the vault.
+- **Show secret reference discovery** displays example paths and literal task-code references even when locked. Static discovery is advisory; dynamic keys, aliases and inheritance may be unresolved.
+- **Edit externally** or **Create vault externally** uses the existing gpg-vault helper in COSMIC Terminal, independently of Manager's cache. External editing clears integrated state first. Reopen the Secrets page after the terminal closes; opening a terminal is not proof of a save.
+
+The integrated editor requires GnuPG with loopback pinentry support. Its passphrase is sent through a private pipe, never command-line arguments, logs, preferences or AI prompts. GPG symmetric-key caching is disabled for this workflow. Memory is not guaranteed to be securely erased by the operating system or GUI toolkit; use the external workflow if process-memory exposure is unacceptable. Existing plaintext and symlinked vault files are refused.
 
 Deploy combines inventory host selection, task selection, preview, confirmation and deployment output in one page. All configured tasks is selected by default for full deployment; add or remove individual tasks in the open picker and select Done to close it. Only deployment entrypoints are shown; internal helpers and manual utilities are excluded. Task availability depends on the target configuration; the backend preserves configuration gates. A checkout change clears cached data and invalidates earlier asynchronous results.
 
