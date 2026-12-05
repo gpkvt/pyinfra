@@ -381,3 +381,5 @@ numeric change counters. Unknown output is not interpreted as zero changes.
 Raw deployment output is not sent to the model by this analyzer.
 
 The **Diagnostics** sidebar page displays static project analysis, configuration validation and optional AI project analysis. Overview retains project selection, basic project information and AI setup.
+
+The AI setup wizard measures Linux `MemAvailable` (including reclaimable cache), not just completely unused RAM. If `/proc/meminfo` is unavailable, it conservatively falls back to free physical pages.
