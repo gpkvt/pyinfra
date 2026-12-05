@@ -8,6 +8,8 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ### Added
 
+- Analyze the selected deployment file and recursive literal includes, distinguish direct configuration references from inferred aliases, and show project analysis in Manager.
+
 - Select custom inventory and deployment entrypoints in Manager and remember them separately for each project. Support minimal independent projects and report unsupported dynamic inventories.
 
 - Discover alternate project entrypoints, report static task references and deployment failure signals, and derive task groups from source paths without Manager metadata.

@@ -20,7 +20,7 @@ import time
 from zoneinfo import available_timezones
 
 from manager_support import (
-    literal_kind, local_description, sensitive_setting, supported_locales,
+    literal_kind, local_description, project_dependencies, sensitive_setting, supported_locales,
 )
 
 ROOT = Path(os.environ["PYINFRA_MANAGER_PROJECT"]).resolve() if "PYINFRA_MANAGER_PROJECT" in os.environ else Path(__file__).resolve().parents[3]
@@ -785,49 +785,14 @@ def describe_task(relative):
     return local_description(path.read_text(encoding="utf-8"))
 
 
-def configuration_reference(node):
-    """Recognize direct host.data access and literal nested key lookups."""
-    if isinstance(node, ast.Attribute):
-        if isinstance(node.value, ast.Name) and node.value.id == "host" and node.attr == "data":
-            return ()
-        if isinstance(node.value, ast.Attribute):
-            parent = configuration_reference(node.value)
-            if parent == ():
-                return (node.attr,)
-    if isinstance(node, ast.Subscript):
-        parent = configuration_reference(node.value)
-        key = node.slice
-    elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "get" and node.args:
-        parent = configuration_reference(node.func.value)
-        key = node.args[0]
-    else:
-        return None
-    if parent is not None and isinstance(key, ast.Constant) and isinstance(key.value, str):
-        if re.fullmatch(r"[a-zA-Z0-9_@-]+", key.value) and not sensitive_setting(key.value):
-            return (*parent, key.value)
-    return None
-
-
 def project_analysis():
-    """Report statically observed references and includes, not inferred dependencies."""
-    references = {}
-    includes = {}
-    for task in discover_tasks():
-        relative = task["path"]
-        tree = ast.parse((ROOT / relative).read_text(encoding="utf-8"))
-        includes[relative] = sorted(
-            name for name in _literal_includes(tree)
-            if not Path(name).is_absolute() and ".." not in Path(name).parts
-            and (ROOT / name).is_file() and (ROOT / name).resolve().is_relative_to(ROOT)
-        )
-        for node in ast.walk(tree):
-            path = configuration_reference(node)
-            if path:
-                key = ".".join(path)
-                references.setdefault(key, set()).add(relative)
-    return {"references": {key: sorted(paths) for key, paths in sorted(references.items())},
-            "includes": includes,
-            "limitations": "Direct literal accesses only; aliases, computed keys and runtime dependencies may be missed."}
+    """Report entrypoint and recursively reachable static references."""
+    entrypoint = project_entrypoints(("deployment",))["deployment"]
+    toolkit = toolkit_task_support()
+    seeds = {entrypoint}
+    if toolkit:
+        seeds.update(selectable_tasks())
+    return project_dependencies(ROOT, seeds, toolkit)
 
 
 def description_catalog(kind, cache_only=True):
