@@ -22,7 +22,7 @@ from manager_support import (
     assignment_index, exact_host_limits, failure_advice, initialize_data_file, literal_dependencies, literal_kind, local_description,
     ai_setup_status, ai_setup_test, download_model, save_ai_preferences,
     model_status, project_advice, project_dependencies, readonly_settings, safe_data_directory,
-    sensitive_setting, single_assignment_value,
+    secret_references, sensitive_setting, single_assignment_value,
 )
 
 ROOT = Path(os.environ["PYINFRA_MANAGER_PROJECT"]).resolve() if "PYINFRA_MANAGER_PROJECT" in os.environ else Path.cwd().resolve()
@@ -743,7 +743,9 @@ def main() -> int:
         elif args.action == "vault-status":
             result = vault_status()
         elif args.action == "vault-capabilities":
-            result = dict(vault_status(), supported=bool(shutil.which("cosmic-term") and shutil.which("gpg")))
+            analysis = project_analysis()
+            result = dict(vault_status(), supported=bool(shutil.which("cosmic-term") and shutil.which("gpg")),
+                          discovery=secret_references(ROOT, analysis["includes"]))
         elif args.action in ("vault-edit", "vault-create"):
             result = edit_vault(create=args.action == "vault-create")
         elif args.action == "targets":

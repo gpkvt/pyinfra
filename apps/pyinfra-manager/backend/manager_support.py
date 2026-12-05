@@ -416,20 +416,6 @@ def literal_kind(value):
     return None
 
 
-def supported_locales(path=Path("/usr/share/i18n/SUPPORTED")):
-    """Read the distribution's generatable UTF-8 locales, not just installed ones."""
-    try:
-        lines = path.read_text(encoding="utf-8").splitlines()
-    except FileNotFoundError:
-        return ["C.UTF-8"]
-    return sorted({"C.UTF-8"} | {
-        fields[0] for line in lines if len(fields := line.split()) == 2
-        and fields[1] == "UTF-8"
-        and re.fullmatch(r"[a-zA-Z0-9_@.-]+", fields[0])
-        and fields[0].upper().endswith("UTF-8")
-    })
-
-
 def secret_reference(node, aliases):
     """Recognize literal secret access without evaluating tasks."""
     if isinstance(node, ast.Name):
@@ -472,7 +458,7 @@ def aliased_secret_references(tree):
     return observed
 
 
-def secret_references(root):
+def secret_references(root, sources=()):
     """Report example paths and literal task references, never values."""
     result = {"example": [], "tasks": {}, "settings": {}, "warnings": []}
 
@@ -484,13 +470,14 @@ def secret_references(root):
         elif prefix:
             yield ".".join(prefix)
 
-    example = root / "secrets.json.gpg.example"
+    example = root / "secrets.json.example"
     if example.is_file() and not example.is_symlink():
         try:
             result["example"] = sorted(paths(json.loads(example.read_text(encoding="utf-8"))))
         except (ValueError, OSError, RecursionError):
             result["warnings"].append("Unable to read example schema")
-    for path in sorted((root / "tasks").rglob("*.py")):
+    for relative in sorted(set(sources)):
+        path = root / relative
         if path.is_symlink() or not path.resolve().is_relative_to(root):
             continue
         try:

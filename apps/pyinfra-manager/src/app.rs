@@ -133,11 +133,6 @@ fn discover_project() -> Option<(PathBuf, [String; 2])> {
     if let Ok(path) = std::env::current_dir() {
         candidates.push(path);
     }
-    if let Ok(executable) = std::env::current_exe()
-        && let Some(parent) = executable.parent()
-    {
-        candidates.push(parent.to_path_buf());
-    }
     for candidate in candidates {
         for ancestor in candidate.ancestors() {
             if let Ok(canonical) = ancestor.canonicalize() {
