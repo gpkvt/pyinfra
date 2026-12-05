@@ -6,6 +6,8 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ## [05.12.2026]
 
+- Expand local AI setup and troubleshooting guidance; move graphical acceptance checks to development documentation.
+
 ### Fixed
 
 - Pass individual exact host limits to pyinfra rather than comma-separated selectors or ambiguous group names; exercise the actual CLI against a disposable local target.

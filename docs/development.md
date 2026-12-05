@@ -182,3 +182,27 @@ The tmux task schedules plugin installation and updates as pyinfra operations af
 This repository publishes GitHub Releases from semantic-version tags; it is
 not packaged for PyPI. Follow the [release guide](releasing.md) to prepare the
 changelog, tag a release commit and publish the generated release notes.
+
+## Manager graphical acceptance checks
+
+Build and install using the [Manager build instructions](pyinfra-manager.md#building-locally).
+Use a disposable project with an explicitly isolated target; do not test
+deployment against a personal or production system.
+
+- Open an independent project with custom inventory and deployment filenames.
+  Switch to another project, reopen the first, and restart Manager to verify
+  the correct entrypoints are restored.
+- Confirm a project without data directories or task includes can still preview
+  a full deployment. Dynamic inventory warnings must appear when selection is
+  unavailable.
+- Check Overview, Settings and Deploy for recursive literal includes, observed
+  and inferred references, and read-only unsupported settings. Save an ordinary
+  literal, repeat without changes, and verify unrelated files remain untouched.
+- With no local model configured, verify ordinary discovery, settings and preview
+  remain usable. With a trusted local model configured, generate and refresh
+  a project summary and cancel an inference. Confirm previously displayed
+  deployment output remains available.
+- On the isolated target, preview an intentionally failing operation and inspect
+  its exit status and advisory signals. Explicitly request a local AI explanation
+  and verify it is separate from the deployment log. Check that applying still
+  requires confirmation and that cancellation never implies rollback.

@@ -183,50 +183,174 @@ Deploy combines inventory host selection, task selection, preview, confirmation 
 
 ## Optional local AI analysis
 
-The backend supports opt-in local project summaries, task and setting descriptions,
-and failure explanations. Install a trusted
-llama.cpp `llama-cli` executable and obtain a compatible GGUF model yourself.
-No model is downloaded automatically.
+AI is disabled by default and runs locally on the controller, not on deployment
+targets. No account, API key, server or automatic model download is required.
+
+### Install llama.cpp and choose a model
+
+Install a trusted Linux build of [llama.cpp](https://github.com/ggml-org/llama.cpp)
+that includes the actual `llama-cli` executable. Use a distribution package,
+an [official release](https://github.com/ggml-org/llama.cpp/releases), or follow
+the [upstream build guide](https://github.com/ggml-org/llama.cpp/blob/master/docs/build.md).
+Choose the appropriate CPU or GPU backend and retain its required libraries.
+Add its binary directory to PATH if necessary. Do not run Manager as root.
 
 ```bash
-PYINFRA_MANAGER_MODEL=/absolute/path/model.gguf \
-  python3 apps/pyinfra-manager/backend/manager.py describe-task tasks/system.py
+command -v llama-cli
+llama-cli --version
+llama-cli --help
 ```
 
-The command accepts only catalogued tasks. It sends a bounded Python AST with
-literal values and comments removed, not raw source, to the local executable.
-Identifiers can still disclose project information. Generated descriptions are
-advisory and not used to select or execute tasks. The private cache is under
-`$XDG_CACHE_HOME/pyinfra-manager/descriptions` (default `~/.cache`).
-Inference times out after 90 seconds and reports unavailable inference without
-changing deployment behavior. Cache lookups do not create files; the cache key
-includes model and executable identity, size and modification time. Explicit
-refresh regenerates a suggestion without deleting other entries. On the Deploy and Settings pages, Generate missing AI description generates
-at most one missing description per click and reports its actual status, including
-timeouts or unavailable inference. Cached suggestions are included in
-normal search; existing documentation takes precedence. Settings inference uses
-only the setting identifier, never its configured value. Real-model quality
-has not yet been benchmarked.
+Manager needs a real executable on PATH, not a shell alias, Ollama server or
+OpenAI-compatible endpoint. The build must support `--no-display-prompt`,
+`--simple-io`, `--no-conversation` and an 8192-token context.
 
-Overview reports model availability and provides an explicit project analysis
-and refresh action. The project summary receives an anonymous, bounded include
-graph, counts of observed/inferred configuration references, known pyinfra
-operation modules and fixed documentation-topic labels. It does not receive
-file names, arbitrary identifiers, source literals, documentation text, host
-names or configuration values. The model sees only the local controller's
-sanitized evidence, and output is advisory.
+Download a compatible single-file GGUF instruction-tuned model from a trusted
+publisher, for example through the
+[GGUF model catalog](https://huggingface.co/models?library=gguf).
+Check its license, provenance, architecture and published checksums.
+Store models outside Git, for example under
+`$HOME/.local/share/pyinfra-manager/models/`.
 
-After a failed deployment, Deploy offers an explicit local AI explanation.
-Only the preview/apply mode and allowlisted failure classifications are sent
-to inference; raw stdout/stderr remain local and are displayed separately.
-Both successful and failed runs display the structured advisory analysis.
-The model is never required for discovery, settings, preview or apply.
+Start with a small 1–3B instruction-tuned model, preferably Q4_K_M quantized.
+A 7–8B quantized model may improve descriptions but requires more memory and
+can exceed the CPU inference timeout. These are starting points, not benchmarked
+recommendations. Memory requirements exceed the model file size because of
+context and runtime buffers. Prefer models supporting at least 8192 context
+tokens and concise answers rather than long reasoning traces.
 
-Cancel local operation stops an in-progress inference process group and waits
-for the backend to exit. Deployment cancellation sends an interrupt to the
-local process group; it does not roll back applied changes or guarantee that
-remote commands stop. Verify target state before retrying an interrupted run.
-The COSMIC controller uses the system `/bin/kill` utility for cancellation.
+### Configure and launch
+
+Replace `model.gguf` with the downloaded filename. From the toolkit checkout:
+
+```bash
+export PYINFRA_MANAGER_MODEL="$HOME/.local/share/pyinfra-manager/models/model.gguf"
+test -r "$PYINFRA_MANAGER_MODEL"
+python3 apps/pyinfra-manager/backend/manager.py model-status
+python3 apps/pyinfra-manager/backend/manager.py describe-task tasks/system.py
+```
+
+The model path must be absolute after tilde expansion, exist and end in
+`.gguf`. A status of `ready` confirms path availability, not successful
+model loading. The description command should return a nonempty suggestion
+with status `generated` or `cached`; it does not deploy anything.
+
+Launch Manager from the same terminal:
+
+```bash
+pyinfra-manager
+```
+
+The app inherits its launch environment. An export in a terminal does not
+change an existing process or necessarily reach the COSMIC launcher.
+For persistent terminal use, add the export and any PATH entry to your shell
+startup configuration. For desktop launches, configure the desktop session
+environment or a personal launcher wrapper that exports the variable before
+executing Manager. Restart Manager after changing the environment.
+
+To disable AI for a launch, use:
+
+```bash
+env -u PYINFRA_MANAGER_MODEL pyinfra-manager
+```
+
+### Use AI in Manager
+
+| Page | Action | Purpose |
+| --- | --- | --- |
+| Overview | Refresh model status | Check engine and model availability. |
+| Overview | Analyze project with local AI | Summarize anonymous static project evidence. |
+| Overview | Refresh AI analysis | Regenerate the project summary. |
+| Deploy / Settings | Generate missing AI description | Generate at most one eligible missing description per click. |
+| Deploy, after failure | Explain last failure with local AI | Suggest possible causes from recognized failure categories. |
+| Deploy, after failure | Refresh failure explanation | Regenerate the explanation. |
+| During inference | Cancel local operation | Stop the local inference process group and wait for exit. |
+
+Existing documentation takes precedence over generated descriptions. Cached
+suggestions are searchable. AI is advisory: verify suggestions against static
+analysis, actual configuration, source and deployment output. It does not
+select targets, authorize tasks, edit settings, access a vault or execute
+recommendations. It cannot inspect live target state.
+
+### Backend commands
+
+Run from the toolkit checkout with the model environment configured.
+For independent projects, use the variables described in
+[Project discovery and static analysis](#project-discovery-and-static-analysis).
+
+```bash
+backend=apps/pyinfra-manager/backend/manager.py
+python3 "$backend" model-status
+python3 "$backend" project-analysis
+python3 "$backend" project-advice
+python3 "$backend" project-advice --refresh
+python3 "$backend" description-catalog tasks
+python3 "$backend" generate-description tasks
+python3 "$backend" generate-description settings
+```
+
+Static analysis and cache-only catalog lookups do not invoke inference.
+Try a failure explanation without running a deployment using synthetic evidence:
+
+```bash
+python3 "$backend" explain-deployment \
+  '{"successful":false,"mode":"preview","failure_signals":["connection"]}'
+```
+
+Supported failure signals: `connection`, `authentication`, `network`,
+`package_lock`, `timeout`. An empty list means no recognized signal.
+Explanations are hypotheses, not confirmed diagnoses.
+
+### Privacy and performance
+
+| Inference | Input supplied to the executable |
+| --- | --- |
+| Task description | Bounded Python syntax tree with literals and comments removed; identifiers can reveal project information. |
+| Setting description | Setting identifier only, never its configured value. |
+| Project summary | Anonymous include graph, reference counts, known operation categories and fixed documentation-topic labels. No raw documentation, paths, hostnames or configuration values. |
+| Failure explanation | Preview/apply mode and allowlisted failure classifications, never raw logs. |
+
+The engine runs with a limited environment in a private cache directory,
+not an operating-system sandbox. Trust the engine and dependencies; arbitrary
+executables are not guaranteed to be network-isolated. Prompts are process
+arguments and may be visible through local process inspection.
+
+The cache is under `${XDG_CACHE_HOME:-$HOME/.cache}/pyinfra-manager/descriptions`.
+It must be owned by the current user, not be a symlink and have no group or
+other permissions. Cache-only lookups do not create files. Changes to the
+prompt, model or executable identity, size or modification time invalidate
+the corresponding cache key. Disabling AI does not delete cached entries.
+
+Each inference starts a local process with a 90-second timeout and an
+8192-token context. Manager does not expose controls for changing context,
+GPU offload, threads or timeout. Choose a smaller compatible model or faster
+engine build if inference is too slow. Normal page loading does not generate
+new descriptions automatically.
+
+### Troubleshooting
+
+| Status | Action |
+| --- | --- |
+| `disabled` | Export the model variable before launch. |
+| `unavailable` | Check model path, PATH, permissions and required libraries. |
+| `ready` but inference fails | Test the model and engine directly. Readiness is not a model-load test. |
+| `timeout` | Try a smaller model or faster compatible build. |
+| `invalid-output` | Check CLI compatibility and whether the model produces short nonempty output. |
+| `unsafe-cache` | Inspect ownership and permissions; do not follow unexpected symlinks or weaken permissions. |
+| `not-cached` | Request generation explicitly. |
+| `cached` / `generated` | A cached or newly generated suggestion is available. |
+| `complete` | No eligible missing descriptions remain. |
+
+For a direct engine smoke test with a synthetic prompt:
+
+```bash
+llama-cli -m "$PYINFRA_MANAGER_MODEL" -p "Describe a dry run in one sentence." \
+  -n 96 -c 8192 --no-display-prompt --simple-io --no-conversation
+```
+
+Real-model quality and hardware performance have not yet been benchmarked.
+
+## Project discovery and static analysis
 
 Alternative conventional entrypoints are supported: `hosts.py` for inventory,
 `deployment.py` or `site.py` for deployment. Standard filenames take precedence;
@@ -247,28 +371,3 @@ Deployment results also contain a structured advisory `analysis` object with
 return-code status, recognized failure categories and explicitly reported
 numeric change counters. Unknown output is not interpreted as zero changes.
 Raw deployment output is not sent to the model by this analyzer.
-
-
-## Graphical acceptance checks
-
-Build and install from the integrated branch using the Makefile commands above.
-Use a disposable project with an explicitly isolated target; do not test
-deployment against a personal or production system.
-
-- Open an independent project with custom inventory and deployment filenames.
-  Switch to another project, reopen the first, and restart Manager to verify
-  the correct entrypoints are restored.
-- Confirm a project without data directories or task includes can still preview
-  a full deployment. Dynamic inventory warnings must appear when selection is
-  unavailable.
-- Check Overview, Settings and Deploy for recursive literal includes, observed
-  and inferred references, and read-only unsupported settings. Save an ordinary
-  literal, repeat without changes, and verify unrelated files remain untouched.
-- With no local model configured, verify ordinary discovery, settings and preview
-  remain usable. With a trusted local model configured, generate and refresh
-  a project summary and cancel an inference. Confirm previously displayed
-  deployment output remains available.
-- On the isolated target, preview an intentionally failing operation and inspect
-  its exit status and advisory signals. Explicitly request a local AI explanation
-  and verify it is separate from the deployment log. Check that applying still
-  requires confirmation and that cancellation never implies rollback.
