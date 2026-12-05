@@ -17,19 +17,14 @@ import subprocess
 import sys
 import tempfile
 import time
-from zoneinfo import available_timezones
 
 from manager_support import (
     assignment_index, exact_host_limits, failure_advice, initialize_data_file, literal_dependencies, literal_kind, local_description,
     model_status, project_advice, project_dependencies, readonly_settings, safe_data_directory,
-    secret_references, sensitive_setting, single_assignment_value, supported_locales,
+    secret_references, sensitive_setting, single_assignment_value,
 )
 
-ROOT = Path(os.environ["PYINFRA_MANAGER_PROJECT"]).resolve() if "PYINFRA_MANAGER_PROJECT" in os.environ else Path(__file__).resolve().parents[3]
-CONFIG_FILES = {
-    "local": ("group_data/@local.py.example", "group_data/@local.py"),
-    "workstation": ("group_data/workstation.py.example", "group_data/workstation.py"),
-}
+ROOT = Path(os.environ["PYINFRA_MANAGER_PROJECT"]).resolve() if "PYINFRA_MANAGER_PROJECT" in os.environ else Path.cwd().resolve()
 
 
 class ManagerError(Exception):
@@ -39,7 +34,6 @@ class ManagerError(Exception):
 def config_files():
     """Discover existing data files and examples without following symlinks."""
     result = {}
-    aliases = {relative: key for key, (_, relative) in CONFIG_FILES.items()}
     roots = {ROOT}
     try:
         inventory = project_entrypoints(("inventory",))["inventory"]
@@ -62,13 +56,12 @@ def config_files():
             else:
                 continue
             relative = target.relative_to(ROOT).as_posix()
-            key = aliases.get(relative, relative)
-            result[key] = (relative + ".example", relative)
+            result[relative] = (relative + ".example", relative)
     return result
 
 
 def _safe_config_path(key: str) -> Path:
-    entries = config_files() | CONFIG_FILES
+    entries = config_files()
     if key not in entries:
         raise ManagerError(f"Unknown configuration file: {key}")
     _, relative = entries[key]
@@ -161,67 +154,6 @@ def save_config(key: str, source: str) -> bool:
     return True
 
 
-# Only ordinary, explicitly supported scalar settings are editable here.
-EDITABLE_SETTINGS = {
-    "hostname": str,
-    "timezone": str,
-    "locale": str,
-    "editor": str,
-    "visual_editor": str,
-    "zsh": bool,
-    "tmux": bool,
-    "powerline": bool,
-}
-
-
-def edit_scalar_setting(name: str, raw: str) -> bool:
-    """Replace one existing literal assignment without rewriting other source."""
-    expected = EDITABLE_SETTINGS.get(name)
-    if expected is None:
-        raise ManagerError("Unsupported structured setting")
-    source = read_config("local")
-    tree = ast.parse(source)
-    matches = [
-        node.value for node in tree.body
-        if isinstance(node, ast.Assign) and len(node.targets) == 1
-        and isinstance(node.targets[0], ast.Name) and node.targets[0].id == name
-    ]
-    if len(matches) != 1 or not isinstance(matches[0], ast.Constant):
-        raise ManagerError("Setting is missing or not a unique literal; use the external editor")
-    node = matches[0]
-    if not isinstance(node.value, expected):
-        raise ManagerError("Setting has an unsupported type; use the external editor")
-    if expected is bool:
-        if raw.lower() not in ("true", "false"):
-            raise ManagerError("Enter true or false")
-        value = raw.lower() == "true"
-    else:
-        value = raw
-    if value == node.value:
-        return False
-    # AST offsets count UTF-8 bytes, not Unicode characters.
-    lines = source.encode("utf-8").splitlines(keepends=True)
-    start = sum(map(len, lines[:node.lineno - 1])) + node.col_offset
-    end = sum(map(len, lines[:node.end_lineno - 1])) + node.end_col_offset
-    encoded = source.encode("utf-8")
-    updated = (encoded[:start] + repr(value).encode("utf-8") + encoded[end:]).decode("utf-8")
-    return save_config("local", updated)
-
-
-def scalar_settings() -> dict[str, object]:
-    """Report only supported literal settings; never execute configuration."""
-    tree = ast.parse(read_config("local"))
-    result = {}
-    for node in tree.body:
-        if isinstance(node, ast.Assign) and len(node.targets) == 1:
-            target = node.targets[0]
-            if (isinstance(target, ast.Name) and isinstance(node.value, ast.Constant)
-                    and isinstance(node.value.value, EDITABLE_SETTINGS.get(target.id, ()))):
-                result[target.id] = node.value.value
-    return result
-
-
-
 def discover_literal_settings(source, scope):
     """Walk unique literal assignments and dictionaries, preserving source paths."""
     tree = ast.parse(source)
@@ -289,15 +221,6 @@ def settings_schema():
 
 
 
-def system_choices(spec):
-    """Provide local system choices for the two system-backed fields."""
-    if spec["scope"] in CONFIG_FILES and spec["path"] == "timezone":
-        return sorted(available_timezones())
-    if spec["scope"] in CONFIG_FILES and spec["path"] == "locale":
-        return supported_locales()
-    return spec.get("choices") or None
-
-
 def setting_node(tree, path):
     """Locate a unique assignment and literal dictionary path without evaluating code."""
     name, *keys = path.split(".")
@@ -359,11 +282,6 @@ def setting_catalog():
                     row["value"] = setting_value(spec, ast.literal_eval(node))
             except (ManagerError, ValueError, TypeError):
                 row.update(editable=False, value=None, present=True)
-        choices = system_choices(spec)
-        if choices is not None:
-            row.update(kind="choice", choices=choices)
-            if row["value"] is not None and row["value"] not in choices:
-                row["description"] += " Current value is not in the local catalog."
         result.append(row)
     for scope, tree in trees.items():
         if tree is not None:
@@ -447,9 +365,6 @@ def save_settings(changes):
         if actual != change["expected"] or (node is not None) != change["present"]:
             raise ManagerError("Configuration changed externally; reload settings")
         value = setting_value(spec, change["value"])
-        choices = system_choices(spec)
-        if choices is not None and value != actual and value is not None and value not in choices:
-            raise ManagerError(f"Choose a supported {spec['label']} from the local catalog")
         sources[scope] = replace_setting(sources[scope], spec, value)
     for scope, source in sources.items():
         validate_config(source, scope)
@@ -891,15 +806,11 @@ def main() -> int:
     sub.add_parser("vault-capabilities")
     sub.add_parser("vault-edit")
     sub.add_parser("vault-create")
-    sub.add_parser("scalar-settings")
     sub.add_parser("settings-catalog")
     sub.add_parser("config-files")
     sub.add_parser("validate-all-config")
     batch = sub.add_parser("save-settings")
     batch.add_argument("changes")
-    edit = sub.add_parser("edit-setting")
-    edit.add_argument("name", choices=EDITABLE_SETTINGS)
-    edit.add_argument("value")
     initialize = sub.add_parser("init-config")
     initialize.add_argument("--key")
     backup = sub.add_parser("backup-config")
@@ -946,10 +857,6 @@ def main() -> int:
             result = description_catalog("settings")
         elif args.action == "save-settings":
             result = {"changed": save_settings(json.loads(args.changes))}
-        elif args.action == "scalar-settings":
-            result = scalar_settings()
-        elif args.action == "edit-setting":
-            result = {"changed": edit_scalar_setting(args.name, args.value)}
         elif args.action == "vault-status":
             result = vault_status()
         elif args.action == "vault-capabilities":
