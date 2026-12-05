@@ -656,6 +656,7 @@ fn analysis_paths(analysis: &Value, section: &str, key: &str) -> Vec<String> {
 fn analysis_summary(analysis: &Value) -> String {
     let mut lines = Vec::new();
     for (section, heading) in [
+        ("declared_tasks", "Project-declared selectable tasks"),
         ("includes", "Literal includes"),
         ("references", "Observed configuration references"),
         ("inferred_references", "Inferred alias references"),

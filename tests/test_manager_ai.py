@@ -51,17 +51,17 @@ def test_inference_retries_only_rejected_mode_options(monkeypatch, tmp_path):
         calls.append(command[-1])
         assert kwargs["stdin"] == subprocess.DEVNULL
         assert kwargs["timeout"] <= 90
-        if command[-1] in ("--no-conversation", "-no-cnv"):
+        if command[-1] in ("--single-turn", "-st"):
             return subprocess.CompletedProcess(command, 1, "", f"error: invalid argument: {command[-1]}")
-        assert command[-1] == "--single-turn"
+        assert command[-1] == "--no-conversation"
         return subprocess.CompletedProcess(command, 0, "Inference works.", "")
 
     monkeypatch.setattr(support.subprocess, "run", run)
     assert support.ai_setup_test(str(model))["status"] == "generated"
-    assert calls == ["--no-conversation", "-no-cnv", "--single-turn"]
+    assert calls == ["--single-turn", "-st", "--no-conversation"]
 
     def fail(command, **_kwargs):
-        assert command[-1] == "--no-conversation"
+        assert command[-1] == "--single-turn"
         return subprocess.CompletedProcess(command, 7, "", "synthetic-private-28391")
 
     monkeypatch.setattr(support.subprocess, "run", fail)
@@ -70,3 +70,49 @@ def test_inference_retries_only_rejected_mode_options(monkeypatch, tmp_path):
     assert result["exit_code"] == 7
     assert "synthetic-private-28391" not in repr(result)
     assert result["detail"]
+
+
+def test_setup_accepts_long_generated_output_but_not_startup_only(monkeypatch, tmp_path):
+    """Check a real answer rather than applying the description length limit."""
+    import subprocess  # pylint: disable=import-outside-toplevel
+    import manager_support as support  # pylint: disable=import-outside-toplevel
+    model = tmp_path / "model.gguf"
+    model.touch()
+    executable = tmp_path / "llama-cli"
+    executable.touch()
+    cache = tmp_path / "cache"
+    monkeypatch.setenv("XDG_CACHE_HOME", str(cache))
+    monkeypatch.setattr(support, "llama_command", lambda: (str(executable),))
+    banner = "Model information. " * 40
+    output = banner + "Inference works."
+
+    def run(command, **kwargs):
+        assert kwargs["timeout"] <= 90
+        return subprocess.CompletedProcess(command, 0, output, "")
+
+    monkeypatch.setattr(support.subprocess, "run", run)
+    assert support.ai_setup_test(str(model)) == {"status": "generated", "description": ""}
+    assert not list(cache.rglob("*.json"))
+    assert support.local_advice("Describe a task.", model_name=str(model))["status"] == "invalid-output"
+    for output in (banner, "Reply with two words: inference followed by works.", "", "invalid\x00text"):
+        assert support.ai_setup_test(str(model))["status"] == "invalid-output"
+
+
+def test_model_discovery_respects_empty_override_and_aliases(monkeypatch, tmp_path):
+    """An override remains authoritative; aliases do not hide the recommended file."""
+    import manager_support as support  # pylint: disable=import-outside-toplevel
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    monkeypatch.setenv("PYINFRA_MANAGER_MODEL", "")
+    directory = support.model_directory()
+    directory.mkdir(parents=True)
+    model = directory / support.MODEL_FILENAME
+    model.write_bytes(b"GGUF" + (3).to_bytes(4, "little") + (1).to_bytes(8, "little") + bytes(8) + b"tensor")
+    (directory / "alias.gguf").symlink_to(model)
+    monkeypatch.setattr(support, "model_download_status", lambda: {"download_ready": True})
+    status = support.ai_setup_status()
+    assert status["model"] == ""
+    assert status["override"]
+    assert status["status"] == "disabled"
+    assert len(status["models"]) == 1
+    assert status["models"][0]["recommended"]
+    assert not status["download_ready"]
