@@ -28,7 +28,7 @@
 5. Select one or more enabled hosts under **Deploy** and review **Preview (dry-run)** output.
    Applying changes is a separate two-step action.
 
-The Deploy page supports selecting one or more independently supported tasks from a grouped popup picker with an integrated search and immediately visible results. Preview is read-only and apply requires confirmation on Deploy. All configured tasks is the default for a newly opened project; choosing individual tasks switches to partial deployment. Configuration gates and initialization remain in effect. Docker services use the existing dispatcher and configured Docker/Sablier prerequisites. Partial runs exclude cleanup unless explicitly selected, and exclude manual bookmark synchronization; unconfigured services remain gated. The catalog marks supported paths with `selectable`.
+The Deploy page supports selecting one or more independently supported tasks from a grouped popup picker with an integrated search and immediately visible results. Preview passes pyinfra's `--dry` flag and apply requires confirmation on Deploy. Arbitrary project Python can run during pyinfra preparation, so only preview trusted projects; Manager cannot guarantee that third-party Python has no side effects. All configured tasks is the default for a newly opened project; choosing individual tasks switches to partial deployment. Configuration gates and initialization remain in effect. Docker services use the existing dispatcher and configured Docker/Sablier prerequisites. Partial runs exclude cleanup unless explicitly selected, and exclude manual bookmark synchronization; unconfigured services remain gated. The catalog marks supported paths with `selectable`.
 
 Inventory groups are discovered from literal host lists (including host/options
 tuples) and the repository's standard production comprehension without executing
@@ -66,9 +66,9 @@ to make changes.
 
 ## Settings and backups
 
-Settings discovers literal values in Python files under `group_data/` and `host_data/`. Examples provide defaults; missing or computed settings are not automatically inserted into existing files. Obvious credential names and values are excluded, but heuristic detection cannot identify every possible secret.
+Settings discovers literal values in Python files under `group_data/` and `host_data/` in the project root and selected inventory's directory. Separate files are shown independently. Examples provide defaults; missing or computed settings are not automatically inserted into existing files. Computed, conditional, ambiguous and unsupported settings are shown as read-only names with no values, and ordinary annotated literal assignments can be edited. The backend rejects write requests for read-only entries. Obvious credential names and values are excluded, but heuristic detection cannot identify every possible secret.
 
-Settings uses searchable groups and consistently sized controls. Timezone choices
+Settings uses searchable groups and consistently sized controls. For the legacy toolkit local/workstation scopes, timezone choices
 come from the local IANA timezone database; locale choices come from the
 distribution's supported UTF-8 locale list (not just already-generated locales).
 If the locale list is unavailable, only C.UTF-8 is offered. Existing values
@@ -78,9 +78,9 @@ input, one entry per line; commas and quotes are literal characters. Changes
 are staged until Save changes. Computed or commented lists require the external
 editor to preserve source formatting.
 
-Missing files are initialized from tracked `.example` templates without
-overwriting existing files. Before opening a file in an external editor, the
-backend creates a timestamped mode-`0600` backup under
+A selected missing file is initialized from its `.example` template without
+overwriting existing files or initializing unrelated templates. Before opening
+a file in an external editor, the backend creates a timestamped mode-`0600` backup under
 `$XDG_STATE_HOME/pyinfra-manager/backups` (or
 `~/.local/state/pyinfra-manager/backups`). Python syntax validation is
 available from the settings page. Configuration is never evaluated by the
@@ -92,7 +92,7 @@ Git. Deployment output may contain sensitive host details and is kept local.
 
 ## Safety model
 
-- Dry-run is the default; applying changes requires an explicit second action.
+- Dry-run is the default; applying changes requires an explicit second action. Static discovery does not execute project Python, but pyinfra preview does; only run trusted projects.
 - Only hosts discovered from supported literal inventory groups or the toolkit enabled-host mapping are accepted.
   Select individual hosts, inventory groups or All enabled hosts; an empty selection cannot run.
   All requested hosts are validated again before execution.
@@ -199,7 +199,8 @@ Inference times out after 90 seconds and reports unavailable inference without
 changing deployment behavior. Cache lookups do not create files; the cache key
 includes model and executable identity, size and modification time. Explicit
 refresh regenerates a suggestion without deleting other entries. On the Deploy and Settings pages, Generate missing AI description generates
-at most one missing description per click. Cached suggestions are included in
+at most one missing description per click and reports its actual status, including
+timeouts or unavailable inference. Cached suggestions are included in
 normal search; existing documentation takes precedence. Settings inference uses
 only the setting identifier, never its configured value. Real-model quality
 has not yet been benchmarked.
@@ -226,7 +227,7 @@ The COSMIC controller uses the system `/bin/kill` utility for cancellation.
 
 Alternative conventional entrypoints are supported: `hosts.py` for inventory,
 `deployment.py` or `site.py` for deployment. Standard filenames take precedence;
-ambiguous alternatives are rejected unless explicitly selected. For standalone backend use, set `PYINFRA_MANAGER_PROJECT` to the project root and `PYINFRA_MANAGER_INVENTORY` / `PYINFRA_MANAGER_DEPLOYMENT` to the chosen Python paths. Paths escaping the project (including symlinks) are rejected. Discovery never imports project Python. Projects without `group_data/`, `host_data/` or `tasks/` can use full deployment; the corresponding settings and task lists remain empty. Dynamic inventories that cannot be discovered statically require the pyinfra CLI. Independent task selection and vault editing require the respective supported toolkit protocols.
+ambiguous alternatives are rejected unless explicitly selected. For standalone backend use, set `PYINFRA_MANAGER_PROJECT` to the project root and `PYINFRA_MANAGER_INVENTORY` / `PYINFRA_MANAGER_DEPLOYMENT` to the chosen Python paths. Paths escaping the project (including symlinks) are rejected. Discovery never imports project Python. Projects without `group_data/`, `host_data/` or `tasks/` can use full deployment; the corresponding settings and task lists remain empty. Dynamic inventories that cannot be discovered statically require the pyinfra CLI. Literal disabled-host declarations are respected; an unresolved disabled-host declaration blocks deployment selection. Independent task selection and vault editing require the respective supported toolkit protocols.
 
 The read-only `project-analysis` command starts at the selected deployment
 entrypoint, follows literal Python includes recursively (including file-relative
@@ -243,3 +244,28 @@ Deployment results also contain a structured advisory `analysis` object with
 return-code status, recognized failure categories and explicitly reported
 numeric change counters. Unknown output is not interpreted as zero changes.
 Raw deployment output is not sent to the model by this analyzer.
+
+
+## Graphical acceptance checks
+
+Build and install from the integrated branch using the Makefile commands above.
+Use a disposable project with an explicitly isolated target; do not test
+deployment against a personal or production system.
+
+- Open an independent project with custom inventory and deployment filenames.
+  Switch to another project, reopen the first, and restart Manager to verify
+  the correct entrypoints are restored.
+- Confirm a project without data directories or task includes can still preview
+  a full deployment. Dynamic inventory warnings must appear when selection is
+  unavailable.
+- Check Overview, Settings and Deploy for recursive literal includes, observed
+  and inferred references, and read-only unsupported settings. Save an ordinary
+  literal, repeat without changes, and verify unrelated files remain untouched.
+- With no local model configured, verify ordinary discovery, settings and preview
+  remain usable. With a trusted local model configured, generate and refresh
+  a project summary and cancel an inference. Confirm previously displayed
+  deployment output remains available.
+- On the isolated target, preview an intentionally failing operation and inspect
+  its exit status and advisory signals. Explicitly request a local AI explanation
+  and verify it is separate from the deployment log. Check that applying still
+  requires confirmation and that cancellation never implies rollback.

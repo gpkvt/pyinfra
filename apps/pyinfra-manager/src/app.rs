@@ -2,6 +2,8 @@
 use cosmic::iced::Length;
 use cosmic::prelude::*;
 use cosmic::widget;
+use std::io::Write;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::PathBuf;
 use std::process::{Output, Stdio};
 
@@ -79,6 +81,9 @@ fn save_project(
 ) -> Result<(), String> {
     let parent = file.parent().ok_or("Invalid configuration path")?;
     std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    if file.is_symlink() {
+        return Err("Refusing to overwrite symlinked project preferences".into());
+    }
     let mut data = saved_projects(file);
     if !data["projects"].is_object() {
         data["projects"] = serde_json::json!({});
@@ -86,10 +91,28 @@ fn save_project(
     data["last"] = serde_json::json!(root);
     data["projects"][root.to_string_lossy().as_ref()] = serde_json::json!(entries);
     let source = serde_json::to_string_pretty(&data).map_err(|error| error.to_string())?;
-    if std::fs::read_to_string(file).ok().as_deref() != Some(source.as_str()) {
-        std::fs::write(file, source).map_err(|error| error.to_string())?;
+    if std::fs::read_to_string(file).ok().as_deref() == Some(source.as_str()) {
+        return Ok(());
     }
-    Ok(())
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|error| error.to_string())?
+        .as_nanos();
+    let temporary = parent.join(format!(".repository.{}.{nonce}", std::process::id()));
+    let mut stream = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&temporary)
+        .map_err(|error| error.to_string())?;
+    let result = stream
+        .write_all(source.as_bytes())
+        .and_then(|_| stream.sync_all())
+        .and_then(|_| std::fs::rename(&temporary, file));
+    if result.is_err() {
+        let _ = std::fs::remove_file(temporary);
+    }
+    result.map_err(|error| error.to_string())
 }
 
 fn discover_project() -> Option<(PathBuf, [String; 2])> {
@@ -97,15 +120,15 @@ fn discover_project() -> Option<(PathBuf, [String; 2])> {
     if let Some(path) = std::env::var_os("PYINFRA_REPOSITORY") {
         candidates.push(PathBuf::from(path));
     }
-    let file = project_config_file();
-    if let Some(file) = &file
-        && let Ok(source) = std::fs::read_to_string(file)
-    {
-        if let Some(last) = saved_projects(file)["last"].as_str() {
-            candidates.push(PathBuf::from(last));
-        } else {
-            candidates.push(PathBuf::from(source.trim()));
-        }
+    let source = project_config_file().and_then(|file| std::fs::read_to_string(file).ok());
+    let preferences: Value = source
+        .as_ref()
+        .and_then(|value| serde_json::from_str(value).ok())
+        .unwrap_or(Value::Null);
+    if let Some(last) = preferences["last"].as_str() {
+        candidates.push(PathBuf::from(last));
+    } else if let Some(source) = source.filter(|value| !value.trim().is_empty()) {
+        candidates.push(PathBuf::from(source.trim()));
     }
     if let Ok(path) = std::env::current_dir() {
         candidates.push(path);
@@ -118,10 +141,10 @@ fn discover_project() -> Option<(PathBuf, [String; 2])> {
     for candidate in candidates {
         for ancestor in candidate.ancestors() {
             if let Ok(canonical) = ancestor.canonicalize() {
-                let entries = file
-                    .as_ref()
-                    .map(|file| remembered_entries(file, &canonical))
-                    .unwrap_or_default();
+                let entries = serde_json::from_value(
+                    preferences["projects"][canonical.to_string_lossy().as_ref()].clone(),
+                )
+                .unwrap_or_default();
                 if let Ok(root) = repository_root(&canonical, &entries) {
                     return Some((root, entries));
                 }
@@ -296,6 +319,9 @@ fn setting_text(setting: &Value) -> String {
 }
 
 fn setting_edit_value(setting: &Value, raw: &str) -> Result<Value, String> {
+    if setting["editable"].as_bool() != Some(true) {
+        return Err("Read-only setting; use the external editor".into());
+    }
     let kind = setting["kind"].as_str().unwrap_or("");
     if raw.is_empty() && setting["default"].is_null() {
         return Ok(Value::Null);
@@ -596,7 +622,12 @@ async fn open_settings(
     relative: String,
 ) -> Result<String, String> {
     let root = repository_root(&PathBuf::from(&project), &entries)?;
-    backend(project.clone(), entries.clone(), vec!["init-config".into()]).await?;
+    backend(
+        project.clone(),
+        entries.clone(),
+        vec!["init-config".into(), "--key".into(), key.clone()],
+    )
+    .await?;
     backend(project, entries, vec!["backup-config".into(), key]).await?;
     Command::new("xdg-open")
         .arg(root.join(relative))
@@ -638,7 +669,9 @@ impl AppModel {
     }
 
     fn execute(&mut self, page: Page, args: Vec<String>) -> Task<cosmic::Action<Message>> {
-        let inference = args.first().is_some_and(|arg| arg == "description-catalog");
+        let inference = args
+            .first()
+            .is_some_and(|arg| arg == "generate-description");
         let cancel = self.begin_operation(
             if inference {
                 "Generating local AI description…"
@@ -653,8 +686,11 @@ impl AppModel {
         Task::perform(
             async move {
                 let value = backend_with_cancel(project, entries, args, cancel).await?;
-                if value.is_array() {
-                    Ok("Description analysis completed. Cached suggestions are shown where available.".into())
+                if value["description_catalog"].as_bool() == Some(true) {
+                    Ok(format!(
+                        "Description analysis: {}.",
+                        value["status"].as_str().unwrap_or("unknown")
+                    ))
                 } else if let Some(changed) = value["changed"].as_bool() {
                     Ok(if changed {
                         "Settings saved."
@@ -794,6 +830,15 @@ impl AppModel {
             .push(widget::text::heading("Tasks"))
             .push(picker)
             .spacing(spacing.space_s);
+        if !self
+            .catalog
+            .iter()
+            .any(|task| task["selectable"].as_bool() == Some(true))
+        {
+            section = section.push(widget::text::caption(
+                "This project supports full deployment only. Discovered includes are informational.",
+            ));
+        }
         for path in &self.selected {
             if let Some(task) = self.catalog.iter().find(|task| task_path(task) == path) {
                 section = section.push(
@@ -826,11 +871,11 @@ impl AppModel {
     }
 
     fn set_list(&mut self, id: String, items: Vec<String>) {
-        if let Some(setting) = self
-            .settings
-            .iter()
-            .find(|setting| setting["id"].as_str() == Some(&id))
-        {
+        if let Some(setting) = self.settings.iter().find(|setting| {
+            setting["id"].as_str() == Some(&id)
+                && setting["editable"].as_bool() == Some(true)
+                && setting["kind"] == "list"
+        }) {
             if serde_json::json!(items) == setting["value"] {
                 self.setting_edits.remove(&id);
             } else {
@@ -908,7 +953,7 @@ impl AppModel {
             return self.list_control(setting);
         }
         let input: Element<'_, Message> = if setting["editable"].as_bool() != Some(true) {
-            widget::text("Use external editor").into()
+            widget::text("Read-only · use external editor").into()
         } else if kind == "boolean" {
             let name = id.to_owned();
             let choices = vec!["Unset", "Disabled", "Enabled"];
@@ -1259,7 +1304,7 @@ impl cosmic::Application for AppModel {
                 body = body
                     .push(widget::text::title2("Deploy"))
                     .push(widget::text(
-                        "Choose target hosts and the tasks to run. Preview changes before applying.",
+                        "Choose target hosts and tasks. Preview uses pyinfra --dry; only run trusted projects.",
                     ))
                     .push(widget::settings::section().add(self.host_controls()))
                     .push(widget::settings::section().add(self.task_controls()))
@@ -1669,14 +1714,7 @@ impl cosmic::Application for AppModel {
                 } else {
                     "settings"
                 };
-                return self.execute(
-                    self.page,
-                    vec![
-                        "description-catalog".into(),
-                        kind.into(),
-                        "--generate".into(),
-                    ],
-                );
+                return self.execute(self.page, vec!["generate-description".into(), kind.into()]);
             }
             Message::SearchTasks(query) => self.search = query,
             Message::ToggleTaskPicker => {
@@ -1735,11 +1773,9 @@ impl cosmic::Application for AppModel {
             }
             Message::CancelApply => self.confirm_apply = false,
             Message::SettingChanged(name, value) => {
-                if let Some(setting) = self
-                    .settings
-                    .iter()
-                    .find(|item| item["id"].as_str() == Some(&name))
-                {
+                if let Some(setting) = self.settings.iter().find(|item| {
+                    item["id"].as_str() == Some(&name) && item["editable"].as_bool() == Some(true)
+                }) {
                     if value == setting_text(setting) {
                         self.setting_edits.remove(&name);
                     } else {
@@ -1971,7 +2007,7 @@ impl cosmic::Application for AppModel {
                 }
                 let descriptions = result
                     .as_ref()
-                    .is_ok_and(|message| message.starts_with("Description analysis completed."));
+                    .is_ok_and(|message| message.starts_with("Description analysis:"));
                 self.feedback.set(
                     page,
                     result.unwrap_or_else(|error| format!("Error: {error}")),
@@ -2066,6 +2102,17 @@ mod tests {
                 &serde_json::json!({"status": "cached", "description": "Check connection."})
             ),
             "AI suggestion (cached): Check connection."
+        );
+    }
+
+    #[test]
+    fn read_only_setting_cannot_be_converted_to_an_edit() {
+        let readonly = serde_json::json!({"editable": false, "kind": "readonly", "default": null});
+        assert!(setting_edit_value(&readonly, "value").is_err());
+        let ordinary = serde_json::json!({"editable": true, "kind": "text", "default": "old"});
+        assert_eq!(
+            setting_edit_value(&ordinary, "new").expect("ordinary edit"),
+            serde_json::json!("new")
         );
     }
 
@@ -2187,6 +2234,24 @@ mod tests {
         let before = std::fs::read(&file).expect("read preferences");
         super::save_project(&file, &second, &defaults).expect("repeat save");
         assert_eq!(std::fs::read(&file).expect("read preferences"), before);
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            std::fs::metadata(&file)
+                .expect("preferences metadata")
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600
+        );
+        let external = directory.join("external");
+        std::fs::write(&external, "preserve").expect("external file");
+        let link = directory.join("link");
+        std::os::unix::fs::symlink(&external, &link).expect("symlink");
+        assert!(super::save_project(&link, &first, &entries).is_err());
+        assert_eq!(
+            std::fs::read_to_string(external).expect("external content"),
+            "preserve"
+        );
         std::fs::remove_dir_all(directory).expect("remove test directory");
     }
 

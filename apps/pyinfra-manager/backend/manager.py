@@ -20,8 +20,9 @@ import time
 from zoneinfo import available_timezones
 
 from manager_support import (
-    failure_advice, literal_kind, local_description, model_status, project_advice,
-    project_dependencies, sensitive_setting, supported_locales,
+    assignment_index, failure_advice, initialize_data_file, literal_dependencies, literal_kind, local_description,
+    model_status, project_advice, project_dependencies, readonly_settings, safe_data_directory,
+    sensitive_setting, single_assignment_value, supported_locales,
 )
 
 ROOT = Path(os.environ["PYINFRA_MANAGER_PROJECT"]).resolve() if "PYINFRA_MANAGER_PROJECT" in os.environ else Path(__file__).resolve().parents[3]
@@ -39,9 +40,17 @@ def config_files():
     """Discover existing data files and examples without following symlinks."""
     result = {}
     aliases = {relative: key for key, (_, relative) in CONFIG_FILES.items()}
-    for directory in ("group_data", "host_data"):
-        folder = ROOT / directory
-        if folder.is_symlink() or not folder.is_dir():
+    roots = {ROOT}
+    try:
+        inventory = project_entrypoints(("inventory",))["inventory"]
+    except ManagerError:
+        if os.environ.get("PYINFRA_MANAGER_INVENTORY"):
+            raise
+    else:
+        roots.add((ROOT / inventory).parent)
+    folders = {root / name for root in roots for name in ("group_data", "host_data")}
+    for folder in sorted(folders):
+        if not safe_data_directory(ROOT, folder) or not folder.is_dir():
             continue
         for path in sorted(folder.iterdir()):
             if path.is_symlink() or not path.is_file():
@@ -64,28 +73,32 @@ def _safe_config_path(key: str) -> Path:
         raise ManagerError(f"Unknown configuration file: {key}")
     _, relative = entries[key]
     group_dir = ROOT / Path(relative).parent
-    if group_dir.is_symlink():
-        raise ManagerError("Refusing to use a symlinked group_data directory")
+    if not safe_data_directory(ROOT, group_dir):
+        raise ManagerError("Refusing a symlinked or external data directory")
     path = ROOT / relative
     if path.is_symlink():
         raise ManagerError(f"Refusing to follow symlink: {relative}")
-    if path.parent.resolve() != group_dir.resolve():
-        raise ManagerError("Configuration path escaped group_data")
+    if not path.resolve().is_relative_to(ROOT):
+        raise ManagerError("Configuration path escaped the project")
     return path
 
 
-def ensure_config_files() -> dict[str, str]:
-    """Create ignored local files from tracked examples, without overwriting."""
+def ensure_config_files(only=None) -> dict[str, str]:
+    """Create missing data files from examples, optionally for one selected file."""
     result = {}
-    for key, (example, _) in config_files().items():
+    entries = config_files()
+    if only is not None and only not in entries:
+        raise ManagerError("Unknown configuration file")
+    for key, (example, _) in entries.items():
+        if only is not None and only != key:
+            continue
         target = _safe_config_path(key)
         if not target.exists():
             source = ROOT / example
             if source.is_symlink() or not source.is_file():
                 raise ManagerError(f"Missing example configuration: {example}")
             target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(source, target)
-            target.chmod(0o600)
+            initialize_data_file(source, target)
         result[key] = str(target)
     return result
 
@@ -248,15 +261,12 @@ def discover_literal_settings(source, scope):
         if kind == "integer":
             result[path]["signed"] = True
 
-    for statement in tree.body:
-        if isinstance(statement, ast.Assign) and len(statement.targets) == 1:
-            target = statement.targets[0]
-            if isinstance(target, ast.Name):
-                try:
-                    node = setting_node(tree, target.id)
-                except ManagerError:
-                    continue
-                visit(target.id, node)
+    for name, statements in assignment_index(tree).items():
+        try:
+            node = single_assignment_value(statements)
+        except ValueError:
+            continue
+        visit(name, node)
     return result
 
 
@@ -281,9 +291,9 @@ def settings_schema():
 
 def system_choices(spec):
     """Provide local system choices for the two system-backed fields."""
-    if spec["path"] == "timezone":
+    if spec["scope"] in CONFIG_FILES and spec["path"] == "timezone":
         return sorted(available_timezones())
-    if spec["path"] == "locale":
+    if spec["scope"] in CONFIG_FILES and spec["path"] == "locale":
         return supported_locales()
     return spec.get("choices") or None
 
@@ -291,16 +301,13 @@ def system_choices(spec):
 def setting_node(tree, path):
     """Locate a unique assignment and literal dictionary path without evaluating code."""
     name, *keys = path.split(".")
-    matches = [
-        node.value for node in tree.body
-        if isinstance(node, ast.Assign) and len(node.targets) == 1
-        and isinstance(node.targets[0], ast.Name) and node.targets[0].id == name
-    ]
+    matches = assignment_index(tree).get(name, [])
     if not matches:
         return None
-    if len(matches) != 1:
-        raise ManagerError("Ambiguous setting assignment; use the external editor")
-    node = matches[0]
+    try:
+        node = single_assignment_value(matches)
+    except ValueError as error:
+        raise ManagerError(f"{error}; use the external editor") from error
     for key in keys:
         if not isinstance(node, ast.Dict) or any(
             not isinstance(item, ast.Constant) or not isinstance(item.value, str)
@@ -358,6 +365,10 @@ def setting_catalog():
             if row["value"] is not None and row["value"] not in choices:
                 row["description"] += " Current value is not in the local catalog."
         result.append(row)
+    for scope, tree in trees.items():
+        if tree is not None:
+            editable_paths = {row["path"] for row in result if row["scope"] == scope}
+            result.extend(readonly_settings(tree, scope, editable_paths))
     return result
 
 
@@ -583,10 +594,16 @@ def discover_tasks() -> list[dict[str, object]]:
     deployment = project_entrypoints(("deployment",))["deployment"]
     source = (ROOT / deployment).read_text(encoding="utf-8")
     tree = ast.parse(source, filename=deployment)
-    default_includes = _unconditional_includes(tree)
-    task_paths = selectable_tasks()
-    tasks = []
     toolkit = toolkit_task_support()
+    if toolkit:
+        default_includes = _unconditional_includes(tree)
+        task_paths = selectable_tasks()
+    else:
+        top_level = ast.Module(body=[node for node in tree.body if isinstance(node, ast.Expr)], type_ignores=[])
+        default_includes, _ = literal_dependencies(ROOT, deployment, top_level, False)
+        graph = project_dependencies(ROOT, {deployment})["includes"]
+        task_paths = {child for children in graph.values() for child in children} - {deployment}
+    tasks = []
     for relative in sorted(task_paths):
         if not relative.endswith(".py") or Path(relative).is_absolute() or ".." in Path(relative).parts:
             continue
@@ -596,6 +613,10 @@ def discover_tasks() -> list[dict[str, object]]:
         group = Path(relative).parent.as_posix()
         if group == ".":
             group = "Deployment"
+        try:
+            description = (ast.get_docstring(ast.parse(path.read_text(encoding="utf-8"))) or "").split("\n\n", 1)[0].replace("\n", " ")
+        except (OSError, UnicodeError, SyntaxError):
+            description = "Source could not be parsed"
         tasks.append({
             "path": relative,
             "name": path.stem.replace("_", " ").title(),
@@ -603,7 +624,7 @@ def discover_tasks() -> list[dict[str, object]]:
             "included_by_default": relative in default_includes,
             "entrypoint": True,
             "selectable": toolkit,
-            "description": (ast.get_docstring(ast.parse(path.read_text(encoding="utf-8"))) or "").split("\n\n", 1)[0].replace("\n", " "),
+            "description": description,
         })
     return tasks
 
@@ -640,6 +661,15 @@ def inventory_targets() -> dict[str, object]:
                 members.append(item.value)
             else:
                 groups[name] = list(dict.fromkeys(members))
+        if "disabled_hosts" in declarations:
+            try:
+                disabled = ast.literal_eval(declarations["disabled_hosts"])
+            except (ValueError, TypeError):
+                disabled = None
+            if not isinstance(disabled, (set, list, tuple)) or not all(isinstance(item, str) for item in disabled):
+                warnings.append("Cannot verify disabled hosts; deployment selection unavailable.")
+                return {"hosts": [], "groups": {}, "warnings": warnings}
+            groups = {name: [host for host in members if host not in disabled] for name, members in groups.items()}
         enabled = list(dict.fromkeys(host for members in groups.values() for host in members))
         if not enabled:
             warnings.append("No statically discoverable hosts; dynamic inventory requires the pyinfra CLI.")
@@ -796,7 +826,7 @@ def project_analysis():
     return project_dependencies(ROOT, seeds, toolkit)
 
 
-def description_catalog(kind, cache_only=True):
+def description_catalog(kind, cache_only=True, report_status=False):
     """Enrich presentation fields only; never use inference for validation."""
     if kind == "tasks":
         rows = discover_tasks()
@@ -805,6 +835,7 @@ def description_catalog(kind, cache_only=True):
     else:
         raise ManagerError("Unknown description catalog")
     remaining = 1 if not cache_only else 0
+    status = "complete"
     for row in rows:
         if row["description"]:
             continue
@@ -821,9 +852,14 @@ def description_catalog(kind, cache_only=True):
         if result["status"] == "not-cached" and remaining:
             remaining -= 1
             result = local_description(source, subject=subject)
+            if report_status:
+                return {"description_catalog": True, "status": result["status"]}
         if result["description"]:
             row["description"] = "AI suggestion: " + result["description"]
-    return rows
+            status = "cached"
+        elif report_status and result["status"] != "not-cached":
+            return {"description_catalog": True, "status": result["status"]}
+    return {"description_catalog": True, "status": status} if report_status else rows
 
 
 def main() -> int:
@@ -833,6 +869,8 @@ def main() -> int:
     enrich = sub.add_parser("description-catalog")
     enrich.add_argument("kind", choices=("tasks", "settings"))
     enrich.add_argument("--generate", action="store_true")
+    generate = sub.add_parser("generate-description")
+    generate.add_argument("kind", choices=("tasks", "settings"))
     describe = sub.add_parser("describe-task")
     describe.add_argument("path")
     sub.add_parser("overview")
@@ -858,7 +896,8 @@ def main() -> int:
     edit = sub.add_parser("edit-setting")
     edit.add_argument("name", choices=EDITABLE_SETTINGS)
     edit.add_argument("value")
-    sub.add_parser("init-config")
+    initialize = sub.add_parser("init-config")
+    initialize.add_argument("--key")
     backup = sub.add_parser("backup-config")
     backup.add_argument("key")
     read = sub.add_parser("read-config")
@@ -877,6 +916,8 @@ def main() -> int:
             result = description_catalog("tasks")
         elif args.action == "description-catalog":
             result = description_catalog(args.kind, cache_only=not args.generate)
+        elif args.action == "generate-description":
+            result = description_catalog(args.kind, cache_only=False, report_status=True)
         elif args.action == "describe-task":
             result = describe_task(args.path)
         elif args.action == "project-analysis":
@@ -917,7 +958,7 @@ def main() -> int:
         elif args.action == "hosts":
             result = configured_hosts()
         elif args.action == "init-config":
-            result = ensure_config_files()
+            result = ensure_config_files(args.key)
         elif args.action == "read-config":
             result = read_config(args.key)
         elif args.action == "backup-config":
