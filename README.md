@@ -58,7 +58,7 @@ make manager
 make -C apps/pyinfra-manager install
 ```
 
-The release executable is built at `apps/pyinfra-manager/target/release/pyinfra-manager`. Installation defaults to `~/.local` and does not require sudo. Keep the project directory and its Python environment available when running the application.
+The release executable is built at `apps/pyinfra-manager/target/release/pyinfra-manager`. Installation defaults to `~/.local` and does not require sudo. Keep the project directory and its Python environment available when running the application. Manager supports independent pyinfra projects and remembers explicitly selected inventory and deployment Python files per project.
 
 ## Documentation
 
