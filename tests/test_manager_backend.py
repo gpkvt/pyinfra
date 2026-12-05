@@ -981,3 +981,4 @@ def test_model_download_uses_available_memory(monkeypatch, tmp_path):
     assert status["download_ram_gib"] == 17
     monkeypatch.setattr(support, "available_memory", lambda: 2 * 1024**3)
     assert not support.model_download_status()["download_ready"]
+

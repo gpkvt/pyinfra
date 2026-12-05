@@ -190,7 +190,7 @@ targets. No account, API key, server or automatic model download is required.
 
 ### Setup wizard
 
-Open **Overview → AI setup wizard**. Check for llama or llama-cli, enter the path of a local GGUF model, run a synthetic inference test, then enable AI. The wizard provides installation guidance and an optional explicit download of Qwen2.5 1.5B Instruct Q4_K_M from the official Qwen Hugging Face repository. It checks available RAM (3 GiB minimum) and disk (2 GiB minimum), validates the published SHA-256 and size, stores the file in the user's XDG data directory, and requires a separate inference test before enabling AI. A cancelled download can be retried; verified existing files are reused. Existing local GGUF paths remain supported. It does not install the inference engine. It stores only the model path in the private XDG configuration file `pyinfra-manager/ai.json`. Disable AI from the wizard at any time. An explicit `PYINFRA_MANAGER_MODEL` environment variable overrides preferences, including an empty value to disable AI for a launch.
+Open **Overview → AI setup wizard**. Check for llama or llama-cli, enter the path of a local GGUF model, run a synthetic inference test, then enable AI. The wizard provides installation guidance and an optional explicit download of Qwen2.5 1.5B Instruct Q4_K_M from the official Qwen Hugging Face repository. It checks available RAM (3 GiB minimum) and disk (2 GiB minimum), validates the published SHA-256 and size, stores the file in the user's XDG data directory, and requires a separate inference test before enabling AI. A cancelled download can be retried; verified existing files are reused. The wizard lists readable single-file GGUF candidates in the XDG data model directory and the configured model path, including file sizes. It preselects the recommended installed model when no model is configured. Discovery reads only the GGUF header; it does not verify tensor integrity or compatibility, which requires the inference test. Existing local GGUF paths remain supported. It does not install the inference engine. It stores only the model path in the private XDG configuration file `pyinfra-manager/ai.json`. Disable AI from the wizard at any time. An explicit `PYINFRA_MANAGER_MODEL` environment variable overrides preferences, including an empty value to disable AI for a launch.
 
 ### Install llama.cpp and choose a model
 
@@ -210,8 +210,7 @@ llama-cli --help
 ```
 
 Manager accepts `llama cli` or `llama-cli` as a real executable on PATH, not a shell alias, Ollama server or
-OpenAI-compatible endpoint. The build must support `--no-display-prompt`,
-`--simple-io`, `--no-conversation` and an 8192-token context.
+OpenAI-compatible endpoint. The build must support `--no-display-prompt`, `--simple-io`, an 8192-token context and a noninteractive mode option. Manager tries the legacy conversation-disable options and newer single-turn options only when the engine explicitly rejects the preceding option. The total inference deadline remains 90 seconds.
 
 Download a compatible single-file GGUF instruction-tuned model from a trusted
 publisher, for example through the
@@ -343,6 +342,8 @@ new descriptions automatically.
 | `unavailable` | Check model path, PATH, permissions and required libraries. |
 | `ready` but inference fails | Test the model and engine directly. Readiness is not a model-load test. |
 | `timeout` | Try a smaller model or faster compatible build. |
+| `unsupported-cli` | Install a compatible llama.cpp build with a supported noninteractive option. |
+| `engine-error` | Check the reported exit code, model compatibility, memory and engine libraries. |
 | `invalid-output` | Check CLI compatibility and whether the model produces short nonempty output. |
 | `unsafe-cache` | Inspect ownership and permissions; do not follow unexpected symlinks or weaken permissions. |
 | `not-cached` | Request generation explicitly. |
