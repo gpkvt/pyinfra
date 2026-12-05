@@ -491,16 +491,12 @@ async fn backend_with_cancel(
     cancel: Option<oneshot::Receiver<()>>,
 ) -> Result<Value, String> {
     let root = repository_root(&PathBuf::from(&project), &entries)?;
+    if crate::ai_worker::handles(&args) {
+        return crate::ai_worker::request(root, entries, args, cancel).await;
+    }
     let deployment = args.first().is_some_and(|arg| arg == "run");
-    let mut command = Command::new("python3");
+    let mut command = crate::ai_worker::backend_command();
     command
-        .args([
-            "-I",
-            "-c",
-            "import sys, types; support = types.ModuleType('manager_support'); sys.modules['manager_support'] = support; exec(sys.argv.pop(1), support.__dict__); exec(sys.argv.pop(1))",
-            include_str!("../backend/manager_support.py"),
-            include_str!("../backend/manager.py"),
-        ])
         .env("PYINFRA_MANAGER_PROJECT", &root)
         .env("PYINFRA_MANAGER_VAULT_SOURCE", include_str!("../backend/vault.py"))
         .env("PYINFRA_MANAGER_INVENTORY", &entries[0])
@@ -595,7 +591,7 @@ fn model_label(status: &str) -> &'static str {
     match status {
         "ready" => "Local AI model available",
         "disabled" => "Local AI disabled (optional)",
-        "unavailable" => "Configured local AI model or llama.cpp CLI unavailable",
+        "unavailable" => "Configured local AI model or llama.cpp server unavailable",
         _ => "Local AI availability unknown",
     }
 }
@@ -800,7 +796,7 @@ impl AppModel {
             .is_some_and(|arg| arg == "generate-description");
         let cancel = self.begin_operation(
             if inference {
-                "Generating local AI description…"
+                "Generating missing local AI descriptions…"
             } else {
                 "Working…"
             },
@@ -815,11 +811,14 @@ impl AppModel {
                 if value["description_catalog"].as_bool() == Some(true) {
                     let status = value["status"].as_str().unwrap_or("unknown");
                     let detail = value["detail"].as_str().unwrap_or("");
-                    Ok(if detail.is_empty() {
-                        format!("Description analysis: {status}.")
-                    } else {
-                        format!("Description analysis: {status}. {detail}")
-                    })
+                    let summary = format!(
+                        "Description analysis: {status}. {} generated, {} cached, {} missing, {} skipped.",
+                        value["generated"].as_u64().unwrap_or(0),
+                        value["cached"].as_u64().unwrap_or(0),
+                        value["failed"].as_u64().unwrap_or(0),
+                        value["skipped"].as_u64().unwrap_or(0),
+                    );
+                    Ok(format!("{summary} {detail}").trim().to_owned())
                 } else if let Some(changed) = value["changed"].as_bool() {
                     Ok(if changed {
                         "Settings saved."
@@ -1441,9 +1440,9 @@ impl cosmic::Application for AppModel {
                     match step {
                         0 => {
                             wizard = wizard.push(widget::text(if self.ai_setup_engine {
-                                "llama cli or llama-cli found on PATH."
+                                "llama-server or llama server found on PATH."
                             } else {
-                                "Install llama.cpp with llama or llama-cli on PATH, then check again."
+                                "Install a recent llama.cpp server (llama-server or llama) on PATH, then check again."
                             }));
                             wizard = wizard.push(widget::text("Use a trusted distribution package or official release: https://github.com/ggml-org/llama.cpp/releases"));
                             wizard = wizard.push(
@@ -1573,7 +1572,7 @@ impl cosmic::Application for AppModel {
                     ))
                     .push(widget::settings::section().add(self.host_controls()))
                     .push(widget::settings::section().add(self.task_controls()))
-                    .push(widget::button::standard("Generate missing AI description")
+                    .push(widget::button::standard("Generate missing AI descriptions")
                         .on_press_maybe((!busy && self.model_status == "ready").then_some(Message::GenerateDescription)));
                 let ready = !busy
                     && !self.selected_hosts.is_empty()
@@ -1628,7 +1627,7 @@ impl cosmic::Application for AppModel {
                             .on_input(Message::SearchSettings),
                     )
                     .push(
-                        widget::button::standard("Generate missing AI description").on_press_maybe(
+                        widget::button::standard("Generate missing AI descriptions").on_press_maybe(
                             (!busy && self.model_status == "ready")
                                 .then_some(Message::GenerateDescription),
                         ),
