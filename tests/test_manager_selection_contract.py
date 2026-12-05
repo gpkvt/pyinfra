@@ -5,9 +5,10 @@ import subprocess
 
 import pytest
 
-from helpers.task_selection import selectable_tasks
 import manager
 from manager_support import project_advice_context, secret_references
+
+from helpers.task_selection import selectable_tasks
 
 
 def test_toolkit_manifest_matches_orchestration(monkeypatch):
