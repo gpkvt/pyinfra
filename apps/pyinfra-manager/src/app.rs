@@ -65,17 +65,25 @@ fn remembered_entries(file: &std::path::Path, root: &std::path::Path) -> [String
 
 fn remember_project(root: &std::path::Path, entries: &[String; 2]) -> Result<(), String> {
     let file = project_config_file().ok_or("No configuration directory available")?;
+    save_project(&file, root, entries)
+}
+
+fn save_project(
+    file: &std::path::Path,
+    root: &std::path::Path,
+    entries: &[String; 2],
+) -> Result<(), String> {
     let parent = file.parent().ok_or("Invalid configuration path")?;
     std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-    let mut data = saved_projects(&file);
+    let mut data = saved_projects(file);
     if !data["projects"].is_object() {
         data["projects"] = serde_json::json!({});
     }
     data["last"] = serde_json::json!(root);
     data["projects"][root.to_string_lossy().as_ref()] = serde_json::json!(entries);
     let source = serde_json::to_string_pretty(&data).map_err(|error| error.to_string())?;
-    if std::fs::read_to_string(&file).ok().as_deref() != Some(&source) {
-        std::fs::write(&file, source).map_err(|error| error.to_string())?;
+    if std::fs::read_to_string(file).ok().as_deref() != Some(source.as_str()) {
+        std::fs::write(file, source).map_err(|error| error.to_string())?;
     }
     Ok(())
 }
@@ -1158,9 +1166,6 @@ impl cosmic::Application for AppModel {
                     self.checkout = root.display().to_string();
                     self.active_entries = self.entry_paths.clone();
                     self.feedback = PageFeedback::default();
-                    if let Err(error) = persistence {
-                        self.feedback.set(Page::Overview, format!("Project opened but could not save selection: {error}"));
-                    }
                     self.picker_open = false;
                     self.search.clear();
                     self.catalog.clear();
@@ -1183,7 +1188,14 @@ impl cosmic::Application for AppModel {
                     self.overview = Value::Null;
                     self.vault = Value::Null;
                     self.confirm_apply = false;
-                    return self.reload();
+                    let task = self.reload();
+                    if let Err(error) = persistence {
+                        self.feedback.set(
+                            Page::Overview,
+                            format!("Project opened but could not save selection: {error}"),
+                        );
+                    }
+                    return task;
                 }
                 Err(error) => self.feedback.set(Page::Overview, error),
             },
@@ -1609,6 +1621,35 @@ mod tests {
         std::fs::remove_dir_all(&path).expect("remove test directory");
         assert!(result.is_err());
         assert!(result.unwrap_err().contains("Invalid Pyinfra project"));
+    }
+
+    #[test]
+    fn project_preferences_preserve_separate_entrypoints_and_legacy_path() {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock after epoch")
+            .as_nanos();
+        let directory = std::env::temp_dir().join(format!(
+            "pyinfra-manager-preferences-{}-{nonce}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&directory).expect("create test directory");
+        let file = directory.join("repository");
+        let first = directory.join("first");
+        let second = directory.join("second");
+        let entries = ["custom/hosts.py".into(), "custom/run.py".into()];
+        let defaults: [String; 2] = Default::default();
+        std::fs::write(&file, first.to_string_lossy().as_bytes()).expect("legacy preference");
+        assert_eq!(super::remembered_entries(&file, &first), defaults);
+        super::save_project(&file, &first, &entries).expect("save first project");
+        super::save_project(&file, &second, &defaults).expect("save second project");
+        assert_eq!(super::remembered_entries(&file, &first), entries);
+        assert_eq!(super::remembered_entries(&file, &second), defaults);
+        assert_eq!(super::remembered_entries(&file, &directory), defaults);
+        let before = std::fs::read(&file).expect("read preferences");
+        super::save_project(&file, &second, &defaults).expect("repeat save");
+        assert_eq!(std::fs::read(&file).expect("read preferences"), before);
+        std::fs::remove_dir_all(directory).expect("remove test directory");
     }
 
     #[test]
