@@ -687,15 +687,16 @@ def test_nested_inventory_data_and_readonly_settings(monkeypatch, tmp_path):
         "computed = load('synthetic-computed-23571')\n"
         "ambiguous = 1\nambiguous = 2\n"
         "mapping = {'x': 1}\nmapping['x'] = 3\n"
+        "conditional = False\nif condition:\n    conditional = True\n"
         "password = 'synthetic-private-42951'\n"
     )
     target.write_text(source, encoding="utf-8")
     scope = "inventories/group_data/web.py"
     rows = {row["path"]: row for row in manager.setting_catalog()}
-    assert set(rows) == {"feature", "timezone", "computed", "ambiguous", "mapping"}
+    assert set(rows) == {"feature", "timezone", "computed", "ambiguous", "mapping", "conditional"}
     assert rows["feature"]["editable"] is True
     assert rows["timezone"]["kind"] == "text"
-    for name in ("computed", "ambiguous", "mapping"):
+    for name in ("computed", "ambiguous", "mapping", "conditional"):
         assert rows[name]["editable"] is False
         assert rows[name]["value"] is None
         with pytest.raises(manager.ManagerError, match="Unknown"):
@@ -720,6 +721,10 @@ def test_opening_one_configuration_does_not_initialize_other_files(monkeypatch, 
     assert (data / "one.py").is_file()
     assert not (data / "two.py").exists()
     assert (data / "one.py").stat().st_mode & 0o777 == 0o600
+    before = (data / "one.py").stat().st_mtime_ns
+    manager.ensure_config_files("group_data/one.py")
+    assert (data / "one.py").stat().st_mtime_ns == before
+    assert not (data / "two.py").exists()
 
 
 def test_generic_catalog_follows_relative_and_nested_includes_without_selectability(monkeypatch, tmp_path):

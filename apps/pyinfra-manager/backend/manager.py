@@ -20,7 +20,7 @@ import time
 from zoneinfo import available_timezones
 
 from manager_support import (
-    assignment_index, failure_advice, literal_dependencies, literal_kind, local_description,
+    assignment_index, failure_advice, initialize_data_file, literal_dependencies, literal_kind, local_description,
     model_status, project_advice, project_dependencies, readonly_settings, safe_data_directory,
     sensitive_setting, single_assignment_value, supported_locales,
 )
@@ -98,8 +98,7 @@ def ensure_config_files(only=None) -> dict[str, str]:
             if source.is_symlink() or not source.is_file():
                 raise ManagerError(f"Missing example configuration: {example}")
             target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(source, target)
-            target.chmod(0o600)
+            initialize_data_file(source, target)
         result[key] = str(target)
     return result
 

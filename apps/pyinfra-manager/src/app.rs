@@ -796,6 +796,11 @@ impl AppModel {
             .push(widget::text::heading("Tasks"))
             .push(picker)
             .spacing(spacing.space_s);
+        if !self.catalog.iter().any(|task| task["selectable"].as_bool() == Some(true)) {
+            section = section.push(widget::text::caption(
+                "This project supports full deployment only. Discovered includes are informational.",
+            ));
+        }
         for path in &self.selected {
             if let Some(task) = self.catalog.iter().find(|task| task_path(task) == path) {
                 section = section.push(
@@ -1259,7 +1264,7 @@ impl cosmic::Application for AppModel {
                 body = body
                     .push(widget::text::title2("Deploy"))
                     .push(widget::text(
-                        "Choose target hosts and the tasks to run. Preview changes before applying.",
+                        "Choose target hosts and tasks. Preview uses pyinfra --dry; only run trusted projects.",
                     ))
                     .push(widget::settings::section().add(self.host_controls()))
                     .push(widget::settings::section().add(self.task_controls()))

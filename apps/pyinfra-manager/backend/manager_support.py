@@ -406,18 +406,26 @@ def project_dependencies(root, seeds, toolkit=False):
     }
 
 
+def assignment_targets(statement):
+    """Find module-scope assignment targets without descending into new scopes."""
+    if isinstance(statement, ast.Assign):
+        yield from statement.targets
+    elif isinstance(statement, (ast.AnnAssign, ast.AugAssign)):
+        yield statement.target
+    elif isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+        return
+    else:
+        for child in ast.iter_child_nodes(statement):
+            if isinstance(child, (ast.stmt, ast.ExceptHandler, ast.match_case)):
+                yield from assignment_targets(child)
+
+
 def assignment_index(tree):
-    """Index top-level assignments, including ambiguous and mutating targets."""
+    """Index assignments, marking conditional and mutating targets as ambiguous."""
     result = {}
     for statement in tree.body:
-        if isinstance(statement, ast.Assign):
-            targets = statement.targets
-        elif isinstance(statement, (ast.AnnAssign, ast.AugAssign)):
-            targets = [statement.target]
-        else:
-            continue
         names = set()
-        for target in targets:
+        for target in assignment_targets(statement):
             while isinstance(target, (ast.Attribute, ast.Subscript)):
                 target = target.value
             if isinstance(target, ast.Name):
@@ -499,3 +507,20 @@ def safe_data_directory(root, directory):
         return directory.resolve().is_relative_to(root)
     except (OSError, ValueError, RuntimeError):
         return False
+
+
+def initialize_data_file(source, target):
+    """Publish a complete private example copy without ever overwriting a file."""
+    fd, temporary = tempfile.mkstemp(prefix=f".{target.name}.", dir=target.parent)
+    try:
+        with os.fdopen(fd, "wb") as stream, source.open("rb") as template:
+            shutil.copyfileobj(template, stream)
+            stream.flush()
+            os.fsync(stream.fileno())
+        try:
+            os.link(temporary, target)
+        except FileExistsError:
+            if target.is_symlink() or not target.is_file():
+                raise
+    finally:
+        Path(temporary).unlink(missing_ok=True)
