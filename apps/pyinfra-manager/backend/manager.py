@@ -259,43 +259,9 @@ def discover_literal_settings(source, scope):
     return result
 
 
-def settings_metadata():
-    """Optional data-only presentation hints; never authorize additional settings."""
-    path = ROOT / "pyinfra-manager.json"
-    if not path.is_file():
-        return {}
-    if path.is_symlink():
-        raise ManagerError("Refusing symlinked Manager metadata")
-    data = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(data, dict):
-        raise ManagerError("Manager metadata must be an object keyed by setting ID")
-    return data
-
-
-def apply_setting_metadata(spec, metadata):
-    """Apply validated display hints and literal choices to discovered settings."""
-    hints = metadata.get(spec["id"], {})
-    if not isinstance(hints, dict):
-        raise ManagerError("Invalid metadata for discovered setting")
-    for field in ("label", "group", "description"):
-        if field in hints:
-            if not isinstance(hints[field], str):
-                raise ManagerError("Setting metadata labels must be strings")
-            spec[field] = hints[field]
-    if "choices" in hints:
-        choices = hints["choices"]
-        if spec["kind"] != "text" or not isinstance(choices, list) or not choices or not all(
-            isinstance(value, str) and literal_kind(value) == "text" for value in choices
-        ):
-            raise ManagerError("Metadata choices must be a nonempty string list for a text setting")
-        spec["choices"] = choices
-    return spec
-
-
 def settings_schema():
     """Infer settings from actual data and example files; examples supply defaults."""
     result = []
-    metadata = settings_metadata()
     for scope, (example, _) in config_files().items():
         path = _safe_config_path(scope)
         template = ROOT / example
@@ -307,7 +273,7 @@ def settings_schema():
                 spec["description"] = spec["description"] or defaults[name]["description"]
         # Do not infer missing settings inside existing files: adding them could enable
         # features or override inherited data. Examples remain visible for absent files.
-        result.extend(apply_setting_metadata(spec, metadata) for spec in (current if path.is_file() else defaults).values())
+        result.extend((current if path.is_file() else defaults).values())
     return result
 
 
@@ -544,7 +510,8 @@ def project_entrypoints(roles=("inventory", "deployment")):
 def toolkit_task_support():
     """Recognize the toolkit's explicit task-selection protocol without importing it."""
     tree = ast.parse((ROOT / project_entrypoints(("deployment",))["deployment"]).read_text(encoding="utf-8"))
-    return any(isinstance(node, ast.Name) and node.id == "include_selected" for node in ast.walk(tree))
+    return (any(isinstance(node, ast.FunctionDef) and node.name == "include_selected" for node in tree.body)
+            and any(isinstance(node, ast.Constant) and node.value == "PYINFRA_TOOLKIT_TASKS" for node in ast.walk(tree)))
 
 
 def selectable_tasks() -> set[str]:
@@ -609,11 +576,6 @@ def discover_tasks() -> list[dict[str, object]]:
     tree = ast.parse(source, filename="deploy.py")
     default_includes = _unconditional_includes(tree)
     task_paths = selectable_tasks()
-    core = {
-        "tasks/apt.py", "tasks/hosts.py", "tasks/sudo.py",
-        "tasks/system.py", "tasks/ssh_keys.py", "tasks/git.py",
-        "tasks/fonts.py", "tasks/scripts.py", "tasks/mc.py",
-    }
     tasks = []
     toolkit = toolkit_task_support()
     for relative in sorted(task_paths):
@@ -622,18 +584,9 @@ def discover_tasks() -> list[dict[str, object]]:
         path = ROOT / relative
         if not path.is_file() or not path.resolve().is_relative_to(ROOT):
             continue
-        if not toolkit:
-            group = Path(relative).parent.as_posix()
-            if group == ".":
-                group = "Deployment"
-        elif relative in core:
-            group = "Core"
-        elif relative.startswith("tasks/workstation/"):
-            group = "Workstation"
-        elif relative.startswith("tasks/docker/"):
-            group = "Docker services"
-        else:
-            group = "Optional"
+        group = Path(relative).parent.as_posix()
+        if group == ".":
+            group = "Deployment"
         tasks.append({
             "path": relative,
             "name": path.stem.replace("_", " ").title(),
