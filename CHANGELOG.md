@@ -23,7 +23,7 @@ Changes are tracked in date-based entries in this changelog and published as Git
 - Simplify the Manager Secrets page to a native multiline JSON editor, remove search and discovery controls, and move external editing to the bottom.
 
 - Keep complex and multiline Manager settings read-only rather than displaying truncated text; retain editable tags for simple string lists.
-- Add an integrated Manager vault editor with optional session passphrase caching, masked nested values, static secret reference discovery and independent external editing.
+- Add an integrated Manager vault editor with optional session passphrase caching, static secret reference discovery and independent external editing. Coordinate creation and saves with a shared lock, reject unsafe runtime paths, and preserve ciphertext on unchanged or failed external edits.
 
 - Group Manager settings into collapsible host/group file sections, omit repeated scope labels and preserve staged edits while navigating.
 
