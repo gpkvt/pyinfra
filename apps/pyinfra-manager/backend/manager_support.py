@@ -131,6 +131,30 @@ def inference_setup_error(stderr, returncode):
     return f"llama.cpp exited with code {returncode}: {reason}."
 
 
+def inference_answer(output, prompt):
+    """Separate the current llama.cpp chat transcript from generated text."""
+    output = re.sub(r"\x1b\[[0-9;]*m", "", output)
+    # The CLI echoes the argument, truncating long prompts at 500 UTF-8 bytes.
+    echoed = "\n> " + prompt + "\n"
+    shortened = prompt.encode("utf-8")[:500].decode("utf-8", errors="replace")
+    truncated = "\n> " + shortened + " ... (truncated)\n"
+    for marker in (echoed, truncated):
+        if marker in output:
+            output = output.split(marker, 1)[1]
+            break
+    else:
+        if re.search(r"(?m)^\s*available commands:\s*$", output):
+            return ""
+        return output
+    output = re.split(r"(?m)^\s*\[\s*Prompt:\s*[0-9.]+\s*t/s\s*\|\s*Generation:\s*[0-9.]+\s*t/s\s*\]\s*$"
+                      r"|^\s*Exiting\.\.\.\s*$", output, maxsplit=1)[0]
+    if output.lstrip().startswith("[Start thinking]"):
+        _, marker, output = output.partition("[End thinking]")
+        if not marker:
+            return ""
+    return output
+
+
 def local_advice(prompt, cache_only=False, refresh=False, tokens=96, max_chars=500, model_name=None):
     """Run bounded local inference; an absent character limit bypasses caching."""
     status, model, executable = model_configuration(model_name)
@@ -141,7 +165,7 @@ def local_advice(prompt, cache_only=False, refresh=False, tokens=96, max_chars=5
         info = model.stat()
         executable_info = Path(executable[0]).stat()
         key = hashlib.sha256(json.dumps([
-            "noninteractive-v2", prompt, tokens, max_chars, str(model), info.st_size, info.st_mtime_ns,
+            "noninteractive-v3", prompt, tokens, max_chars, str(model), info.st_size, info.st_mtime_ns,
             executable, executable_info.st_size, executable_info.st_mtime_ns,
         ]).encode()).hexdigest()
         if directory.is_symlink():
@@ -167,14 +191,12 @@ def local_advice(prompt, cache_only=False, refresh=False, tokens=96, max_chars=5
             if max_chars is None and failure == "engine-error":
                 result["detail"] = inference_setup_error(completed.stderr, completed.returncode)
             return result
-        output = completed.stdout
-        if max_chars is None:
-            # Some engines emit color formatting around startup or answer text.
-            # Only discard SGR color sequences in the synthetic, uncached test.
-            output = re.sub(r"\x1b\[[0-9;]*m", "", output)
-        value = " ".join(output.split())
+        value = " ".join(inference_answer(completed.stdout, prompt).split())
         if not value or not value.isprintable() or (max_chars is not None and len(value) > max_chars):
-            return {"status": "invalid-output", "description": ""}
+            reason = ("No generated answer received" if not value else
+                      "Answer contains nonprintable characters" if not value.isprintable() else
+                      f"Generated answer has {len(value)} characters; limit is {max_chars}")
+            return {"status": "invalid-output", "description": "", "detail": reason}
         if max_chars is None:
             return {"status": "generated", "description": value}
         fd, temporary = tempfile.mkstemp(dir=directory)
@@ -894,50 +916,6 @@ def setting_warning(scope, role, message):
         "present": True, "editable": False, "description": message,
     }
 
-
-
-def readonly_settings(tree, scope, editable_paths):
-    """Expose unsupported setting names and reasons, but never their values."""
-    rows = []
-
-    def add(path, reason):
-        rows.append({
-            "id": f"{scope}:{path}", "scope": scope, "path": path,
-            "label": path.replace("_", " "), "group": scope + " / " + path.split(".")[0],
-            "kind": "readonly", "default": None, "choices": [], "value": None,
-            "present": True, "editable": False, "description": reason,
-        })
-
-    def visit(path, node):
-        if sensitive_setting(path) or path in editable_paths:
-            return
-        if isinstance(node, ast.Dict):
-            if all(isinstance(key, ast.Constant) and isinstance(key.value, str)
-                   and re.fullmatch(r"[a-zA-Z0-9_@-]+", key.value) for key in node.keys):
-                keys = [key.value for key in node.keys]
-                if keys and len(keys) == len(set(keys)):
-                    for key, child in zip(keys, node.values):
-                        visit(f"{path}.{key}", child)
-                    return
-            add(path, "Empty, ambiguous or computed mapping; use external editor")
-            return
-        try:
-            ast.literal_eval(node)
-        except (ValueError, TypeError):
-            add(path, "Computed value; use external editor")
-        else:
-            add(path, "Complex, multiline or unsupported literal; use external editor")
-
-    for name, statements in assignment_index(tree).items():
-        if sensitive_setting(name):
-            continue
-        try:
-            node = single_assignment_value(statements)
-        except ValueError:
-            add(name, "Ambiguous or unsupported assignment; use external editor")
-        else:
-            visit(name, node)
-    return rows
 
 
 def safe_data_directory(root, directory):

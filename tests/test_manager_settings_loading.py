@@ -104,3 +104,39 @@ def test_keyword_regression_with_real_ai_context(monkeypatch, data_directory):
     monkeypatch.setattr(manager_support, "local_advice", advice)
     rows = manager.description_catalog("settings")
     assert {row["path"] for row in rows} == {"proton.pass", "proton.vpn"}
+
+
+def test_settings_work_without_any_example_file(data_directory):
+    """Real data is sufficient for discovery, editing and unchanged saves."""
+    target = data_directory / "node.py"
+    source = "feature = {'enabled': False, 'name': 'demo'}\nlabel = 'local'  # Local comment\n"
+    target.write_text(source, encoding="utf-8")
+    rows = {row["path"]: row for row in manager.description_catalog("settings")}
+    assert set(rows) == {"feature.enabled", "feature.name", "label"}
+    assert all(row["editable"] for row in rows.values())
+    assert rows["label"]["description"] == "Local comment"
+    assert rows["feature.name"]["description"] == ""
+    edit = {"id": rows["feature.enabled"]["id"], "expected": False, "value": True, "present": True}
+    assert manager.save_settings([edit])
+    assert not manager.save_settings([dict(edit, expected=True)])
+    assert target.read_text(encoding="utf-8") == source.replace("False", "True")
+    assert not list(data_directory.glob("*.example"))
+
+
+def test_description_generation_propagates_safe_failure_detail(monkeypatch, data_directory):
+    """A rejected description explains why without returning raw output."""
+    (data_directory / "node.py").write_text("feature = True\n", encoding="utf-8")
+
+    def describe(source, subject, cache_only=False):
+        assert source == "feature"
+        assert subject == "configuration setting"
+        if cache_only:
+            return {"status": "not-cached", "description": ""}
+        return {"status": "invalid-output", "description": "",
+                "detail": "Generated answer has 501 characters; limit is 500"}
+
+    monkeypatch.setattr(manager, "local_description", describe)
+    assert manager.description_catalog("settings", cache_only=False, report_status=True) == {
+        "description_catalog": True, "status": "invalid-output",
+        "detail": "Generated answer has 501 characters; limit is 500",
+    }

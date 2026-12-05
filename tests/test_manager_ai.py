@@ -162,8 +162,8 @@ def test_setup_reports_actionable_failure_without_raw_engine_logs(monkeypatch, t
     assert "synthetic-private-74129" not in repr(ordinary)
 
 
-def test_setup_accepts_colored_answer_without_relaxing_ordinary_validation(monkeypatch, tmp_path):
-    """Formatting sequences must not make a valid synthetic response fail."""
+def test_setup_and_descriptions_accept_colored_answers(monkeypatch, tmp_path):
+    """Formatting sequences are not content; other controls remain invalid."""
     import subprocess  # pylint: disable=import-outside-toplevel
     import manager_support as support  # pylint: disable=import-outside-toplevel
     model = tmp_path / "model.gguf"
@@ -179,6 +179,71 @@ def test_setup_accepts_colored_answer_without_relaxing_ordinary_validation(monke
 
     monkeypatch.setattr(support.subprocess, "run", run)
     assert support.ai_setup_test(str(model)) == {"status": "generated", "description": ""}
-    assert support.local_advice("Describe a task.", model_name=str(model))["status"] == "invalid-output"
+    assert support.local_advice("Describe a task.", model_name=str(model)) == {
+        "status": "generated", "description": "Inference works.",
+    }
     output = "\x1b[32mInference works.\x1b[0m\x00"
+    assert support.ai_setup_test(str(model))["status"] == "invalid-output"
+    assert support.local_advice("Describe a task.", refresh=True, model_name=str(model))["status"] == "invalid-output"
+
+
+@pytest.mark.parametrize("long_prompt", [False, True])
+def test_description_extracts_cli_answer_and_caches_only_content(monkeypatch, tmp_path, long_prompt):
+    """The upstream chat CLI echoes even --no-display-prompt input."""
+    import subprocess  # pylint: disable=import-outside-toplevel
+    import manager_support as support  # pylint: disable=import-outside-toplevel
+    model = tmp_path / "model.gguf"
+    model.touch()
+    executable = tmp_path / "llama-cli"
+    executable.touch()
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    monkeypatch.setattr(support, "llama_command", lambda: (str(executable),))
+    prompt = "Describe this task.\n" + ("Module(body=[])" * 50 if long_prompt else "Name(id='feature')")
+    echoed = prompt[:500] + " ... (truncated)" if long_prompt else prompt
+    prefix = ("build      : synthetic\nmodel      : synthetic-private-model\n"
+              "available commands:\n  /exit or Ctrl+C     stop or exit\n\n> " + echoed + "\n")
+    suffix = "\n[ Prompt: 12.0 t/s | Generation: 5.2 t/s ]\n\nExiting...\n"
+    output = prefix + "\x1b[32mConfigure the feature.\x1b[0m" + suffix
+    calls = []
+
+    def run(command, **_kwargs):
+        calls.append(command)
+        return subprocess.CompletedProcess(command, 0, output, "")
+
+    monkeypatch.setattr(support.subprocess, "run", run)
+    assert support.local_advice(prompt, model_name=str(model)) == {
+        "status": "generated", "description": "Configure the feature.",
+    }
+    assert support.local_advice(prompt, model_name=str(model), cache_only=True) == {
+        "status": "cached", "description": "Configure the feature.",
+    }
+    assert len(calls) == 1
+    for output in (prefix + suffix, prefix + "[Start thinking]\nStill thinking." + suffix,
+                   prefix + "x" * 501 + suffix, prefix + "unsafe\x00text" + suffix):
+        result = support.local_advice(prompt, model_name=str(model), refresh=True)
+        assert result["status"] == "invalid-output"
+        assert result["description"] == ""
+        assert result["detail"]
+        assert "synthetic-private-model" not in repr(result)
+    output = prefix + "[Start thinking]\nReasoning.\n[End thinking]\n\nConfigure the feature." + suffix
+    assert support.local_advice(prompt, model_name=str(model), refresh=True)["description"] == "Configure the feature."
+
+
+def test_setup_does_not_accept_echoed_prompt_or_banner(monkeypatch, tmp_path):
+    """The test answer must actually be generated, not printed by the CLI."""
+    import subprocess  # pylint: disable=import-outside-toplevel
+    import manager_support as support  # pylint: disable=import-outside-toplevel
+    model = tmp_path / "model.gguf"
+    model.touch()
+    executable = tmp_path / "llama-cli"
+    executable.touch()
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    monkeypatch.setattr(support, "llama_command", lambda: (str(executable),))
+
+    def run(command, **_kwargs):
+        prompt = command[command.index("-p") + 1]
+        output = "available commands:\n  /exit\n\n> " + prompt + "\n\nExiting...\n"
+        return subprocess.CompletedProcess(command, 0, output, "")
+
+    monkeypatch.setattr(support.subprocess, "run", run)
     assert support.ai_setup_test(str(model))["status"] == "invalid-output"
