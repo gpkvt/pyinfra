@@ -247,6 +247,7 @@ pub enum Message {
     AiSetupBack,
     AiSetupModel(String),
     AiSetupTest,
+    AiSetupDownload,
     AiSetupSave,
     AiSetupDisable,
     AiSetupFinished(u8, Result<Value, String>),
@@ -331,6 +332,8 @@ pub struct AppModel {
     ai_setup_engine: bool,
     ai_setup_override: bool,
     ai_setup_tested: bool,
+    ai_setup_download_ready: bool,
+    ai_setup_resources: String,
     ai_setup_feedback: String,
     project_advice: String,
     deployment_advice: String,
@@ -735,7 +738,8 @@ impl AppModel {
     }
 
     fn ai_setup_action(&mut self, kind: u8, args: Vec<String>) -> Task<cosmic::Action<Message>> {
-        let cancel = self.begin_operation("Checking local AI setup…", kind == 1);
+        let label = if kind == 3 { "Downloading local AI model…" } else { "Checking local AI setup…" };
+        let cancel = self.begin_operation(label, kind == 1 || kind == 3);
         let project = self.checkout.clone();
         let entries = self.active_entries.clone();
         Task::perform(
@@ -1310,6 +1314,8 @@ impl cosmic::Application for AppModel {
             ai_setup_engine: false,
             ai_setup_override: false,
             ai_setup_tested: false,
+            ai_setup_download_ready: false,
+            ai_setup_resources: String::new(),
             ai_setup_feedback: String::new(),
             project_advice: String::new(),
             deployment_advice: String::new(),
@@ -1421,7 +1427,9 @@ impl cosmic::Application for AppModel {
                         }
                         1 => {
                             wizard = wizard.push(widget::text("Choose a local instruction-tuned GGUF model. Start with a small 1–3B Q4 model; obtain it from a trusted publisher."));
-                            wizard = wizard.push(widget::text_input("Absolute path to model.gguf", &self.ai_setup_model).on_input(Message::AiSetupModel));
+                            wizard = wizard.push(widget::text(&self.ai_setup_resources));
+                            wizard = wizard.push(widget::button::standard("Download Qwen2.5 1.5B Instruct Q4_K_M (~1 GB) from Hugging Face").on_press_maybe((!busy && self.ai_setup_download_ready).then_some(Message::AiSetupDownload)));
+                            wizard = wizard.push(widget::text_input("Or enter an existing GGUF path", &self.ai_setup_model).on_input(Message::AiSetupModel));
                         }
                         _ => {
                             wizard = wizard.push(widget::text("Run a synthetic local inference test before enabling AI. No project data or secrets are used."));
@@ -1985,6 +1993,10 @@ impl cosmic::Application for AppModel {
                 self.ai_setup_tested = false;
                 self.ai_setup_feedback.clear();
             }
+            Message::AiSetupDownload => {
+                self.ai_setup_tested = false;
+                return self.ai_setup_action(3, vec!["ai-setup-download".into()]);
+            }
             Message::AiSetupTest => {
                 self.ai_setup_tested = false;
                 return self.ai_setup_action(1, vec!["ai-setup-test".into(), self.ai_setup_model.trim().into()]);
@@ -2002,9 +2014,15 @@ impl cosmic::Application for AppModel {
                 match result {
                     Ok(value) if kind == 0 => {
                         self.ai_setup_engine = value["engine"].as_bool() == Some(true);
+                        self.ai_setup_download_ready = value["download_ready"].as_bool() == Some(true);
+                        self.ai_setup_resources = format!("Available RAM: {} GiB; free disk: {} GiB. Download requires at least 3 GiB RAM and 2 GiB disk.", value["download_ram_gib"].as_u64().unwrap_or(0), value["download_disk_gib"].as_u64().unwrap_or(0));
                         self.ai_setup_override = value["override"].as_bool() == Some(true);
                         self.ai_setup_model = value["model"].as_str().unwrap_or("").into();
                         self.ai_setup_feedback.clear();
+                    }
+                    Ok(value) if kind == 3 => {
+                        self.ai_setup_model = value["model"].as_str().unwrap_or("").into();
+                        self.ai_setup_feedback = "Model verified. Continue to test inference.".into();
                     }
                     Ok(value) if kind == 1 => {
                         self.ai_setup_tested = value["status"].as_str() == Some("generated");
