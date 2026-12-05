@@ -9,6 +9,59 @@ use std::time::{Duration, Instant};
 #[derive(Clone, Default)]
 pub struct Private<T>(pub T);
 
+/// Best-effort clearing of owned buffers before release. Volatile writes prevent
+/// the compiler from eliminating the overwrite. GUI and OS copies are outside
+/// this guarantee.
+fn wipe_bytes(bytes: &mut [u8]) {
+    for byte in bytes {
+        // SAFETY: each byte is valid, exclusively borrowed writable memory.
+        unsafe { std::ptr::write_volatile(byte, 0) };
+    }
+    std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
+}
+
+fn wipe_string(value: &mut String) {
+    // SAFETY: zero bytes are valid UTF-8, and no length or capacity is changed.
+    unsafe { wipe_bytes(value.as_mut_vec()) };
+    value.clear();
+}
+
+fn wipe_value(value: &mut Value) {
+    match value {
+        Value::String(text) => wipe_string(text),
+        Value::Array(values) => values.iter_mut().for_each(wipe_value),
+        Value::Object(values) => {
+            for (mut key, mut value) in std::mem::take(values) {
+                wipe_string(&mut key);
+                wipe_value(&mut value);
+            }
+        }
+        _ => {}
+    }
+    *value = Value::Null;
+}
+
+#[derive(Clone, Default)]
+pub struct SecretText(pub String);
+
+impl fmt::Debug for SecretText {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("[private vault data]")
+    }
+}
+
+impl SecretText {
+    pub fn clear(&mut self) {
+        wipe_string(&mut self.0);
+    }
+}
+
+impl Drop for SecretText {
+    fn drop(&mut self) {
+        self.clear();
+    }
+}
+
 impl<T> fmt::Debug for Private<T> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("[private vault data]")
@@ -44,13 +97,13 @@ impl CacheMode {
 #[derive(Default)]
 pub struct VaultSession {
     pub mode: CacheMode,
-    pub password: Private<String>,
+    pub password: SecretText,
     pub document: Option<Value>,
     pub revision: String,
     pub search: String,
     pub selected: Option<String>,
     pub expanded: std::collections::BTreeSet<String>,
-    pub input: Private<String>,
+    pub input: SecretText,
     pub revealed: bool,
     pub dirty: bool,
     pub new_key: String,
@@ -59,17 +112,24 @@ pub struct VaultSession {
     activity: Option<Instant>,
 }
 
+impl Drop for VaultSession {
+    fn drop(&mut self) {
+        if let Some(document) = &mut self.document {
+            wipe_value(document);
+        }
+    }
+}
+
 impl VaultSession {
     pub fn lock(&mut self) {
         let mode = self.mode;
         let epoch = self.epoch.wrapping_add(1);
         let timeout_index = self.timeout_index;
-        *self = Self {
-            mode,
-            epoch,
-            timeout_index,
-            ..Self::default()
-        };
+        let mut locked = Self::default();
+        locked.mode = mode;
+        locked.epoch = epoch;
+        locked.timeout_index = timeout_index;
+        *self = locked;
     }
 
     pub fn touch(&mut self) {
@@ -106,12 +166,12 @@ impl VaultSession {
     pub fn set_mode(&mut self, mode: CacheMode) {
         self.mode = mode;
         if mode == CacheMode::Never {
-            self.password.0.clear();
+            self.password.clear();
         }
         self.touch();
     }
 
-    pub fn accept_unlock(&mut self, result: Value) -> Result<(), String> {
+    pub fn accept_unlock(&mut self, mut result: Value) -> Result<(), String> {
         if !result["document"].is_object() {
             return Err("Invalid vault response".into());
         }
@@ -119,18 +179,21 @@ impl VaultSession {
             .as_str()
             .ok_or("Missing vault revision")?;
         self.revision = revision.to_owned();
-        self.document = Some(result["document"].clone());
+        if let Some(document) = &mut self.document {
+            wipe_value(document);
+        }
+        self.document = Some(result["document"].take());
         self.dirty = false;
         self.selected = None;
         self.expanded = [String::new()].into_iter().collect();
         self.revealed = false;
-        self.input.0.clear();
+        self.input.clear();
         self.touch();
         Ok(())
     }
 
     pub fn select(&mut self, path: String) {
-        self.input.0.clear();
+        self.input.clear();
         self.revealed = false;
         self.new_key.clear();
         self.selected = self
@@ -154,14 +217,14 @@ impl VaultSession {
             .as_ref()
             .and_then(|path| self.document.as_ref()?.pointer(path))
         {
-            self.input.0 = serde_json::to_string(value).unwrap_or_default();
+            self.input = SecretText(serde_json::to_string(value).unwrap_or_default());
             self.revealed = true;
         }
         self.touch();
     }
 
     pub fn hide(&mut self) {
-        self.input.0.clear();
+        self.input.clear();
         self.revealed = false;
         self.touch();
     }
@@ -184,6 +247,7 @@ impl VaultSession {
             return Err("Edit containers using their individual entries".into());
         }
         self.dirty |= *target != value;
+        wipe_value(target);
         *target = value;
         self.hide();
         Ok(())
@@ -226,13 +290,14 @@ impl VaultSession {
             .and_then(|doc| doc.pointer_mut(parent))
             .ok_or("Invalid selection")?;
         if let Some(object) = target.as_object_mut() {
-            object.remove(&key).ok_or("Invalid selection")?;
+            let mut removed = object.remove(&key).ok_or("Invalid selection")?;
+            wipe_value(&mut removed);
         } else if let Some(array) = target.as_array_mut() {
             let index = key.parse::<usize>().map_err(|_| "Invalid selection")?;
             if index >= array.len() {
                 return Err("Invalid selection".into());
             }
-            array.remove(index);
+            wipe_value(&mut array.remove(index));
         } else {
             return Err("Invalid selection".into());
         }
@@ -249,7 +314,7 @@ impl VaultSession {
             json!({"action":"unlock", "password":self.password.0})
         };
         if self.mode == CacheMode::Never {
-            self.password.0.clear();
+            self.password.clear();
         }
         self.touch();
         Private(request)
@@ -330,7 +395,7 @@ pub fn entries(
     rows
 }
 
-pub async fn exchange(root: String, request: Private<Value>) -> Result<Private<Value>, String> {
+pub async fn exchange(root: String, mut request: Private<Value>) -> Result<Private<Value>, String> {
     tokio::task::spawn_blocking(move || {
         let mut child = Command::new("python3")
             .args(["-I", "-c", include_str!("../backend/vault.py")])
@@ -340,21 +405,25 @@ pub async fn exchange(root: String, request: Private<Value>) -> Result<Private<V
             .stderr(Stdio::null())
             .spawn()
             .map_err(|_| "Cannot start vault backend")?;
-        let bytes = serde_json::to_vec(&request.0).map_err(|_| "Invalid vault request")?;
+        let mut bytes = serde_json::to_vec(&request.0).map_err(|_| "Invalid vault request")?;
+        wipe_value(&mut request.0);
         let written = child
             .stdin
             .take()
             .ok_or("Missing vault pipe")?
             .write_all(&bytes);
-        let output = child
+        wipe_bytes(&mut bytes);
+        let mut output = child
             .wait_with_output()
             .map_err(|_| "Vault backend failed")?;
         written.map_err(|_| "Vault request failed")?;
         if !output.status.success() {
+            wipe_bytes(&mut output.stdout);
             return Err("Vault backend failed".to_owned());
         }
-        let result: Value =
-            serde_json::from_slice(&output.stdout).map_err(|_| "Invalid vault response")?;
+        let parsed = serde_json::from_slice(&output.stdout);
+        wipe_bytes(&mut output.stdout);
+        let result: Value = parsed.map_err(|_| "Invalid vault response")?;
         if let Some(error) = result["error"].as_str() {
             return Err(error.to_owned());
         }
@@ -414,7 +483,7 @@ mod tests {
         assert_eq!(entries(&data, "key", &session.expanded).len(), 1);
         session.toggle("/hosts".into());
         assert_eq!(entries(&data, "", &session.expanded).len(), 2);
-        assert_eq!(session.document, Some(data));
+        assert_eq!(session.document.as_ref(), Some(&data));
         assert!(!session.dirty);
     }
 
@@ -430,6 +499,23 @@ mod tests {
             reference_status(&doc, "hosts.node.other"),
             "not present (may be optional)"
         );
+    }
+
+    #[test]
+    fn clearing_owned_buffers_and_disabling_cache() {
+        let mut secret = SecretText("synthetic-value".into());
+        secret.clear();
+        assert!(secret.0.is_empty());
+        let mut value = json!({"nested":["synthetic",{"key":"value"}]});
+        wipe_value(&mut value);
+        assert!(value.is_null());
+        let mut session = VaultSession::default();
+        session.set_mode(CacheMode::Never);
+        session.password = SecretText("synthetic".into());
+        let mut request = session.request(false);
+        assert!(session.password.0.is_empty());
+        assert_eq!(request.0["password"], "synthetic");
+        wipe_value(&mut request.0);
     }
 
     #[test]

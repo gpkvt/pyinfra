@@ -157,7 +157,7 @@ fn discover_project() -> Option<(PathBuf, [String; 2])> {
 use tokio::process::Command;
 use tokio::sync::oneshot;
 
-use crate::vault::{self, CacheMode, Private, VaultSession};
+use crate::vault::{self, CacheMode, Private, SecretText, VaultSession};
 use cosmic::widget::nav_bar;
 use serde_json::Value;
 
@@ -256,7 +256,7 @@ pub enum Message {
     ValidateSettings,
     VaultEdit,
     VaultCreate,
-    VaultPassword(Private<String>),
+    VaultPassword(SecretText),
     VaultCache(usize),
     VaultTimeout(usize),
     VaultDiscard,
@@ -270,7 +270,7 @@ pub enum Message {
     VaultToggle(String),
     VaultReveal,
     VaultHide,
-    VaultInput(Private<String>),
+    VaultInput(SecretText),
     VaultStage,
     VaultNewKey(String),
     VaultAdd(u8),
@@ -1652,7 +1652,7 @@ impl cosmic::Application for AppModel {
                         .push(
                             widget::text_input("GPG passphrase", &session.password.0)
                                 .password()
-                                .on_input(|value| Message::VaultPassword(Private(value))),
+                                .on_input(|value| Message::VaultPassword(SecretText(value))),
                         );
                     if session.mode != CacheMode::Session {
                         body = body.push(widget::dropdown(
@@ -1728,7 +1728,7 @@ impl cosmic::Application for AppModel {
                                         .push(
                                             widget::text_input("JSON value", &session.input.0)
                                                 .on_input(|value| {
-                                                    Message::VaultInput(Private(value))
+                                                    Message::VaultInput(SecretText(value))
                                                 }),
                                         )
                                         .push(
@@ -2295,7 +2295,7 @@ impl cosmic::Application for AppModel {
                         }
                     }
                     Err(error) => {
-                        self.vault_session.password.0.clear();
+                        self.vault_session.password.clear();
                         self.feedback.set(Page::Secrets, error);
                     }
                 }
