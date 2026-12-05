@@ -1,7 +1,9 @@
 # Pyinfra Manager
 
 See [the application guide](../../docs/pyinfra-manager.md) for setup, task
-discovery, settings, deployment safety, and build instructions.
+discovery, settings, deployment safety, and build instructions. See the
+[local AI guide](../../docs/pyinfra-manager.md#optional-local-ai-analysis) for
+engine installation, model selection, configuration and troubleshooting.
 
 The COSMIC front end is in `src/`; its local Python backend is in
 `backend/manager.py`. The backend can also be used directly from the
