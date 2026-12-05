@@ -11,18 +11,17 @@ fn repository_root(path: &std::path::Path) -> Result<PathBuf, String> {
             path.display()
         )
     })?;
-    let required = ["deploy.py", "inventory.py"];
-    let missing: Vec<_> = required
-        .iter()
-        .filter(|relative| !root.join(relative).exists())
-        .copied()
-        .collect();
-    if !missing.is_empty() {
-        return Err(format!(
-            "Invalid Pyinfra project ({}). Missing: {}",
-            root.display(),
-            missing.join(", ")
-        ));
+    for candidates in [
+        &["inventory.py", "hosts.py"][..],
+        &["deploy.py", "deployment.py", "site.py"][..],
+    ] {
+        let valid = |name: &&str| {
+            let path = root.join(name);
+            path.is_file() && path.canonicalize().is_ok_and(|path| path.starts_with(&root))
+        };
+        if !valid(&candidates[0]) && candidates.iter().filter(|name| valid(name)).count() != 1 {
+            return Err(format!("Missing or ambiguous project entrypoint in {}", root.display()));
+        }
     }
     Ok(root)
 }

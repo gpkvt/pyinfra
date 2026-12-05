@@ -208,3 +208,7 @@ at most one missing description per click. Cached suggestions are included in
 normal search; existing documentation takes precedence. Settings inference uses
 only the setting identifier, never its configured value. Real-model quality
 has not yet been benchmarked.
+
+Alternative conventional entrypoints are supported: `hosts.py` for inventory,
+`deployment.py` or `site.py` for deployment. Standard filenames take precedence;
+ambiguous alternatives are rejected. Discovery never imports project Python.

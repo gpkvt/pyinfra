@@ -559,15 +559,31 @@ def _is_include(call: ast.Call) -> bool:
     )
 
 
+def project_entrypoints():
+    """Find conventional or uniquely named Python entrypoints without importing them."""
+    result = {}
+    for role, names in (("inventory", ("inventory.py", "hosts.py")),
+                        ("deployment", ("deploy.py", "deployment.py", "site.py"))):
+        candidates = [name for name in names if (ROOT / name).is_file()
+                      and (ROOT / name).resolve().is_relative_to(ROOT)]
+        if names[0] in candidates:
+            result[role] = names[0]
+        elif len(candidates) == 1:
+            result[role] = candidates[0]
+        else:
+            raise ManagerError(f"Missing or ambiguous {role} entrypoint")
+    return result
+
+
 def toolkit_task_support():
     """Recognize the toolkit's explicit task-selection protocol without importing it."""
-    tree = ast.parse((ROOT / "deploy.py").read_text(encoding="utf-8"))
+    tree = ast.parse((ROOT / project_entrypoints()["deployment"]).read_text(encoding="utf-8"))
     return any(isinstance(node, ast.Name) and node.id == "include_selected" for node in ast.walk(tree))
 
 
 def selectable_tasks() -> set[str]:
     """Inspect literal entrypoints and known toolkit dispatchers without running code."""
-    tree = ast.parse((ROOT / "deploy.py").read_text(encoding="utf-8"))
+    tree = ast.parse((ROOT / project_entrypoints()["deployment"]).read_text(encoding="utf-8"))
     paths = _literal_includes(tree)
     if toolkit_task_support():
         paths.update(_workstation_task_paths(tree))
@@ -623,7 +639,7 @@ def _workstation_task_paths(tree: ast.AST) -> set[str]:
 
 def discover_tasks() -> list[dict[str, object]]:
     """Discover task and implementation modules from the repository tree."""
-    source = (ROOT / "deploy.py").read_text(encoding="utf-8")
+    source = (ROOT / project_entrypoints()["deployment"]).read_text(encoding="utf-8")
     tree = ast.parse(source, filename="deploy.py")
     default_includes = _unconditional_includes(tree)
     task_paths = selectable_tasks()
@@ -666,7 +682,7 @@ def discover_tasks() -> list[dict[str, object]]:
 
 def inventory_targets() -> dict[str, object]:
     """Discover enabled hosts and supported inventory groups without executing Python."""
-    tree = ast.parse((ROOT / "inventory.py").read_text(encoding="utf-8"))
+    tree = ast.parse((ROOT / project_entrypoints()["inventory"]).read_text(encoding="utf-8"))
     declarations = {}
     for node in tree.body:
         if isinstance(node, ast.Assign):
@@ -758,7 +774,8 @@ def run_deployment(host: str | list[str], apply: bool = False, tasks: list[str] 
         if name not in enabled or any(char in name for char in ",*?[]"):
             raise ManagerError(f"Unknown inventory host or disabled/unsupported target: {name}")
     runner = ["uv", "run", "pyinfra"] if (ROOT / "pyproject.toml").is_file() else ["pyinfra"]
-    command = runner + ["inventory.py", "deploy.py", "--diff", "--limit", ",".join(dict.fromkeys(hosts))]
+    entrypoints = project_entrypoints()
+    command = runner + [entrypoints["inventory"], entrypoints["deployment"], "--diff", "--limit", ",".join(dict.fromkeys(hosts))]
     if not apply:
         command.append("--dry")
     env = os.environ.copy()
@@ -791,6 +808,7 @@ def run_deployment(host: str | list[str], apply: bool = False, tasks: list[str] 
 def overview() -> dict[str, object]:
     """Read only checkout metadata; never import inventory or decrypt a vault."""
     return {
+        "entrypoints": project_entrypoints(),
         "hosts": configured_hosts(),
         "tasks": len(discover_tasks()),
         "config_files": sum(_safe_config_path(key).is_file() for key in config_files()),

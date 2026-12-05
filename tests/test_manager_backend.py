@@ -453,3 +453,14 @@ def test_description_catalog_only_changes_missing_presentation_fields(monkeypatc
     assert result[0]["value"] == "synthetic-private-43211"
     assert result[0]["editable"] is False
     assert result[0]["choices"] == []
+
+
+def test_alternative_project_entrypoints(monkeypatch, tmp_path):
+    monkeypatch.setattr(manager, "ROOT", tmp_path)
+    (tmp_path / "hosts.py").write_text("web = ['example']\n", encoding="utf-8")
+    (tmp_path / "site.py").write_text("pass\n", encoding="utf-8")
+    assert manager.project_entrypoints() == {"inventory": "hosts.py", "deployment": "site.py"}
+    assert manager.configured_hosts() == ["example"]
+    (tmp_path / "deployment.py").write_text("pass\n", encoding="utf-8")
+    with pytest.raises(manager.ManagerError, match="ambiguous"):
+        manager.project_entrypoints()
