@@ -579,8 +579,9 @@ def _workstation_task_paths(tree: ast.AST) -> set[str]:
 
 def discover_tasks() -> list[dict[str, object]]:
     """Discover task and implementation modules from the repository tree."""
-    source = (ROOT / project_entrypoints(("deployment",))["deployment"]).read_text(encoding="utf-8")
-    tree = ast.parse(source, filename="deploy.py")
+    deployment = project_entrypoints(("deployment",))["deployment"]
+    source = (ROOT / deployment).read_text(encoding="utf-8")
+    tree = ast.parse(source, filename=deployment)
     default_includes = _unconditional_includes(tree)
     task_paths = selectable_tasks()
     tasks = []
@@ -615,6 +616,8 @@ def inventory_targets() -> dict[str, object]:
             for target in node.targets:
                 if isinstance(target, ast.Name):
                     declarations[target.id] = node.value
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.value is not None:
+            declarations[node.target.id] = node.value
     hosts = declarations.get("_all_hosts")
     if hosts is None:
         groups = {}
