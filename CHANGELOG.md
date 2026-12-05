@@ -4,6 +4,12 @@ All notable changes to this project are documented in this file.
 
 Changes are tracked in date-based entries in this changelog and published as GitHub Releases from semantic-version tags. See [Releasing](docs/releasing.md).
 
+## [05.12.2026]
+
+### Added
+
+- Add an experimental opt-in local task description backend with literal-free syntax context and private caching.
+
 ## [04.12.2026]
 
 - Simplify the README to a concise project overview, getting-started workflow, safety warnings and a single documentation directory link. Keep detailed maintenance instructions in the documentation.

@@ -389,3 +389,43 @@ def test_generic_task_discovery_does_not_import_project_helpers(monkeypatch, tmp
     assert task["path"] == "setup.py"
     assert task["group"] == "Deployment"
     assert not task["selectable"]
+
+
+def test_inference_context_omits_literal_values_and_comments():
+    source = "password = 'synthetic-secret-47182' # synthetic-comment-54829\n"
+    context = manager.inference_context(source)
+    assert "synthetic-secret-47182" not in context
+    assert "synthetic-comment-54829" not in context
+    assert "Assign" in context
+
+
+def test_local_description_disabled(monkeypatch):
+    monkeypatch.delenv("PYINFRA_MANAGER_MODEL", raising=False)
+    assert manager.local_description("x = 1") == {"status": "disabled", "description": ""}
+
+
+def test_local_description_caches_without_resending_literals(monkeypatch, tmp_path):
+    model = tmp_path / "model.gguf"
+    model.touch()
+    monkeypatch.setenv("PYINFRA_MANAGER_MODEL", str(model))
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    monkeypatch.setattr(manager.shutil, "which", lambda _: "/usr/bin/llama-cli")
+    calls = []
+
+    def fake_run(command, **kwargs):
+        calls.append(command)
+        assert kwargs["timeout"] == 90
+        assert "synthetic-secret-76432" not in " ".join(command)
+        return type("Result", (), {"returncode": 0, "stdout": "Configure a service."})()
+
+    monkeypatch.setattr(manager.subprocess, "run", fake_run)
+    assert manager.local_description("x = 'synthetic-secret-76432'")["status"] == "generated"
+    assert manager.local_description("x = 'synthetic-secret-76432'")["status"] == "cached"
+    assert len(calls) == 1
+    assert manager.local_description("y = 1")["status"] == "generated"
+    assert len(calls) == 2
+
+
+def test_local_description_missing_model(monkeypatch, tmp_path):
+    monkeypatch.setenv("PYINFRA_MANAGER_MODEL", str(tmp_path / "missing.gguf"))
+    assert manager.local_description("x = 1")["status"] == "unavailable"
