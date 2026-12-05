@@ -10,6 +10,8 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ### Added
 
+- Discover Manager settings from project data files and support conventional literal inventory groups without requiring a toolkit checkout.
+
 - Add inventory group targeting, searchable paginated responsive host selection, and default to all configured tasks in Pyinfra Manager.
 
 - Expand Pyinfra Manager settings with searchable grouped host and workstation configuration, typed controls and batch saves with timestamped backups.

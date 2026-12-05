@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import ast
 import json
+import math
 import os
 import re
 from pathlib import Path
@@ -18,9 +19,7 @@ import tempfile
 import time
 from zoneinfo import available_timezones
 
-ROOT = Path(__file__).resolve().parents[3]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+ROOT = Path(os.environ["PYINFRA_MANAGER_PROJECT"]).resolve() if "PYINFRA_MANAGER_PROJECT" in os.environ else Path(__file__).resolve().parents[3]
 CONFIG_FILES = {
     "local": ("group_data/@local.py.example", "group_data/@local.py"),
     "workstation": ("group_data/workstation.py.example", "group_data/workstation.py"),
@@ -31,17 +30,41 @@ class ManagerError(Exception):
     """An expected, user-displayable manager error."""
 
 
+def config_files():
+    """Discover existing data files and examples without following symlinks."""
+    result = {}
+    aliases = {relative: key for key, (_, relative) in CONFIG_FILES.items()}
+    for directory in ("group_data", "host_data"):
+        folder = ROOT / directory
+        if folder.is_symlink() or not folder.is_dir():
+            continue
+        for path in sorted(folder.iterdir()):
+            if path.is_symlink() or not path.is_file():
+                continue
+            if path.name.endswith(".py.example"):
+                target = path.with_suffix("")
+            elif path.suffix == ".py":
+                target = path
+            else:
+                continue
+            relative = target.relative_to(ROOT).as_posix()
+            key = aliases.get(relative, relative)
+            result[key] = (relative + ".example", relative)
+    return result
+
+
 def _safe_config_path(key: str) -> Path:
-    if key not in CONFIG_FILES:
+    entries = config_files() | CONFIG_FILES
+    if key not in entries:
         raise ManagerError(f"Unknown configuration file: {key}")
-    _, relative = CONFIG_FILES[key]
-    group_dir = ROOT / "group_data"
+    _, relative = entries[key]
+    group_dir = ROOT / Path(relative).parent
     if group_dir.is_symlink():
         raise ManagerError("Refusing to use a symlinked group_data directory")
     path = ROOT / relative
     if path.is_symlink():
         raise ManagerError(f"Refusing to follow symlink: {relative}")
-    if path.parent.resolve() != (ROOT / "group_data").resolve():
+    if path.parent.resolve() != group_dir.resolve():
         raise ManagerError("Configuration path escaped group_data")
     return path
 
@@ -49,11 +72,11 @@ def _safe_config_path(key: str) -> Path:
 def ensure_config_files() -> dict[str, str]:
     """Create ignored local files from tracked examples, without overwriting."""
     result = {}
-    for key, (example, _) in CONFIG_FILES.items():
+    for key, (example, _) in config_files().items():
         target = _safe_config_path(key)
         if not target.exists():
             source = ROOT / example
-            if not source.is_file():
+            if source.is_symlink() or not source.is_file():
                 raise ManagerError(f"Missing example configuration: {example}")
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, target)
@@ -181,9 +204,132 @@ def scalar_settings() -> dict[str, object]:
 
 
 
+def sensitive_setting(path):
+    """Exclude obvious credentials and private settings from automatic editing."""
+    return any(part.startswith("_") or re.search(
+        r"password|passwd|passphrase|secret|token|credential|private.?key|api.?key|auth|cookie",
+        part, re.IGNORECASE,
+    ) for part in path.split("."))
+
+
+def literal_kind(value):
+    """Infer an editor type from a supported literal, never from executable code."""
+    if isinstance(value, bool):
+        return "boolean"
+    if isinstance(value, int):
+        return "integer"
+    if isinstance(value, float) and math.isfinite(value):
+        return "number"
+    if isinstance(value, str):
+        if re.search(r"-----BEGIN |://[^/\\s]+:[^/\\s]+@", value):
+            return None
+        return "text"
+    if isinstance(value, list) and all(isinstance(item, str) and literal_kind(item) == "text" for item in value):
+        return "list"
+    return None
+
+
+def discover_literal_settings(source, scope):
+    """Walk unique literal assignments and dictionaries, preserving source paths."""
+    tree = ast.parse(source)
+    result = {}
+
+    def visit(path, node):
+        if sensitive_setting(path):
+            return
+        if isinstance(node, ast.Dict):
+            if not all(isinstance(key, ast.Constant) and isinstance(key.value, str)
+                       and re.fullmatch(r"[a-zA-Z0-9_@-]+", key.value) for key in node.keys):
+                return
+            keys = [key.value for key in node.keys]
+            if len(keys) != len(set(keys)):
+                return
+            for key, child in zip(keys, node.values):
+                visit(f"{path}.{key}", child)
+            return
+        try:
+            value = ast.literal_eval(node)
+        except (ValueError, TypeError):
+            return
+        kind = literal_kind(value)
+        if kind is None:
+            return
+        if isinstance(node, ast.List) and "#" in ast.get_source_segment(source, node):
+            return
+        description = source.splitlines()[node.end_lineno - 1][node.end_col_offset:].strip()
+        if not description.startswith("#"):
+            description = ""
+        result[path] = {
+            "id": f"{scope}:{path}", "scope": scope, "path": path,
+            "label": path.replace("_", " "), "group": scope + " / " + path.split(".")[0],
+            "kind": kind, "default": value, "choices": [],
+            "description": description.lstrip("# ").strip(),
+        }
+        if kind == "integer":
+            result[path]["signed"] = True
+
+    for statement in tree.body:
+        if isinstance(statement, ast.Assign) and len(statement.targets) == 1:
+            target = statement.targets[0]
+            if isinstance(target, ast.Name):
+                try:
+                    node = setting_node(tree, target.id)
+                except ManagerError:
+                    continue
+                visit(target.id, node)
+    return result
+
+
+def settings_metadata():
+    """Optional data-only presentation hints; never authorize additional settings."""
+    path = ROOT / "pyinfra-manager.json"
+    if not path.is_file():
+        return {}
+    if path.is_symlink():
+        raise ManagerError("Refusing symlinked Manager metadata")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ManagerError("Manager metadata must be an object keyed by setting ID")
+    return data
+
+
+def apply_setting_metadata(spec, metadata):
+    """Apply validated display hints and literal choices to discovered settings."""
+    hints = metadata.get(spec["id"], {})
+    if not isinstance(hints, dict):
+        raise ManagerError("Invalid metadata for discovered setting")
+    for field in ("label", "group", "description"):
+        if field in hints:
+            if not isinstance(hints[field], str):
+                raise ManagerError("Setting metadata labels must be strings")
+            spec[field] = hints[field]
+    if "choices" in hints:
+        choices = hints["choices"]
+        if spec["kind"] != "text" or not isinstance(choices, list) or not choices or not all(
+            isinstance(value, str) and literal_kind(value) == "text" for value in choices
+        ):
+            raise ManagerError("Metadata choices must be a nonempty string list for a text setting")
+        spec["choices"] = choices
+    return spec
+
+
 def settings_schema():
-    """Load the explicit non-secret settings allowlist."""
-    return json.loads(Path(__file__).with_name("settings_schema.json").read_text(encoding="utf-8"))
+    """Infer settings from actual data and example files; examples supply defaults."""
+    result = []
+    metadata = settings_metadata()
+    for scope, (example, _) in config_files().items():
+        path = _safe_config_path(scope)
+        template = ROOT / example
+        defaults = discover_literal_settings(template.read_text(encoding="utf-8"), scope) if template.is_file() and not template.is_symlink() else {}
+        current = discover_literal_settings(path.read_text(encoding="utf-8"), scope) if path.is_file() else {}
+        for name, spec in current.items():
+            if name in defaults and defaults[name]["kind"] == spec["kind"]:
+                spec["default"] = defaults[name]["default"]
+                spec["description"] = spec["description"] or defaults[name]["description"]
+        # Do not infer missing settings inside existing files: adding them could enable
+        # features or override inherited data. Examples remain visible for absent files.
+        result.extend(apply_setting_metadata(spec, metadata) for spec in (current if path.is_file() else defaults).values())
+    return result
 
 
 
@@ -207,7 +353,7 @@ def system_choices(spec):
         return sorted(available_timezones())
     if spec["path"] == "locale":
         return supported_locales()
-    return None
+    return spec.get("choices") or None
 
 
 def setting_node(tree, path):
@@ -245,7 +391,8 @@ def setting_value(spec, value):
         return value
     valid = (
         (kind == "boolean" and isinstance(value, bool))
-        or (kind == "integer" and isinstance(value, int) and not isinstance(value, bool) and value >= 0)
+        or (kind == "integer" and isinstance(value, int) and not isinstance(value, bool) and (spec.get("signed", False) or value >= 0))
+        or (kind == "number" and isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value))
         or (kind == "text" and isinstance(value, str))
         or (kind == "choice" and value in spec["choices"])
         or (kind == "list" and isinstance(value, list) and all(isinstance(item, str) for item in value))
@@ -258,7 +405,7 @@ def setting_value(spec, value):
 def setting_catalog():
     """Expose typed settings and clearly distinguish absent or computed values."""
     trees = {}
-    for scope in CONFIG_FILES:
+    for scope in config_files():
         path = _safe_config_path(scope)
         trees[scope] = ast.parse(read_config(scope)) if path.is_file() else None
     result = []
@@ -346,7 +493,7 @@ def save_settings(changes):
             raise ManagerError("Invalid setting edit")
         ident = change["id"]
         if not isinstance(ident, str) or ident not in schema or ident in seen:
-            raise ManagerError("Unknown or duplicate setting")
+            raise ManagerError("Unknown, duplicate or externally changed setting")
         seen.add(ident)
         spec = schema[ident]
         scope = spec["scope"]
@@ -391,8 +538,8 @@ def edit_vault(create: bool = False) -> dict[str, bool]:
     if terminal is None:
         raise ManagerError("COSMIC Terminal is required for interactive vault editing")
     helper = ROOT / "files/scripts/gpg-vault"
-    if not helper.is_file():
-        raise ManagerError("Vault helper is missing")
+    if not helper.is_file() or not helper.resolve().is_relative_to(ROOT):
+        raise ManagerError("Vault helper is missing or outside the project")
     # Do not capture terminal output or pass decrypted values through the manager.
     # The terminal is intentionally detached; the manager must not wait for it.
     subprocess.Popen(  # pylint: disable=consider-using-with
@@ -411,10 +558,23 @@ def _is_include(call: ast.Call) -> bool:
     )
 
 
+def toolkit_task_support():
+    """Recognize the toolkit's explicit task-selection protocol without importing it."""
+    tree = ast.parse((ROOT / "deploy.py").read_text(encoding="utf-8"))
+    return any(isinstance(node, ast.Name) and node.id == "include_selected" for node in ast.walk(tree))
+
+
 def selectable_tasks() -> set[str]:
-    """Use the same static entrypoint discovery as deploy.py."""
-    from helpers.task_selection import selectable_tasks as discover  # pylint: disable=import-outside-toplevel
-    return discover(ROOT)
+    """Inspect literal entrypoints and known toolkit dispatchers without running code."""
+    tree = ast.parse((ROOT / "deploy.py").read_text(encoding="utf-8"))
+    paths = _literal_includes(tree)
+    if toolkit_task_support():
+        paths.update(_workstation_task_paths(tree))
+        for relative in ("tasks/docker_container.py", "tasks/workstation/cosmic/deploy.py"):
+            path = ROOT / relative
+            if path.is_file() and path.resolve().is_relative_to(ROOT):
+                paths.update(_literal_includes(ast.parse(path.read_text(encoding="utf-8"))))
+    return paths
 
 
 def _literal_includes(tree: ast.AST) -> set[str]:
@@ -472,13 +632,18 @@ def discover_tasks() -> list[dict[str, object]]:
         "tasks/fonts.py", "tasks/scripts.py", "tasks/mc.py",
     }
     tasks = []
+    toolkit = toolkit_task_support()
     for relative in sorted(task_paths):
-        if not relative.startswith("tasks/") or not relative.endswith(".py"):
+        if not relative.endswith(".py") or Path(relative).is_absolute() or ".." in Path(relative).parts:
             continue
         path = ROOT / relative
-        if not path.is_file():
+        if not path.is_file() or not path.resolve().is_relative_to(ROOT):
             continue
-        if relative in core:
+        if not toolkit:
+            group = Path(relative).parent.as_posix()
+            if group == ".":
+                group = "Deployment"
+        elif relative in core:
             group = "Core"
         elif relative.startswith("tasks/workstation/"):
             group = "Workstation"
@@ -492,7 +657,7 @@ def discover_tasks() -> list[dict[str, object]]:
             "group": group,
             "included_by_default": relative in default_includes,
             "entrypoint": True,
-            "selectable": True,
+            "selectable": toolkit,
             "description": (ast.get_docstring(ast.parse(path.read_text(encoding="utf-8"))) or "").split("\n\n", 1)[0].replace("\n", " "),
         })
     return tasks
@@ -508,6 +673,28 @@ def inventory_targets() -> dict[str, object]:
                 if isinstance(target, ast.Name):
                     declarations[target.id] = node.value
     hosts = declarations.get("_all_hosts")
+    if hosts is None:
+        groups = {}
+        warnings = []
+        for name, node in declarations.items():
+            if name.startswith("_") or name == "disabled_hosts":
+                continue
+            if not isinstance(node, (ast.List, ast.Tuple)):
+                if isinstance(node, (ast.Call, ast.ListComp, ast.BinOp, ast.Name)):
+                    warnings.append(f"Unsupported inventory group or assignment: {name}")
+                continue
+            members = []
+            for item in node.elts:
+                if isinstance(item, ast.Tuple) and len(item.elts) == 2:
+                    item = item.elts[0]
+                if not isinstance(item, ast.Constant) or not isinstance(item.value, str):
+                    warnings.append(f"Unsupported inventory group: {name}")
+                    break
+                members.append(item.value)
+            else:
+                groups[name] = list(dict.fromkeys(members))
+        enabled = list(dict.fromkeys(host for members in groups.values() for host in members))
+        return {"hosts": enabled, "groups": groups, "warnings": warnings}
     if not isinstance(hosts, ast.Dict) or not all(
         isinstance(key, ast.Constant) and isinstance(key.value, str) for key in hosts.keys
     ):
@@ -569,17 +756,17 @@ def run_deployment(host: str | list[str], apply: bool = False, tasks: list[str] 
     for name in hosts:
         if name not in enabled or any(char in name for char in ",*?[]"):
             raise ManagerError(f"Unknown inventory host or disabled/unsupported target: {name}")
-    command = [
-        "uv", "run", "pyinfra", "inventory.py", "deploy.py",
-        "--diff", "--limit", ",".join(dict.fromkeys(hosts)),
-    ]
+    runner = ["uv", "run", "pyinfra"] if (ROOT / "pyproject.toml").is_file() else ["pyinfra"]
+    command = runner + ["inventory.py", "deploy.py", "--diff", "--limit", ",".join(dict.fromkeys(hosts))]
     if not apply:
-        command.insert(5, "--dry")
+        command.append("--dry")
     env = os.environ.copy()
     env.pop("PYINFRA_TOOLKIT_TASKS", None)
     if tasks is not None:
         if not tasks or not set(tasks) <= selectable_tasks():
             raise ManagerError("Unsupported partial deployment task")
+        if not toolkit_task_support():
+            raise ManagerError("This project does not support independent task execution; choose all configured tasks")
         env["PYINFRA_TOOLKIT_TASKS"] = ",".join(sorted(set(tasks)))
     if apply:
         command.append("-y")
@@ -605,8 +792,7 @@ def overview() -> dict[str, object]:
     return {
         "hosts": configured_hosts(),
         "tasks": len(discover_tasks()),
-        "local_config": _safe_config_path("local").is_file(),
-        "workstation_config": _safe_config_path("workstation").is_file(),
+        "config_files": sum(_safe_config_path(key).is_file() for key in config_files()),
         "vault": vault_status(),
     }
 
@@ -619,10 +805,13 @@ def main() -> int:
     sub.add_parser("hosts")
     sub.add_parser("targets")
     sub.add_parser("vault-status")
+    sub.add_parser("vault-capabilities")
     sub.add_parser("vault-edit")
     sub.add_parser("vault-create")
     sub.add_parser("scalar-settings")
     sub.add_parser("settings-catalog")
+    sub.add_parser("config-files")
+    sub.add_parser("validate-all-config")
     batch = sub.add_parser("save-settings")
     batch.add_argument("changes")
     edit = sub.add_parser("edit-setting")
@@ -630,11 +819,11 @@ def main() -> int:
     edit.add_argument("value")
     sub.add_parser("init-config")
     backup = sub.add_parser("backup-config")
-    backup.add_argument("key", choices=CONFIG_FILES)
+    backup.add_argument("key")
     read = sub.add_parser("read-config")
-    read.add_argument("key", choices=CONFIG_FILES)
+    read.add_argument("key")
     validate = sub.add_parser("validate-config")
-    validate.add_argument("key", choices=CONFIG_FILES)
+    validate.add_argument("key")
     validate.add_argument("file", type=Path)
     run = sub.add_parser("run")
     run.add_argument("host", nargs="+", help="Enabled inventory host(s)")
@@ -647,6 +836,14 @@ def main() -> int:
             result = discover_tasks()
         elif args.action == "overview":
             result = overview()
+        elif args.action == "config-files":
+            result = config_files()
+        elif args.action == "validate-all-config":
+            for key in config_files():
+                path = _safe_config_path(key)
+                if path.is_file():
+                    validate_config(read_config(key), key)
+            result = {"valid": True}
         elif args.action == "settings-catalog":
             result = setting_catalog()
         elif args.action == "save-settings":
@@ -657,6 +854,9 @@ def main() -> int:
             result = {"changed": edit_scalar_setting(args.name, args.value)}
         elif args.action == "vault-status":
             result = vault_status()
+        elif args.action == "vault-capabilities":
+            helper = ROOT / "files/scripts/gpg-vault"
+            result = dict(vault_status(), supported=helper.is_file() and helper.resolve().is_relative_to(ROOT))
         elif args.action in ("vault-edit", "vault-create"):
             result = edit_vault(create=args.action == "vault-create")
         elif args.action == "targets":

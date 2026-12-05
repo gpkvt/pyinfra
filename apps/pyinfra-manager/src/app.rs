@@ -11,14 +11,7 @@ fn repository_root(path: &std::path::Path) -> Result<PathBuf, String> {
             path.display()
         )
     })?;
-    let required = [
-        "deploy.py",
-        "inventory.py",
-        "pyproject.toml",
-        "group_data",
-        "tasks",
-        "apps/pyinfra-manager/backend/manager.py",
-    ];
+    let required = ["deploy.py", "inventory.py"];
     let missing: Vec<_> = required
         .iter()
         .filter(|relative| !root.join(relative).exists())
@@ -32,14 +25,6 @@ fn repository_root(path: &std::path::Path) -> Result<PathBuf, String> {
         ));
     }
     Ok(root)
-}
-fn backend_script(project: &str) -> Result<(PathBuf, PathBuf), String> {
-    let root = repository_root(&PathBuf::from(project))?;
-    let script = root.join("apps/pyinfra-manager/backend/manager.py");
-    if !script.is_file() {
-        return Err(format!("Pyinfra backend not found: {}", script.display()));
-    }
-    Ok((root, script))
 }
 fn project_config_file() -> Option<PathBuf> {
     let base = std::env::var_os("XDG_CONFIG_HOME")
@@ -101,8 +86,8 @@ impl Page {
         match self {
             Self::Overview => &["overview"],
             Self::Deploy => &["catalog", "targets"],
-            Self::Settings => &["settings-catalog"],
-            Self::Secrets => &["vault-status"],
+            Self::Settings => &["settings-catalog", "config-files"],
+            Self::Secrets => &["vault-capabilities"],
         }
     }
 }
@@ -166,8 +151,7 @@ pub enum Message {
     SearchSettings(String),
     ToggleSettingsGroup(String),
     ResetSettings,
-    OpenSettings,
-    OpenWorkstationSettings,
+    OpenConfig(String, String),
     ValidateSettings,
     VaultEdit,
     VaultCreate,
@@ -200,6 +184,7 @@ pub struct AppModel {
     search: String,
     picker_open: bool,
     settings: Vec<Value>,
+    config_files: Value,
     setting_edits: std::collections::BTreeMap<String, String>,
     list_inputs:
         std::collections::BTreeMap<String, cosmic::widget::text_editor::Content<cosmic::Renderer>>,
@@ -227,7 +212,7 @@ fn setting_edit_value(setting: &Value, raw: &str) -> Result<Value, String> {
     if raw.is_empty() && setting["default"].is_null() {
         return Ok(Value::Null);
     }
-    if matches!(kind, "boolean" | "integer" | "list") {
+    if matches!(kind, "boolean" | "integer" | "number" | "list") {
         serde_json::from_str(raw).map_err(|_| format!("Invalid value for {}", setting["label"]))
     } else {
         Ok(Value::String(raw.into()))
@@ -292,10 +277,10 @@ fn deployment_args(hosts: &[String], selection: &str, apply: bool) -> Vec<String
 }
 
 async fn backend(project: String, args: Vec<String>) -> Result<Value, String> {
-    let (root, script) = backend_script(&project)?;
-    let output = Command::new("uv")
-        .args(["run", "python"])
-        .arg(script)
+    let root = repository_root(&PathBuf::from(&project))?;
+    let output = Command::new("python3")
+        .args(["-I", "-c", include_str!("../backend/manager.py")])
+        .env("PYINFRA_MANAGER_PROJECT", &root)
         .args(args)
         .current_dir(root)
         .output()
@@ -356,58 +341,15 @@ fn task_options<'a>(catalog: &'a [Value], search: &str) -> Vec<&'a Value> {
         .collect()
 }
 
-async fn open_settings(
-    project: String,
-    config_file: &'static str,
-    config_key: &'static str,
-) -> String {
-    let (root, script) = match backend_script(&project) {
-        Ok(paths) => paths,
-        Err(error) => return error,
-    };
-    remember_project(&root);
-    let result = Command::new("uv")
-        .args(["run", "python"])
-        .arg(&script)
-        .arg("init-config")
-        .current_dir(&root)
-        .output()
-        .await;
-    match result {
-        Ok(output) if output.status.success() => {
-            let backup = Command::new("uv")
-                .args(["run", "python"])
-                .arg(&script)
-                .args(["backup-config", config_key])
-                .current_dir(&root)
-                .output()
-                .await;
-            match backup {
-                Ok(backup) if backup.status.success() => {
-                    let backup_info = String::from_utf8_lossy(&backup.stdout);
-                    let path = root.join("group_data").join(config_file);
-                    match Command::new("xdg-open").arg(path).spawn() {
-                        Ok(_) => format!(
-                            "Opened {config_file}. A private backup was created first: {backup_info}"
-                        ),
-                        Err(error) => format!("Backup created, but could not open editor: {error}"),
-                    }
-                }
-                Ok(backup) => format!(
-                    "Could not create a settings backup: {}{}",
-                    String::from_utf8_lossy(&backup.stdout),
-                    String::from_utf8_lossy(&backup.stderr)
-                ),
-                Err(error) => format!("Could not start the backup operation: {error}"),
-            }
-        }
-        Ok(output) => format!(
-            "{}{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        ),
-        Err(error) => format!("Could not initialize settings: {error}"),
-    }
+async fn open_settings(project: String, key: String, relative: String) -> Result<String, String> {
+    let root = repository_root(&PathBuf::from(&project))?;
+    backend(project.clone(), vec!["init-config".into()]).await?;
+    backend(project, vec!["backup-config".into(), key]).await?;
+    Command::new("xdg-open")
+        .arg(root.join(relative))
+        .spawn()
+        .map_err(|error| error.to_string())?;
+    Ok("Opened configuration; private backup created.".into())
 }
 
 impl AppModel {
@@ -477,7 +419,13 @@ impl AppModel {
                         .on_press(Message::SelectAllTasks),
                 );
             }
-            for group in ["Core", "Optional", "Workstation", "Docker services"] {
+            let mut groups: Vec<_> = options
+                .iter()
+                .filter_map(|task| task["group"].as_str())
+                .collect();
+            groups.sort_unstable();
+            groups.dedup();
+            for group in groups {
                 let items: Vec<_> = options
                     .iter()
                     .filter(|task| task["group"].as_str() == Some(group))
@@ -868,6 +816,7 @@ impl cosmic::Application for AppModel {
             search: String::new(),
             picker_open: false,
             settings: Vec::new(),
+            config_files: Value::Null,
             setting_edits: Default::default(),
             list_inputs: Default::default(),
             list_editing: Default::default(),
@@ -924,20 +873,8 @@ impl cosmic::Application for AppModel {
                             self.overview["tasks"]
                         )))
                         .push(widget::text(format!(
-                            "Host configuration: {}",
-                            if self.overview["local_config"].as_bool() == Some(true) {
-                                "Present"
-                            } else {
-                                "Not initialized"
-                            }
-                        )))
-                        .push(widget::text(format!(
-                            "Workstation configuration: {}",
-                            if self.overview["workstation_config"].as_bool() == Some(true) {
-                                "Present"
-                            } else {
-                                "Not initialized"
-                            }
+                            "{} configuration files",
+                            self.overview["config_files"]
                         )));
                 }
             }
@@ -951,7 +888,6 @@ impl cosmic::Application for AppModel {
                     .push(widget::settings::section().add(self.task_controls()));
                 let ready = !busy
                     && !self.selected_hosts.is_empty()
-                    && !self.catalog.is_empty()
                     && (self.all_tasks || !self.selected.is_empty());
                 body = body.push(
                     widget::row::with_capacity(2)
@@ -997,7 +933,7 @@ impl cosmic::Application for AppModel {
             Page::Settings => {
                 body = body
                     .push(widget::text::title2("Settings"))
-                    .push(widget::text("Local host and workstation configuration"))
+                    .push(widget::text("Project host and group configuration"))
                     .push(
                         widget::text_input("Search settings…", &self.settings_search)
                             .on_input(Message::SearchSettings),
@@ -1069,28 +1005,33 @@ impl cosmic::Application for AppModel {
                             )
                             .spacing(spacing.space_s),
                     )
-                    .push(widget::text::heading("Advanced configuration"))
-                    .push(
-                        widget::button::standard("Edit host configuration")
-                            .on_press_maybe((!busy).then_some(Message::OpenSettings)),
-                    )
-                    .push(
-                        widget::button::standard("Edit workstation configuration")
-                            .on_press_maybe((!busy).then_some(Message::OpenWorkstationSettings)),
-                    )
-                    .push(
-                        widget::button::standard("Validate configuration")
-                            .on_press_maybe((!busy).then_some(Message::ValidateSettings)),
-                    );
+                    .push(widget::text::heading("Advanced configuration"));
+                if let Some(files) = self.config_files.as_object() {
+                    for (key, entry) in files {
+                        if let Some(relative) = entry[1].as_str() {
+                            body = body.push(
+                                widget::button::standard(format!("Edit {relative}"))
+                                    .on_press_maybe((!busy).then(|| {
+                                        Message::OpenConfig(key.clone(), relative.into())
+                                    })),
+                            );
+                        }
+                    }
+                }
+                body = body.push(
+                    widget::button::standard("Validate configuration")
+                        .on_press_maybe((!busy).then_some(Message::ValidateSettings)),
+                );
             }
             Page::Secrets => {
                 body = body.push(widget::text::title2("Encrypted secrets"));
+                let supported = self.vault["supported"].as_bool() == Some(true);
                 let encrypted = self.vault["encrypted"].as_bool();
                 let plaintext = self.vault["plaintext"].as_bool();
-                body = body.push(widget::text(if plaintext == Some(true) { "Plaintext secrets detected. Resolve this before editing." } else if encrypted == Some(true) { "Encrypted vault available" } else if encrypted == Some(false) { "No encrypted vault found" } else { "Vault status unavailable" }))
+                body = body.push(widget::text(if !supported { "This project does not provide a vault integration." } else if plaintext == Some(true) { "Plaintext secrets detected. Resolve this before editing." } else if encrypted == Some(true) { "Encrypted vault available" } else if encrypted == Some(false) { "No encrypted vault found" } else { "Vault status unavailable" }))
                     .push(widget::text("Editing uses GPG in a separate terminal. Opening this page never decrypts secrets."))
-                    .push(widget::button::suggested("Edit vault").on_press_maybe((!busy && encrypted == Some(true) && plaintext == Some(false)).then_some(Message::VaultEdit)))
-                    .push(widget::button::standard("Create vault").on_press_maybe((!busy && encrypted == Some(false) && plaintext == Some(false)).then_some(Message::VaultCreate)));
+                    .push(widget::button::suggested("Edit vault").on_press_maybe((!busy && supported && encrypted == Some(true) && plaintext == Some(false)).then_some(Message::VaultEdit)))
+                    .push(widget::button::standard("Create vault").on_press_maybe((!busy && supported && encrypted == Some(false) && plaintext == Some(false)).then_some(Message::VaultCreate)));
             }
         }
         if busy {
@@ -1138,6 +1079,7 @@ impl cosmic::Application for AppModel {
                     self.selected_hosts_only = false;
                     self.host_page = 0;
                     self.settings.clear();
+                    self.config_files = Value::Null;
                     self.setting_edits.clear();
                     self.list_inputs.clear();
                     self.list_editing.clear();
@@ -1358,38 +1300,16 @@ impl cosmic::Application for AppModel {
                     );
                 }
             }
-            Message::OpenSettings | Message::OpenWorkstationSettings => {
-                let (file, key) = if matches!(message, Message::OpenSettings) {
-                    ("@local.py", "local")
-                } else {
-                    ("workstation.py", "workstation")
-                };
+            Message::OpenConfig(key, relative) => {
                 self.running = true;
-                return Task::perform(open_settings(self.checkout.clone(), file, key), |output| {
-                    Message::Finished(Page::Settings, Ok(output))
-                })
-                .map(cosmic::Action::App);
-            }
-            Message::ValidateSettings => {
-                self.running = true;
-                let project = self.checkout.clone();
                 return Task::perform(
-                    async move {
-                        for (key, file) in [
-                            ("local", "group_data/@local.py"),
-                            ("workstation", "group_data/workstation.py"),
-                        ] {
-                            backend(
-                                project.clone(),
-                                vec!["validate-config".into(), key.into(), file.into()],
-                            )
-                            .await?;
-                        }
-                        Ok("Both configuration files are valid.".into())
-                    },
+                    open_settings(self.checkout.clone(), key, relative),
                     |result| Message::Finished(Page::Settings, result),
                 )
                 .map(cosmic::Action::App);
+            }
+            Message::ValidateSettings => {
+                return self.execute(Page::Settings, vec!["validate-all-config".into()]);
             }
             Message::VaultEdit => return self.execute(Page::Secrets, vec!["vault-edit".into()]),
             Message::VaultCreate => {
@@ -1435,6 +1355,7 @@ impl cosmic::Application for AppModel {
                             }
                         }
                         Page::Settings => {
+                            self.config_files = values[1].clone();
                             if self.setting_edits.is_empty() {
                                 self.settings = values[0].as_array().cloned().unwrap_or_default();
                                 self.list_inputs = self
@@ -1579,15 +1500,8 @@ mod tests {
             "pyinfra-manager-valid-{}-{nonce}",
             std::process::id()
         ));
-        for relative in ["group_data", "tasks", "apps/pyinfra-manager/backend"] {
-            std::fs::create_dir_all(path.join(relative)).expect("create required directory");
-        }
-        for relative in [
-            "deploy.py",
-            "inventory.py",
-            "pyproject.toml",
-            "apps/pyinfra-manager/backend/manager.py",
-        ] {
+        std::fs::create_dir_all(&path).expect("create project directory");
+        for relative in ["deploy.py", "inventory.py"] {
             std::fs::write(path.join(relative), "").expect("create required file");
         }
 

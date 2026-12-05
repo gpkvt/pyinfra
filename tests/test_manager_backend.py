@@ -173,8 +173,8 @@ def test_overview_reads_metadata_without_initializing_config(monkeypatch, tmp_pa
     monkeypatch.setattr(manager, "discover_tasks", lambda: [{"path": "tasks/system.py"}])
     monkeypatch.setattr(manager, "_safe_config_path", lambda key: tmp_path / key)
     assert manager.overview() == {
-        "hosts": ["@local"], "tasks": 1, "local_config": False,
-        "workstation_config": False, "vault": {"encrypted": False, "plaintext": False},
+        "hosts": ["@local"], "tasks": 1, "config_files": 0,
+        "vault": {"encrypted": False, "plaintext": False},
     }
     assert not list(tmp_path.iterdir())
 
@@ -225,14 +225,15 @@ def test_multi_host_deployment_validates_every_target(monkeypatch):
 def test_settings_batch_preserves_comments_and_rejects_stale_edits(monkeypatch, tmp_path):
     monkeypatch.setattr(manager, "available_timezones", lambda: {"UTC", "Europe/Amsterdam"})
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setattr(manager, "config_files", lambda: manager.CONFIG_FILES)
     monkeypatch.setattr(manager, "_safe_config_path", lambda key: tmp_path / key)
     local = tmp_path / "local"
     workstation = tmp_path / "workstation"
-    local.write_text("timezone = 'UTC' # keep\nkeyboard = {'layout': 'us'}\n", encoding="utf-8")
+    local.write_text("timezone = 'UTC' # keep\nkeyboard = {'layout': 'us', 'model': 'pc105'}\n", encoding="utf-8")
     workstation.write_text("workstation = {'power': {'enabled': False}}\n", encoding="utf-8")
     changes = [
         {"id": "local:timezone", "value": "Europe/Amsterdam", "expected": "UTC", "present": True},
-        {"id": "local:keyboard.model", "value": "pc104", "expected": "pc105", "present": False},
+        {"id": "local:keyboard.model", "value": "pc104", "expected": "pc105", "present": True},
         {"id": "workstation:workstation.power.enabled", "value": True, "expected": False, "present": True},
     ]
     assert manager.save_settings(changes)
@@ -246,6 +247,8 @@ def test_settings_batch_preserves_comments_and_rejects_stale_edits(monkeypatch, 
 
 
 def test_settings_batch_validates_all_edits_before_writing(monkeypatch, tmp_path):
+    monkeypatch.setattr(manager, "available_timezones", lambda: {"UTC", "Europe/Amsterdam"})
+    monkeypatch.setattr(manager, "config_files", lambda: manager.CONFIG_FILES)
     monkeypatch.setattr(manager, "_safe_config_path", lambda key: tmp_path / key)
     local = tmp_path / "local"
     source = "timezone = 'UTC'\n"
@@ -300,6 +303,7 @@ def test_system_choices_and_lists_preserve_configuration(monkeypatch, tmp_path):
 
 def test_list_save_preserves_quotes_order_and_unrelated_source(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setattr(manager, "config_files", lambda: manager.CONFIG_FILES)
     monkeypatch.setattr(manager, "_safe_config_path", lambda key: tmp_path / key)
     local = tmp_path / "local"
     local.write_text("zplug_plugins = []  # keep\napt_packages = ['git']\n", encoding="utf-8")
@@ -329,3 +333,59 @@ def test_inventory_targets_discover_groups_without_evaluation(monkeypatch, tmp_p
         "workstation": ["@local"], "servers": ["remote"], "production": ["@local", "remote"],
     }
     assert any("dynamic" in warning for warning in result["warnings"])
+
+
+def test_generic_settings_and_inventory(monkeypatch, tmp_path):
+    monkeypatch.setattr(manager, "ROOT", tmp_path)
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    data = tmp_path / "host_data"
+    data.mkdir()
+    target = data / "node.py"
+    source = "feature = True # enable feature\ncustom = {'ratio': 1.5, 'items': ['one']}\npassword = 'synthetic-private-61823'\ncomputed = load()\n"
+    target.write_text(source, encoding="utf-8")
+    (tmp_path / "inventory.py").write_text("servers = ['node', 'other']\nweb = ['node']\n", encoding="utf-8")
+    rows = {row["id"]: row for row in manager.setting_catalog()}
+    assert set(rows) == {"host_data/node.py:feature", "host_data/node.py:custom.ratio", "host_data/node.py:custom.items"}
+    assert "synthetic-private-61823" not in repr(rows)
+    assert rows["host_data/node.py:custom.ratio"]["kind"] == "number"
+    assert manager.inventory_targets()["groups"]["web"] == ["node"]
+    edit = {"id": "host_data/node.py:custom.ratio", "value": 2.5, "expected": 1.5, "present": True}
+    assert manager.save_settings([edit])
+    assert target.read_text(encoding="utf-8") == source.replace("1.5", "2.5")
+    assert not manager.save_settings([dict(edit, expected=2.5)])
+
+
+def test_generic_metadata_only_changes_discovered_settings(monkeypatch, tmp_path):
+    monkeypatch.setattr(manager, "ROOT", tmp_path)
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    data = tmp_path / "group_data"
+    data.mkdir()
+    target = data / "all.py"
+    target.write_text("mode = 'safe'\npassword = 'synthetic-secret-471'\n", encoding="utf-8")
+    (tmp_path / "pyinfra-manager.json").write_text(
+        '{"group_data/all.py:mode": {"label": "Mode", "choices": ["safe", "fast"]},'
+        '"group_data/all.py:password": {"label": "Password"}}', encoding="utf-8",
+    )
+    row, = manager.setting_catalog()
+    assert row["kind"] == "choice"
+    assert row["label"] == "Mode"
+    assert row["choices"] == ["safe", "fast"]
+    assert "synthetic-secret-471" not in repr(row)
+    edit = {"id": row["id"], "expected": "safe", "present": True, "value": "invalid"}
+    with pytest.raises(manager.ManagerError):
+        manager.save_settings([edit])
+    assert manager.save_settings([dict(edit, value="fast")])
+    assert target.read_text(encoding="utf-8").startswith("mode = 'fast'")
+
+
+def test_generic_task_discovery_does_not_import_project_helpers(monkeypatch, tmp_path):
+    monkeypatch.setattr(manager, "ROOT", tmp_path)
+    (tmp_path / "deploy.py").write_text("local.include('setup.py')\n", encoding="utf-8")
+    (tmp_path / "setup.py").write_text('"""Setup."""\nraise RuntimeError("never execute")\n', encoding="utf-8")
+    helper = tmp_path / "helpers"
+    helper.mkdir()
+    (helper / "task_selection.py").write_text("raise RuntimeError('never import')\n", encoding="utf-8")
+    task, = manager.discover_tasks()
+    assert task["path"] == "setup.py"
+    assert task["group"] == "Deployment"
+    assert not task["selectable"]
