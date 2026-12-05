@@ -459,20 +459,57 @@ def test_alternative_project_entrypoints(monkeypatch, tmp_path):
         manager.project_entrypoints()
 
 
-def test_project_analysis_reports_only_observed_references(monkeypatch, tmp_path):
+def test_project_analysis_reports_entrypoint_nested_dependencies_and_aliases(monkeypatch, tmp_path):
     monkeypatch.setattr(manager, "ROOT", tmp_path)
+    monkeypatch.setenv("PYINFRA_MANAGER_DEPLOYMENT", "main.py")
+    nested = tmp_path / "nested"
+    nested.mkdir()
     (tmp_path / "main.py").write_text(
         "host.data.get('service', {}).get('enabled')\n"
         "host.data['password']\n"
         "host.data.get(dynamic_key)\n"
-        "local.include('child.py')\n", encoding="utf-8")
-    (tmp_path / "child.py").write_text("pass\n", encoding="utf-8")
-    monkeypatch.setattr(manager, "discover_tasks", lambda: [{"path": "main.py"}])
+        "local.include('nested/child.py')\n"
+        "local.include(dynamic_path)\n", encoding="utf-8")
+    (nested / "child.py").write_text(
+        "settings = host.data\n"
+        "settings['feature']['enabled']\n"
+        "settings = {}\n"
+        "settings['unrelated']\n"
+        "local.include('./leaf.py')\n", encoding="utf-8")
+    (nested / "leaf.py").write_text(
+        "host.data.feature.mode\nlocal.include('main.py')\n"
+        "local.include('../outside.py')\n", encoding="utf-8")
     result = manager.project_analysis()
     assert result["references"]["service.enabled"] == ["main.py"]
+    assert result["references"]["feature.mode"] == ["nested/leaf.py"]
+    assert result["inferred_references"]["feature.enabled"] == ["nested/child.py"]
+    assert "unrelated" not in repr(result["inferred_references"])
     assert "password" not in result["references"]
     assert "dynamic_key" not in result["references"]
-    assert result["includes"] == {"main.py": ["child.py"]}
+    assert result["includes"] == {
+        "main.py": ["nested/child.py"],
+        "nested/child.py": ["nested/leaf.py"],
+        "nested/leaf.py": ["main.py"],
+    }
+    assert set(result["warnings"]["main.py"]) == {
+        "Computed configuration key", "Dynamic, missing or external include",
+    }
+    assert result["warnings"]["nested/leaf.py"] == ["Dynamic, missing or external include"]
+
+
+def test_project_analysis_never_reads_external_symlink(monkeypatch, tmp_path):
+    root = tmp_path / "project"
+    root.mkdir()
+    outside = tmp_path / "outside.py"
+    outside.write_text("host.data.external_setting\n", encoding="utf-8")
+    (root / "link.py").symlink_to(outside)
+    (root / "deploy.py").write_text("local.include('link.py')\n", encoding="utf-8")
+    monkeypatch.setattr(manager, "ROOT", root)
+    monkeypatch.delenv("PYINFRA_MANAGER_DEPLOYMENT", raising=False)
+    result = manager.project_analysis()
+    assert result["references"] == {}
+    assert result["includes"] == {"deploy.py": []}
+    assert result["warnings"]["deploy.py"] == ["Dynamic, missing or external include"]
 
 
 def test_deployment_analysis_does_not_retain_raw_log_lines():
