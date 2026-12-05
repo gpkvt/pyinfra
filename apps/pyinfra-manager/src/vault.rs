@@ -55,6 +55,7 @@ pub struct VaultSession {
     pub dirty: bool,
     pub new_key: String,
     pub epoch: u64,
+    pub timeout_index: usize,
     activity: Option<Instant>,
 }
 
@@ -62,7 +63,8 @@ impl VaultSession {
     pub fn lock(&mut self) {
         let mode = self.mode;
         let epoch = self.epoch.wrapping_add(1);
-        *self = Self { mode, epoch, ..Self::default() };
+        let timeout_index = self.timeout_index;
+        *self = Self { mode, epoch, timeout_index, ..Self::default() };
     }
 
     pub fn touch(&mut self) {
@@ -73,7 +75,16 @@ impl VaultSession {
         if self.mode == CacheMode::Session {
             return None;
         }
-        self.activity.map(|last| Duration::from_secs(900).saturating_sub(last.elapsed()))
+        self.activity.map(|last| Duration::from_secs([900, 300, 1800, 3600][self.timeout_index.min(3)]).saturating_sub(last.elapsed()))
+    }
+
+    pub fn set_timeout(&mut self, index: usize) {
+        self.timeout_index = index.min(3);
+        self.touch();
+    }
+
+    pub fn has_unsaved(&self) -> bool {
+        self.dirty || (self.revealed && self.selected.as_ref().and_then(|path| self.document.as_ref()?.pointer(path)).is_some_and(|value| serde_json::to_string(value).ok().as_deref() != Some(self.input.0.as_str())))
     }
 
     pub fn set_mode(&mut self, mode: CacheMode) {

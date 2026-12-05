@@ -258,6 +258,9 @@ pub enum Message {
     VaultCreate,
     VaultPassword(Private<String>),
     VaultCache(usize),
+    VaultTimeout(usize),
+    VaultDiscard,
+    VaultCancelDiscard,
     VaultUnlock,
     VaultSave,
     VaultLock,
@@ -326,6 +329,7 @@ pub struct AppModel {
     vault: Value,
     vault_session: VaultSession,
     vault_discovery: bool,
+    vault_discard: Option<u8>,
 }
 
 fn matching_settings<'a>(
@@ -1267,6 +1271,7 @@ impl cosmic::Application for AppModel {
             vault: Value::Null,
             vault_session: VaultSession::default(),
             vault_discovery: false,
+            vault_discard: None,
         };
         let task = app.reload();
         (app, task)
@@ -1280,6 +1285,10 @@ impl cosmic::Application for AppModel {
         self.nav.activate(id);
         if let Some(page) = self.nav.active_data::<Page>().copied() {
             if page != Page::Secrets && self.vault_session.mode == CacheMode::Never {
+                if self.vault_session.has_unsaved() {
+                    self.feedback.set(Page::Secrets, "Save or explicitly lock the vault before leaving in Never cache mode.".into());
+                    return Task::none();
+                }
                 self.vault_session.lock();
             }
             if page != Page::Secrets {
@@ -1584,13 +1593,20 @@ impl cosmic::Application for AppModel {
                     body = body
                         .push(widget::text::heading("Integrated editor"))
                         .push(widget::dropdown(
-                            vec!["Never cache", "Lock after 15 minutes", "Until exit"],
+                            vec!["Never cache", "Lock after inactivity", "Until exit"],
                             Some(session.mode.index()),
                             Message::VaultCache,
                         ))
                         .push(widget::text_input("GPG passphrase", &session.password.0)
                             .password()
                             .on_input(|value| Message::VaultPassword(Private(value))));
+                    if session.mode != CacheMode::Session {
+                        body = body.push(widget::dropdown(
+                            vec!["15 minutes", "5 minutes", "30 minutes", "60 minutes"],
+                            Some(session.timeout_index),
+                            Message::VaultTimeout,
+                        ));
+                    }
                     if let Some(document) = &session.document {
                         body = body
                             .push(widget::button::standard("Lock (discard unsaved edits)")
@@ -1648,6 +1664,11 @@ impl cosmic::Application for AppModel {
                 }
 
             }
+        }
+        if self.vault_discard.is_some() {
+            body = body.push(widget::text("Unsaved vault edits will be discarded."))
+                .push(widget::button::standard("Cancel").on_press(Message::VaultCancelDiscard))
+                .push(widget::button::suggested("Discard and continue").on_press(Message::VaultDiscard));
         }
         if self.running {
             body = body.push(widget::text(&self.running_label));
@@ -1732,6 +1753,10 @@ impl cosmic::Application for AppModel {
             Message::InventoryPathChanged(path) => self.entry_paths[0] = path,
             Message::DeploymentPathChanged(path) => self.entry_paths[1] = path,
             Message::OpenCheckout => {
+                if self.vault_session.has_unsaved() {
+                    self.vault_discard = Some(2);
+                    return Task::none();
+                }
                 match repository_root(&PathBuf::from(&self.project_path), &self.entry_paths) {
                     Ok(root) => {
                         let persistence = remember_project(&root, &self.entry_paths);
@@ -2053,6 +2078,10 @@ impl cosmic::Application for AppModel {
                 return self.execute(Page::Settings, vec!["validate-all-config".into()]);
             }
             Message::VaultEdit => {
+                if self.vault_session.has_unsaved() {
+                    self.vault_discard = Some(1);
+                    return Task::none();
+                }
                 self.vault_session.lock();
                 return self.execute(Page::Secrets, vec!["vault-edit".into()]);
             }
@@ -2063,7 +2092,24 @@ impl cosmic::Application for AppModel {
             Message::VaultCache(index) => {
                 self.vault_session.set_mode(CacheMode::from_index(index));
             }
-            Message::VaultLock => self.vault_session.lock(),
+            Message::VaultTimeout(index) => self.vault_session.set_timeout(index),
+            Message::VaultLock => {
+                if self.vault_session.has_unsaved() {
+                    self.vault_discard = Some(0);
+                } else {
+                    self.vault_session.lock();
+                }
+            }
+            Message::VaultCancelDiscard => self.vault_discard = None,
+            Message::VaultDiscard => {
+                let action = self.vault_discard.take();
+                self.vault_session.lock();
+                match action {
+                    Some(1) => return self.execute(Page::Secrets, vec!["vault-edit".into()]),
+                    Some(2) => return self.update(Message::OpenCheckout),
+                    _ => {}
+                }
+            }
             Message::VaultDiscovery => self.vault_discovery = !self.vault_discovery,
             Message::VaultSearch(query) => {
                 self.vault_session.search = query;
