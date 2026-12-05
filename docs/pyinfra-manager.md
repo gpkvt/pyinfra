@@ -3,7 +3,7 @@
 <div class="page-intro" markdown>
   <div class="page-intro-copy">
     <span class="page-eyebrow">NATIVE COSMIC DESKTOP APP</span>
-    <p class="page-lead">Pyinfra Manager is a native COSMIC desktop front end for pyinfra projects. It delegates deployment to the existing <code>deploy.py</code> entry point and does not duplicate pyinfra task logic.</p>
+    <p class="page-lead">Pyinfra Manager is a native COSMIC desktop front end for pyinfra projects. It delegates deployment to the selected deployment entrypoint and does not duplicate pyinfra task logic.</p>
   </div>
   <div class="page-intro-grid">
   <div class="page-intro-item"><strong>COSMIC</strong><span>Native desktop interface</span></div>
@@ -18,9 +18,9 @@
    valid project directory saved under `$XDG_CONFIG_HOME/pyinfra-manager/repository`
    (or `~/.config/pyinfra-manager/repository`), the launch directory, and
    the executable's parent directories. You can also enter a project directory
-   directly in the path field. A project must have supported inventory and deployment entrypoints (see below). The backend is embedded in the executable. Valid paths are remembered for the next launch.
+   directly in the path field. A project must have supported inventory and deployment entrypoints (see below). The backend is embedded in the executable. Enter optional inventory and deployment Python paths relative to the project root (or absolute paths within it). Leave them empty for conventional discovery. The last project and each project's entrypoint preferences are remembered; the old plain-text preference is migrated when saved.
 2. Open **Deploy**; the catalog loads automatically. It includes literal includes from
-   `deploy.py`, the workstation task loop parsed from that file, and child entrypoints from the Docker and COSMIC dispatchers. Internal helpers and manual utilities are excluded.
+   the selected deployment file. Toolkit-specific dispatchers are recognized only for projects implementing the toolkit selection protocol. Internal helpers and manual utilities are excluded.
 3. Open **Settings** to edit discovered host and group data files. The app can
    open a selected file with the desktop's configured editor.
 4. Use **Validate configuration** after editing. Validation parses Python
@@ -66,7 +66,9 @@ to make changes.
 
 ## Settings and backups
 
-Settings discovers literal values in Python files under `group_data/` and `host_data/`. Examples provide defaults; missing or computed settings are not automatically inserted into existing files. Obvious credential names and values are excluded, but heuristic detection cannot identify every possible secret.\n\nSettings uses searchable groups and consistently sized controls. Timezone choices
+Settings discovers literal values in Python files under `group_data/` and `host_data/`. Examples provide defaults; missing or computed settings are not automatically inserted into existing files. Obvious credential names and values are excluded, but heuristic detection cannot identify every possible secret.
+
+Settings uses searchable groups and consistently sized controls. Timezone choices
 come from the local IANA timezone database; locale choices come from the
 distribution's supported UTF-8 locale list (not just already-generated locales).
 If the locale list is unavailable, only C.UTF-8 is offered. Existing values
@@ -120,8 +122,7 @@ AppStream metadata in `share/metainfo/`, and the scalable application icon in
 `share/icons/hicolor/scalable/apps/`. Ensure `~/.local/bin` is on
 your PATH. No sudo is required.
 
-The executable needs installed COSMIC libraries, uv, the Python project
-environment and a valid pyinfra-toolkit checkout. Installed files do not
+The executable needs installed COSMIC libraries, Python and a usable pyinfra project. Projects with a pyproject.toml use uv when available; otherwise pyinfra must be installed on PATH. The toolkit checkout is not required for generic projects. Installed files do not
 include the checkout or backend.
 
 | Target | Purpose |
@@ -202,7 +203,7 @@ has not yet been benchmarked.
 
 Alternative conventional entrypoints are supported: `hosts.py` for inventory,
 `deployment.py` or `site.py` for deployment. Standard filenames take precedence;
-ambiguous alternatives are rejected. Discovery never imports project Python.
+ambiguous alternatives are rejected unless explicitly selected. For standalone backend use, set `PYINFRA_MANAGER_PROJECT` to the project root and `PYINFRA_MANAGER_INVENTORY` / `PYINFRA_MANAGER_DEPLOYMENT` to the chosen Python paths. Paths escaping the project (including symlinks) are rejected. Discovery never imports project Python. Projects without `group_data/`, `host_data/` or `tasks/` can use full deployment; the corresponding settings and task lists remain empty. Dynamic inventories that cannot be discovered statically require the pyinfra CLI. Independent task selection and vault editing require the respective supported toolkit protocols.
 
 The read-only `project-analysis` backend command reports direct literal
 `host.data` references and literal includes. Missing references do not prove

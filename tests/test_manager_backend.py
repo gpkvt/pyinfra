@@ -490,3 +490,71 @@ def test_deployment_analysis_does_not_invent_change_counts():
     assert result["successful"] is True
     assert result["reported_change_counts"] == []
     assert result["failure_signals"] == []
+
+
+def test_explicit_entrypoints_allow_nested_files_without_executing(monkeypatch, tmp_path):
+    monkeypatch.setattr(manager, "ROOT", tmp_path)
+    folder = tmp_path / "custom"
+    folder.mkdir()
+    (folder / "machines.py").write_text("web = ['node']\n", encoding="utf-8")
+    (folder / "operations.py").write_text("raise RuntimeError('never execute')\n", encoding="utf-8")
+    monkeypatch.setenv("PYINFRA_MANAGER_INVENTORY", "custom/machines.py")
+    monkeypatch.setenv("PYINFRA_MANAGER_DEPLOYMENT", str(folder / "operations.py"))
+    assert manager.project_entrypoints() == {
+        "inventory": "custom/machines.py", "deployment": "custom/operations.py",
+    }
+    assert manager.configured_hosts() == ["node"]
+    assert manager.discover_tasks() == []
+    monkeypatch.setenv("PYINFRA_MANAGER_DEPLOYMENT", "../outside.py")
+    with pytest.raises(manager.ManagerError, match="Invalid deployment entrypoint"):
+        manager.project_entrypoints()
+
+
+def test_explicit_entrypoints_reject_external_symlinks(monkeypatch, tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    outside = tmp_path / "outside.py"
+    outside.write_text("pass\n", encoding="utf-8")
+    (project / "link.py").symlink_to(outside)
+    monkeypatch.setattr(manager, "ROOT", project)
+    monkeypatch.setenv("PYINFRA_MANAGER_INVENTORY", "link.py")
+    with pytest.raises(manager.ManagerError, match="Invalid inventory entrypoint"):
+        manager.project_entrypoints(("inventory",))
+
+
+def test_minimal_project_uses_explicit_entrypoints_and_system_pyinfra(monkeypatch, tmp_path):
+    monkeypatch.setattr(manager, "ROOT", tmp_path)
+    monkeypatch.setenv("PYINFRA_MANAGER_INVENTORY", "machines.py")
+    monkeypatch.setenv("PYINFRA_MANAGER_DEPLOYMENT", "operations.py")
+    (tmp_path / "machines.py").write_text("web: list[str] = ['node']\n", encoding="utf-8")
+    (tmp_path / "operations.py").write_text("pass\n", encoding="utf-8")
+    (tmp_path / "pyproject.toml").write_text("[project]\nname = 'example'\n", encoding="utf-8")
+    monkeypatch.setattr(manager.shutil, "which", lambda _name: None)
+    calls = []
+
+    def fake_run(command, **kwargs):
+        calls.append((command, kwargs))
+        return type("Result", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+
+    monkeypatch.setattr(manager.subprocess, "run", fake_run)
+    assert manager.config_files() == {}
+    assert manager.setting_catalog() == []
+    assert manager.overview()["hosts"] == ["node"]
+    assert manager.overview()["tasks"] == 0
+    assert manager.run_deployment("node")["dry_run"]
+    command, options = calls[0]
+    assert command == ["pyinfra", "machines.py", "operations.py", "--diff", "--limit", "node", "--dry"]
+    assert options["cwd"] == tmp_path
+    assert "shell" not in options
+    assert not (tmp_path / "group_data").exists()
+
+
+def test_dynamic_inventory_warns_and_cannot_deploy(monkeypatch, tmp_path):
+    monkeypatch.setattr(manager, "ROOT", tmp_path)
+    monkeypatch.delenv("PYINFRA_MANAGER_INVENTORY", raising=False)
+    (tmp_path / "inventory.py").write_text("hosts = discover_hosts()\n", encoding="utf-8")
+    targets = manager.inventory_targets()
+    assert targets["hosts"] == []
+    assert any("dynamic inventory" in warning for warning in targets["warnings"])
+    with pytest.raises(manager.ManagerError, match="Unknown inventory host"):
+        manager.run_deployment("node")

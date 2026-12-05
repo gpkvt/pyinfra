@@ -496,6 +496,13 @@ def project_entrypoints(roles=("inventory", "deployment")):
                         ("deployment", ("deploy.py", "deployment.py", "site.py"))):
         if role not in roles:
             continue
+        override = os.environ.get(f"PYINFRA_MANAGER_{role.upper()}")
+        if override:
+            path = ROOT / override
+            if path.suffix != ".py" or not path.is_file() or not path.resolve().is_relative_to(ROOT):
+                raise ManagerError(f"Invalid {role} entrypoint: choose a Python file inside the project")
+            result[role] = path.resolve().relative_to(ROOT).as_posix()
+            continue
         candidates = [name for name in names if (ROOT / name).is_file()
                       and (ROOT / name).resolve().is_relative_to(ROOT)]
         if names[0] in candidates:
@@ -572,8 +579,9 @@ def _workstation_task_paths(tree: ast.AST) -> set[str]:
 
 def discover_tasks() -> list[dict[str, object]]:
     """Discover task and implementation modules from the repository tree."""
-    source = (ROOT / project_entrypoints(("deployment",))["deployment"]).read_text(encoding="utf-8")
-    tree = ast.parse(source, filename="deploy.py")
+    deployment = project_entrypoints(("deployment",))["deployment"]
+    source = (ROOT / deployment).read_text(encoding="utf-8")
+    tree = ast.parse(source, filename=deployment)
     default_includes = _unconditional_includes(tree)
     task_paths = selectable_tasks()
     tasks = []
@@ -608,6 +616,8 @@ def inventory_targets() -> dict[str, object]:
             for target in node.targets:
                 if isinstance(target, ast.Name):
                     declarations[target.id] = node.value
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.value is not None:
+            declarations[node.target.id] = node.value
     hosts = declarations.get("_all_hosts")
     if hosts is None:
         groups = {}
@@ -630,6 +640,8 @@ def inventory_targets() -> dict[str, object]:
             else:
                 groups[name] = list(dict.fromkeys(members))
         enabled = list(dict.fromkeys(host for members in groups.values() for host in members))
+        if not enabled:
+            warnings.append("No statically discoverable hosts; dynamic inventory requires the pyinfra CLI.")
         return {"hosts": enabled, "groups": groups, "warnings": warnings}
     if not isinstance(hosts, ast.Dict) or not all(
         isinstance(key, ast.Constant) and isinstance(key.value, str) for key in hosts.keys
@@ -719,7 +731,7 @@ def run_deployment(host: str | list[str], apply: bool = False, tasks: list[str] 
     for name in hosts:
         if name not in enabled or any(char in name for char in ",*?[]"):
             raise ManagerError(f"Unknown inventory host or disabled/unsupported target: {name}")
-    runner = ["uv", "run", "pyinfra"] if (ROOT / "pyproject.toml").is_file() else ["pyinfra"]
+    runner = ["uv", "run", "pyinfra"] if (ROOT / "pyproject.toml").is_file() and shutil.which("uv") else ["pyinfra"]
     entrypoints = project_entrypoints()
     command = runner + [entrypoints["inventory"], entrypoints["deployment"], "--diff", "--limit", ",".join(dict.fromkeys(hosts))]
     if not apply:
