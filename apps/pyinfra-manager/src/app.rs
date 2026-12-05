@@ -2432,17 +2432,14 @@ impl cosmic::Application for AppModel {
                 }
                 match result {
                     Ok(value) if save => {
-                        let message = match save_feedback(
-                            &value.0,
-                            "Vault saved.",
-                            "Vault unchanged.",
-                        ) {
-                            Ok(message) => message,
-                            Err(error) => {
-                                self.feedback.set(Page::Secrets, error.into());
-                                return Task::none();
-                            }
-                        };
+                        let message =
+                            match save_feedback(&value.0, "Vault saved.", "Vault unchanged.") {
+                                Ok(message) => message,
+                                Err(error) => {
+                                    self.feedback.set(Page::Secrets, error.into());
+                                    return Task::none();
+                                }
+                            };
                         let Some(revision) = value.0["revision"].as_str() else {
                             self.feedback.set(
                                 Page::Secrets,
@@ -2720,7 +2717,12 @@ mod tests {
         );
         assert!(save_feedback(&Value::Null, "Saved", "Unchanged").is_err());
         assert!(
-            save_feedback(&serde_json::json!({"changed": "true"}), "Saved", "Unchanged").is_err()
+            save_feedback(
+                &serde_json::json!({"changed": "true"}),
+                "Saved",
+                "Unchanged"
+            )
+            .is_err()
         );
     }
 
