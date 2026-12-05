@@ -470,22 +470,63 @@ def discover_tasks() -> list[dict[str, object]]:
     return tasks
 
 
+def comprehension_hosts(node, declarations):
+    """Recognize a dictionary items comprehension without evaluating Python."""
+    if not isinstance(node, ast.ListComp) or len(node.generators) != 1:
+        return None
+    generator = node.generators[0]
+    target, iterator = generator.target, generator.iter
+    if (generator.is_async or not isinstance(target, ast.Tuple) or len(target.elts) != 2
+            or not all(isinstance(item, ast.Name) for item in target.elts)
+            or not isinstance(iterator, ast.Call) or iterator.args or iterator.keywords
+            or not isinstance(iterator.func, ast.Attribute) or iterator.func.attr != "items"
+            or not isinstance(iterator.func.value, ast.Name)):
+        return None
+    names = [item.id for item in target.elts]
+    if len(set(names)) != 2 or not isinstance(node.elt, ast.Tuple):
+        return None
+    if [item.id for item in node.elt.elts if isinstance(item, ast.Name)] != names or len(node.elt.elts) != 2:
+        return None
+    mapping = declarations.get(iterator.func.value.id)
+    if not isinstance(mapping, ast.Dict) or not all(
+            isinstance(key, ast.Constant) and isinstance(key.value, str) for key in mapping.keys):
+        return None
+    if generator.ifs:
+        if len(generator.ifs) != 1:
+            return None
+        condition = generator.ifs[0]
+        if (not isinstance(condition, ast.Compare) or not isinstance(condition.left, ast.Name)
+                or condition.left.id != names[0] or len(condition.ops) != 1
+                or not isinstance(condition.ops[0], ast.NotIn) or len(condition.comparators) != 1
+                or not isinstance(condition.comparators[0], ast.Name)
+                or condition.comparators[0].id != "disabled_hosts"):
+            return None
+        if "disabled_hosts" not in declarations:
+            return None
+    return list(dict.fromkeys(key.value for key in mapping.keys))
+
+
 def inventory_targets() -> dict[str, object]:
     """Discover enabled hosts and supported inventory groups without executing Python."""
     tree = ast.parse((ROOT / project_entrypoints(("inventory",))["inventory"]).read_text(encoding="utf-8"))
     declarations = {}
-    for node in tree.body:
-        if isinstance(node, ast.Assign):
-            for target in node.targets:
-                if isinstance(target, ast.Name):
-                    declarations[target.id] = node.value
-        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.value is not None:
-            declarations[node.target.id] = node.value
-    groups = {}
     warnings = []
+    for name, statements in assignment_index(tree).items():
+        try:
+            declarations[name] = single_assignment_value(statements)
+        except ValueError:
+            warnings.append(f"Ambiguous inventory declaration: {name}")
+            if name == "disabled_hosts":
+                return {"hosts": [], "groups": {}, "warnings": warnings}
+    groups = {}
     for name, node in declarations.items():
         if name.startswith("_") or name == "disabled_hosts":
             continue
+        if isinstance(node, ast.ListComp):
+            members = comprehension_hosts(node, declarations)
+            if members is not None:
+                groups[name] = members
+                continue
         if not isinstance(node, (ast.List, ast.Tuple)):
             if isinstance(node, (ast.Call, ast.ListComp, ast.BinOp, ast.Name)):
                 warnings.append(f"Unsupported inventory group or assignment: {name}")

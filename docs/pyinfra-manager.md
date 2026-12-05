@@ -25,7 +25,7 @@ Pyinfra Manager is a native COSMIC desktop front end for pyinfra projects. It de
 The Deploy page supports selecting one or more independently supported tasks from a grouped popup picker with an integrated search and immediately visible results. Preview passes pyinfra's `--dry` flag and apply requires confirmation on Deploy. Arbitrary project Python can run during pyinfra preparation, so only preview trusted projects; Manager cannot guarantee that third-party Python has no side effects. All configured tasks is the default for a newly opened project; choosing individual tasks switches to partial deployment. Configuration gates and initialization remain in effect. Docker services use the existing dispatcher and configured Docker/Sablier prerequisites. Partial runs exclude cleanup unless explicitly selected, and exclude manual bookmark synchronization; unconfigured services remain gated. The catalog marks supported paths with `selectable`.
 
 Inventory groups are discovered from literal host lists (including host/options
-tuples) and the repository's standard production comprehension without executing
+tuples) and simple dictionary-items comprehensions with an optional literal disabled-host exclusion without executing
 inventory Python. Unsupported dynamic declarations are reported. Group selection
 updates the same deduplicated enabled-host selection as individual checkboxes.
 The responsive host grid renders at most 96 hosts per page, supports hostname
