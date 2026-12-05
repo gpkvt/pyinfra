@@ -18,7 +18,7 @@
    valid project directory saved under `$XDG_CONFIG_HOME/pyinfra-manager/repository`
    (or `~/.config/pyinfra-manager/repository`), the launch directory, and
    the executable's parent directories. You can also enter a project directory
-   directly in the path field. A project must contain `deploy.py` and `inventory.py`. The backend is embedded in the executable. Valid paths are remembered for the next launch.
+   directly in the path field. A project must have supported inventory and deployment entrypoints (see below). The backend is embedded in the executable. Valid paths are remembered for the next launch.
 2. Open **Deploy**; the catalog loads automatically. It includes literal includes from
    `deploy.py`, the workstation task loop parsed from that file, and child entrypoints from the Docker and COSMIC dispatchers. Internal helpers and manual utilities are excluded.
 3. Open **Settings** to edit discovered host and group data files. The app can
@@ -39,21 +39,12 @@ and group filtering, selected-only view and selecting all matching hosts across
 pages. Confirmation shows the exact selected names in a bounded scroll area.
 The backend validates these explicit names again before deployment.
 
-## Optional project metadata
+## Automatically discovered settings
 
-A project may provide `pyinfra-manager.json` in its root. Keys are discovered setting
-IDs (for example `group_data/all.py:mode`), and values may provide `label`,
-`group`, `description` and a string array `choices` for text settings.
-Metadata cannot expose excluded credential settings or enable computed settings.
-Choices are checked before saving. No metadata file is required.
-
-The manager discovers literal task includes without importing project modules.
-Generic task groups are derived from their source directories. The overview
-reports the number of discovered configuration files.
-Projects without the toolkit's partial-deployment protocol run their complete
-deployment entrypoint. This preserves project initialization and dependencies.
-The vault controls are available only when the project provides the existing
-vault helper.
+The Manager derives setting types and descriptions from project source. Legacy
+`pyinfra-manager.json` presentation overrides are no longer read. Existing
+configuration files are not changed. AI suggestions are advisory only; choices
+are derived from deterministic supported catalogs, not model output.
 
 ## Local backend
 

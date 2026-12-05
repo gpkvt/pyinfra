@@ -293,7 +293,7 @@ async fn backend(project: String, args: Vec<String>) -> Result<Value, String> {
         {
             return Err(format!(
                 "Deployment failed.\\n{stdout}\\n{}",
-                value["stderr"].as_str().unwrap_or("")
+                format!("{}\\nAdvisory analysis: {}", value["stderr"].as_str().unwrap_or(""), value["analysis"])
             ));
         }
         let stderr = String::from_utf8_lossy(&output.stderr);

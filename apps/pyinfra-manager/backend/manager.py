@@ -281,43 +281,9 @@ def discover_literal_settings(source, scope):
     return result
 
 
-def settings_metadata():
-    """Optional data-only presentation hints; never authorize additional settings."""
-    path = ROOT / "pyinfra-manager.json"
-    if not path.is_file():
-        return {}
-    if path.is_symlink():
-        raise ManagerError("Refusing symlinked Manager metadata")
-    data = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(data, dict):
-        raise ManagerError("Manager metadata must be an object keyed by setting ID")
-    return data
-
-
-def apply_setting_metadata(spec, metadata):
-    """Apply validated display hints and literal choices to discovered settings."""
-    hints = metadata.get(spec["id"], {})
-    if not isinstance(hints, dict):
-        raise ManagerError("Invalid metadata for discovered setting")
-    for field in ("label", "group", "description"):
-        if field in hints:
-            if not isinstance(hints[field], str):
-                raise ManagerError("Setting metadata labels must be strings")
-            spec[field] = hints[field]
-    if "choices" in hints:
-        choices = hints["choices"]
-        if spec["kind"] != "text" or not isinstance(choices, list) or not choices or not all(
-            isinstance(value, str) and literal_kind(value) == "text" for value in choices
-        ):
-            raise ManagerError("Metadata choices must be a nonempty string list for a text setting")
-        spec["choices"] = choices
-    return spec
-
-
 def settings_schema():
     """Infer settings from actual data and example files; examples supply defaults."""
     result = []
-    metadata = settings_metadata()
     for scope, (example, _) in config_files().items():
         path = _safe_config_path(scope)
         template = ROOT / example
@@ -329,7 +295,7 @@ def settings_schema():
                 spec["description"] = spec["description"] or defaults[name]["description"]
         # Do not infer missing settings inside existing files: adding them could enable
         # features or override inherited data. Examples remain visible for absent files.
-        result.extend(apply_setting_metadata(spec, metadata) for spec in (current if path.is_file() else defaults).values())
+        result.extend((current if path.is_file() else defaults).values())
     return result
 
 
@@ -559,11 +525,13 @@ def _is_include(call: ast.Call) -> bool:
     )
 
 
-def project_entrypoints():
+def project_entrypoints(roles=("inventory", "deployment")):
     """Find conventional or uniquely named Python entrypoints without importing them."""
     result = {}
     for role, names in (("inventory", ("inventory.py", "hosts.py")),
                         ("deployment", ("deploy.py", "deployment.py", "site.py"))):
+        if role not in roles:
+            continue
         candidates = [name for name in names if (ROOT / name).is_file()
                       and (ROOT / name).resolve().is_relative_to(ROOT)]
         if names[0] in candidates:
@@ -577,13 +545,14 @@ def project_entrypoints():
 
 def toolkit_task_support():
     """Recognize the toolkit's explicit task-selection protocol without importing it."""
-    tree = ast.parse((ROOT / project_entrypoints()["deployment"]).read_text(encoding="utf-8"))
-    return any(isinstance(node, ast.Name) and node.id == "include_selected" for node in ast.walk(tree))
+    tree = ast.parse((ROOT / project_entrypoints(("deployment",))["deployment"]).read_text(encoding="utf-8"))
+    return (any(isinstance(node, ast.FunctionDef) and node.name == "include_selected" for node in tree.body)
+            and any(isinstance(node, ast.Constant) and node.value == "PYINFRA_TOOLKIT_TASKS" for node in ast.walk(tree)))
 
 
 def selectable_tasks() -> set[str]:
     """Inspect literal entrypoints and known toolkit dispatchers without running code."""
-    tree = ast.parse((ROOT / project_entrypoints()["deployment"]).read_text(encoding="utf-8"))
+    tree = ast.parse((ROOT / project_entrypoints(("deployment",))["deployment"]).read_text(encoding="utf-8"))
     paths = _literal_includes(tree)
     if toolkit_task_support():
         paths.update(_workstation_task_paths(tree))
@@ -639,15 +608,10 @@ def _workstation_task_paths(tree: ast.AST) -> set[str]:
 
 def discover_tasks() -> list[dict[str, object]]:
     """Discover task and implementation modules from the repository tree."""
-    source = (ROOT / project_entrypoints()["deployment"]).read_text(encoding="utf-8")
+    source = (ROOT / project_entrypoints(("deployment",))["deployment"]).read_text(encoding="utf-8")
     tree = ast.parse(source, filename="deploy.py")
     default_includes = _unconditional_includes(tree)
     task_paths = selectable_tasks()
-    core = {
-        "tasks/apt.py", "tasks/hosts.py", "tasks/sudo.py",
-        "tasks/system.py", "tasks/ssh_keys.py", "tasks/git.py",
-        "tasks/fonts.py", "tasks/scripts.py", "tasks/mc.py",
-    }
     tasks = []
     toolkit = toolkit_task_support()
     for relative in sorted(task_paths):
@@ -656,18 +620,9 @@ def discover_tasks() -> list[dict[str, object]]:
         path = ROOT / relative
         if not path.is_file() or not path.resolve().is_relative_to(ROOT):
             continue
-        if not toolkit:
-            group = Path(relative).parent.as_posix()
-            if group == ".":
-                group = "Deployment"
-        elif relative in core:
-            group = "Core"
-        elif relative.startswith("tasks/workstation/"):
-            group = "Workstation"
-        elif relative.startswith("tasks/docker/"):
-            group = "Docker services"
-        else:
-            group = "Optional"
+        group = Path(relative).parent.as_posix()
+        if group == ".":
+            group = "Deployment"
         tasks.append({
             "path": relative,
             "name": path.stem.replace("_", " ").title(),
@@ -682,7 +637,7 @@ def discover_tasks() -> list[dict[str, object]]:
 
 def inventory_targets() -> dict[str, object]:
     """Discover enabled hosts and supported inventory groups without executing Python."""
-    tree = ast.parse((ROOT / project_entrypoints()["inventory"]).read_text(encoding="utf-8"))
+    tree = ast.parse((ROOT / project_entrypoints(("inventory",))["inventory"]).read_text(encoding="utf-8"))
     declarations = {}
     for node in tree.body:
         if isinstance(node, ast.Assign):
@@ -836,7 +791,6 @@ def run_deployment(host: str | list[str], apply: bool = False, tasks: list[str] 
 def overview() -> dict[str, object]:
     """Read only checkout metadata; never import inventory or decrypt a vault."""
     return {
-        "entrypoints": project_entrypoints(),
         "hosts": configured_hosts(),
         "tasks": len(discover_tasks()),
         "config_files": sum(_safe_config_path(key).is_file() for key in config_files()),

@@ -8,6 +8,8 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ### Added
 
+- Discover alternate project entrypoints, report static task references and deployment failure signals, and derive task groups from source paths without Manager metadata.
+
 - Display cached local AI descriptions in Manager task and settings searches and offer explicit generation of missing descriptions.
 
 - Add an experimental opt-in local task description backend with literal-free syntax context and private caching.
