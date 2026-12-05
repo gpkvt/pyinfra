@@ -158,8 +158,11 @@ to the workflow itself, and can be dispatched manually. It runs
 `cargo fmt --all -- --check` and `cargo check --locked --all-targets` with
 cached Cargo registry, Git dependencies and dependency build artifacts.
 A cold cache still requires dependency downloads and compilation of build
-scripts and procedural macros. No release executable or downloadable desktop
-artifact is produced. Run `make -C apps/pyinfra-manager type-check` locally
+scripts and procedural macros. The routine check produces no release executable or downloadable desktop
+artifact. A separate [Manager full validation workflow](https://github.com/gpkvt/pyinfra-toolkit/actions/workflows/manager-full-validation.yml)
+runs formatting, Clippy, Rust tests and a locked release build on demand or
+when its own workflow file changes. It verifies the executable without
+publishing an artifact or running a deployment. Run `make -C apps/pyinfra-manager type-check` locally
 for the type check alone; `make manager-check` also runs Clippy and Rust tests.
 The root `make check` continues to run the Python repository checks only.
 

@@ -23,7 +23,7 @@ def test_actions_workflows_run_validation_on_prs_and_main():
     """Checks run on PRs and main without deploying or publishing."""
     found = {path.name for path in WORKFLOWS.glob("*.yml")}
     found.update(path.name for path in WORKFLOWS.glob("*.yaml"))
-    assert found == set(CHECK_COMMANDS) | {"manager-check.yml"}
+    assert found == set(CHECK_COMMANDS) | {"manager-check.yml", "manager-full-validation.yml"}
 
     for filename, command in CHECK_COMMANDS.items():
         workflow = yaml.safe_load((WORKFLOWS / filename).read_text(encoding="utf-8"))
@@ -49,7 +49,7 @@ def test_actions_workflows_run_validation_on_prs_and_main():
 
 def test_only_complexity_is_an_advisory_ci_check():
     """Functional validation cannot be masked by continue-on-error."""
-    for filename in (*CHECK_COMMANDS, "manager-check.yml"):
+    for filename in (*CHECK_COMMANDS, "manager-check.yml", "manager-full-validation.yml"):
         workflow = yaml.safe_load((WORKFLOWS / filename).read_text(encoding="utf-8"))
         advisory = [step.get("run") for job in workflow["jobs"].values()
                     for step in job["steps"] if step.get("continue-on-error", False)]
@@ -142,3 +142,27 @@ def test_manager_workflow_checks_types_without_publishing_or_building_release():
                    or "gh-pages" in step.get("uses", "") for step in steps)
     cache = next(step for step in steps if step.get("uses", "").startswith("Swatinem/rust-cache@"))
     assert cache["with"]["workspaces"] == "apps/pyinfra-manager -> target"
+
+
+def test_full_manager_validation_is_explicit_and_never_publishes():
+    """Run expensive checks on demand or changes to their dedicated workflow only."""
+    filename = "manager-full-validation.yml"
+    workflow = yaml.safe_load((WORKFLOWS / filename).read_text(encoding="utf-8"))
+    triggers = workflow["on"]
+    assert triggers["push"]["branches"] == ["main"]
+    assert triggers["push"]["paths"] == triggers["pull_request"]["paths"] == [f".github/workflows/{filename}"]
+    assert "workflow_dispatch" in triggers
+    assert workflow["permissions"] == {"contents": "read"}
+    assert workflow["concurrency"]["cancel-in-progress"] is True
+    for job in workflow["jobs"].values():
+        assert not job.get("continue-on-error", False)
+        assert job["defaults"]["run"]["working-directory"] == "apps/pyinfra-manager"
+        assert job.get("permissions", {"contents": "read"}) == {"contents": "read"}
+        steps = job["steps"]
+        commands = {step.get("run", "") for step in steps}
+        assert {"make fmt-check", "make lint", "make test"} <= commands
+        assert any("make build" in command and "test -x target/release/pyinfra-manager" in command
+                   for command in commands)
+        assert all(not step.get("continue-on-error", False) for step in steps)
+        assert not any("upload-artifact" in step.get("uses", "") or "gh-pages" in step.get("uses", "")
+                       or "make deploy" in step.get("run", "") for step in steps)
