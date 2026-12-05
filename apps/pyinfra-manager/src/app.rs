@@ -262,6 +262,7 @@ pub enum Message {
     VaultSave,
     VaultLock,
     VaultSearch(String),
+    VaultDiscovery,
     VaultSelect(String),
     VaultReveal,
     VaultHide,
@@ -323,6 +324,7 @@ pub struct AppModel {
     last_deployment_analysis: Value,
     vault: Value,
     vault_session: VaultSession,
+    vault_discovery: bool,
 }
 
 fn matching_settings<'a>(
@@ -1263,6 +1265,7 @@ impl cosmic::Application for AppModel {
             last_deployment_analysis: Value::Null,
             vault: Value::Null,
             vault_session: VaultSession::default(),
+            vault_discovery: false,
         };
         let task = app.reload();
         (app, task)
@@ -1540,6 +1543,28 @@ impl cosmic::Application for AppModel {
                     .push(widget::button::standard("Create vault externally").on_press_maybe(
                         (!busy && supported && !exists && safe).then_some(Message::VaultCreate),
                     ));
+                body = body.push(widget::text_input("Search secret names and references", &self.vault_session.search)
+                    .on_input(Message::VaultSearch));
+                body = body.push(widget::button::standard(if self.vault_discovery {
+                    "Hide secret reference discovery"
+                } else {
+                    "Show secret reference discovery"
+                }).on_press(Message::VaultDiscovery));
+                if self.vault_discovery {
+                    body = body.push(widget::text::caption("Static references are advisory; aliases, dynamic keys and inheritance may be unresolved."));
+                    let query = self.vault_session.search.to_lowercase();
+                    if let Some(paths) = self.vault["discovery"]["example"].as_array() {
+                        for path in paths.iter().filter_map(Value::as_str).filter(|path| path.to_lowercase().contains(&query)) {
+                            body = body.push(widget::text::caption(format!("Example: {path}")));
+                        }
+                    }
+                    if let Some(paths) = self.vault["discovery"]["tasks"].as_object() {
+                        for (path, sources) in paths.iter().filter(|(path, _)| path.to_lowercase().contains(&query)) {
+                            let sources = sources.as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join(", ");
+                            body = body.push(widget::text::caption(format!("{path}: {sources}")));
+                        }
+                    }
+                }
                 if exists && safe {
                     let session = &self.vault_session;
                     body = body
@@ -2019,6 +2044,7 @@ impl cosmic::Application for AppModel {
                 self.vault_session.set_mode(CacheMode::from_index(index));
             }
             Message::VaultLock => self.vault_session.lock(),
+            Message::VaultDiscovery => self.vault_discovery = !self.vault_discovery,
             Message::VaultSearch(query) => {
                 self.vault_session.search = query;
                 self.vault_session.touch();

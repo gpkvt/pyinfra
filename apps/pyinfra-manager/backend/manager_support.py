@@ -245,6 +245,60 @@ def supported_locales(path=Path("/usr/share/i18n/SUPPORTED")):
     })
 
 
+def secret_reference(node, aliases):
+    """Recognize literal secret access without evaluating tasks."""
+    if isinstance(node, ast.Name):
+        return () if node.id == "secrets" else aliases.get(node.id)
+    if isinstance(node, ast.Subscript):
+        parent = secret_reference(node.value, aliases)
+        key = node.slice
+    elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "get" and node.args:
+        parent = secret_reference(node.func.value, aliases)
+        key = node.args[0]
+    else:
+        return None
+    if parent is not None and isinstance(key, ast.Constant) and isinstance(key.value, str):
+        if re.fullmatch(r"[a-zA-Z0-9_@-]+", key.value):
+            return (*parent, key.value)
+    return None
+
+
+def secret_references(root):
+    """Report example paths and literal task references, never values."""
+    result = {"example": [], "tasks": {}, "warnings": []}
+
+    def paths(value, prefix=()):
+        if isinstance(value, dict):
+            for key, child in value.items():
+                if re.fullmatch(r"[a-zA-Z0-9_@-]+", key):
+                    yield from paths(child, (*prefix, key))
+        elif prefix:
+            yield ".".join(prefix)
+
+    example = root / "secrets.json.gpg.example"
+    if example.is_file() and not example.is_symlink():
+        try:
+            result["example"] = sorted(paths(json.loads(example.read_text(encoding="utf-8"))))
+        except (ValueError, OSError, RecursionError):
+            result["warnings"].append("Unable to read example schema")
+    for path in sorted((root / "tasks").rglob("*.py")):
+        if path.is_symlink() or not path.resolve().is_relative_to(root):
+            continue
+        try:
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+        except (ValueError, OSError, SyntaxError):
+            result["warnings"].append("Unable to parse a task")
+            continue
+        observed = set()
+        for node in ast.walk(tree):
+            ref = secret_reference(node, {})
+            if ref:
+                observed.add(".".join(ref))
+        for ref in sorted(observed):
+            result["tasks"].setdefault(ref, []).append(path.relative_to(root).as_posix())
+    return result
+
+
 def configuration_reference(node, aliases=None):
     """Recognize literal host.data paths, optionally through a simple local alias."""
     aliases = aliases or {}
