@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import ast
 import json
+import keyword
 import math
 import os
 import re
@@ -188,10 +189,12 @@ def save_config(key: str, source: str) -> bool:
     return True
 
 
-def discover_literal_settings(source, scope):
+def discover_literal_settings(source, scope, tree=None):
     """Walk unique literal assignments and dictionaries, preserving source paths."""
-    tree = ast.parse(source)
+    if tree is None:
+        tree = ast.parse(source)
     result = {}
+    lines = source.split("\n")
 
     def visit(path, node):
         if sensitive_setting(path):
@@ -215,7 +218,9 @@ def discover_literal_settings(source, scope):
             return
         if isinstance(node, ast.List) and "#" in ast.get_source_segment(source, node):
             return
-        description = source.splitlines()[node.end_lineno - 1][node.end_col_offset:].strip()
+        # AST columns count UTF-8 bytes, not Unicode characters. Python's
+        # line numbers count physical newlines, not Unicode line separators.
+        description = lines[node.end_lineno - 1].encode("utf-8")[node.end_col_offset:].decode("utf-8").strip()
         if not description.startswith("#"):
             description = ""
         result[path] = {
@@ -236,22 +241,66 @@ def discover_literal_settings(source, scope):
     return result
 
 
-def settings_schema():
-    """Infer settings from actual data and example files; examples supply defaults."""
-    result = []
+def settings_source(path, scope):
+    """Read one file without evaluation, returning a safe diagnostic on failure."""
+    try:
+        if path.is_symlink():
+            return None, {}, "Refusing a symlinked configuration file"
+        if not path.is_file():
+            if path.exists():
+                return None, {}, "Configuration is not a regular file"
+            return None, {}, ""
+        source = path.read_text(encoding="utf-8")
+        tree = ast.parse(source, filename=scope)
+        return tree, discover_literal_settings(source, scope, tree), ""
+    except SyntaxError as error:
+        return None, {}, f"Invalid Python syntax at line {error.lineno}; use the external editor"
+    except UnicodeError:
+        return None, {}, "Configuration is not valid UTF-8; use the external editor"
+    except (OSError, ValueError, RecursionError):
+        return None, {}, "Unable to read or analyze configuration; use the external editor"
+
+
+def settings_snapshot():
+    """Collect per-file settings, parsed sources and diagnostics once."""
+    specs, trees, warnings = [], {}, []
     for scope, (example, _) in config_files().items():
-        path = _safe_config_path(scope)
-        template = ROOT / example
-        defaults = discover_literal_settings(template.read_text(encoding="utf-8"), scope) if template.is_file() and not template.is_symlink() else {}
-        current = discover_literal_settings(path.read_text(encoding="utf-8"), scope) if path.is_file() else {}
+        try:
+            path = _safe_config_path(scope)
+        except ManagerError:
+            warnings.append((scope, "configuration", "Configuration path is unsafe or unavailable"))
+            continue
+        tree, current, error = settings_source(path, scope)
+        _, defaults, example_error = settings_source(ROOT / example, example)
+        if error:
+            warnings.append((scope, "configuration", error))
+            continue
+        if example_error:
+            warnings.append((scope, "example", example_error))
+        trees[scope] = tree
         for name, spec in current.items():
             if name in defaults and defaults[name]["kind"] == spec["kind"]:
                 spec["default"] = defaults[name]["default"]
                 spec["description"] = spec["description"] or defaults[name]["description"]
-        # Do not infer missing settings inside existing files: adding them could enable
-        # features or override inherited data. Examples remain visible for absent files.
-        result.extend((current if path.is_file() else defaults).values())
-    return result
+        # Never substitute example values for a failed read of an existing file.
+        specs.extend((current if tree is not None else defaults).values())
+    return specs, trees, warnings
+
+
+def settings_schema():
+    """Return only safely inferred settings; invalid files cannot be edited."""
+    return settings_snapshot()[0]
+
+
+def setting_warning(scope, role, message):
+    """Expose a file-level error without revealing source text or creating an edit."""
+    path = f"[{role} unavailable]"
+    return {
+        "id": f"{scope}:{path}", "scope": scope, "path": path,
+        "label": f"{role.title()} unavailable", "group": scope,
+        "kind": "readonly", "default": None, "choices": [], "value": None,
+        "present": True, "editable": False, "description": message,
+    }
 
 
 
@@ -337,13 +386,10 @@ def system_choices(spec, catalogs, value):
 
 def setting_catalog():
     """Expose typed settings and clearly distinguish absent or computed values."""
-    trees = {}
-    for scope in config_files():
-        path = _safe_config_path(scope)
-        trees[scope] = ast.parse(read_config(scope)) if path.is_file() else None
+    specs, trees, warnings = settings_snapshot()
     result = []
     catalogs = {}
-    for spec in settings_schema():
+    for spec in specs:
         tree = trees[spec["scope"]]
         row = dict(spec, value=spec["default"], present=False, editable=tree is not None)
         if tree is not None:
@@ -365,6 +411,7 @@ def setting_catalog():
         if tree is not None:
             editable_paths = {row["path"] for row in result if row["scope"] == scope}
             result.extend(readonly_settings(tree, scope, editable_paths))
+    result.extend(setting_warning(*warning) for warning in warnings)
     return result
 
 
@@ -838,7 +885,7 @@ def description_catalog(kind, cache_only=True, report_status=False):
         else:
             # Never include actual configuration values or source comments.
             source = row["path"]
-            if not all(part.isidentifier() for part in source.split(".")):
+            if not all(part.isidentifier() and not keyword.iskeyword(part) for part in source.split(".")):
                 continue
             subject = "configuration setting"
         result = local_description(source, subject=subject, cache_only=True)
