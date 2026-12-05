@@ -526,7 +526,7 @@ def test_minimal_project_uses_explicit_entrypoints_and_system_pyinfra(monkeypatc
     monkeypatch.setattr(manager, "ROOT", tmp_path)
     monkeypatch.setenv("PYINFRA_MANAGER_INVENTORY", "machines.py")
     monkeypatch.setenv("PYINFRA_MANAGER_DEPLOYMENT", "operations.py")
-    (tmp_path / "machines.py").write_text("web = ['node']\n", encoding="utf-8")
+    (tmp_path / "machines.py").write_text("web: list[str] = ['node']\n", encoding="utf-8")
     (tmp_path / "operations.py").write_text("pass\n", encoding="utf-8")
     (tmp_path / "pyproject.toml").write_text("[project]\nname = 'example'\n", encoding="utf-8")
     monkeypatch.setattr(manager.shutil, "which", lambda _name: None)
