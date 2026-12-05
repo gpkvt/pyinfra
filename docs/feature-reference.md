@@ -1,16 +1,10 @@
 # Complete feature and configuration reference
 
-<div class="page-intro" markdown>
-  <div class="page-intro-copy">
-    <span class="page-eyebrow">FEATURE AND CONFIGURATION INDEX</span>
-    <p class="page-lead">This page indexes every deployment feature and Python task module. It explains what is always included, what is optional, which host/group settings enable it, and where to find operational detail.</p>
-  </div>
-  <div class="page-intro-grid">
-  <div class="page-intro-item"><strong>Features</strong><span>Core and optional capabilities</span></div>
-  <div class="page-intro-item"><strong>Configuration</strong><span>Host and role settings</span></div>
-  <div class="page-intro-item"><strong>Task modules</strong><span>Implementation reference</span></div>
-  </div>
-</div>
+This page indexes every deployment feature and Python task module. It explains what is always included, what is optional, which host/group settings enable it, and where to find operational detail.
+
+- **Features:** Core and optional capabilities
+- **Configuration:** Host and role settings
+- **Task modules:** Implementation reference
 
 Use this page to discover capabilities; use [Host configuration](configuration.md), [Task reference](tasks.md), [Docker services](docker.md), [System configuration](system.md), [Samba](samba.md), and [Secrets management](secrets.md) for detailed settings and safety notes. The current implementation in deploy.py, each task module and its template remains authoritative.
 
@@ -131,7 +125,7 @@ Enable Docker applications by adding a non-empty mapping below docker. Each serv
 | wallabag | tasks/docker/wallabag.py | Read-it-later application. |
 | wg-easy | tasks/docker/wg-easy.py | WireGuard web administration and UDP endpoint. |
 
-All persistent service state is stored in host directories under the configured user's .docker/<service>/. These are bind mounts, not Docker-managed named volumes. Supporting containers may intentionally use ephemeral storage; inspect Compose templates before relying on data durability. Most web interfaces bind to loopback for Caddy; AdGuard and VPN protocol ports are deliberate exceptions. See [Docker services](docker.md) for ports, storage, Caddy, Sablier and lifecycle behavior.
+All persistent service state is stored in host directories under the configured user's `.docker/<service>/`. These are bind mounts, not Docker-managed named volumes. Supporting containers may intentionally use ephemeral storage; inspect Compose templates before relying on data durability. Most web interfaces bind to loopback for Caddy; AdGuard and VPN protocol ports are deliberate exceptions. See [Docker services](docker.md) for ports, storage, Caddy, Sablier and lifecycle behavior.
 
 ### Docker helper and lifecycle modules
 

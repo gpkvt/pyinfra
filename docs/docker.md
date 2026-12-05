@@ -1,16 +1,10 @@
 # Docker services
 
-<div class="page-intro" markdown>
-  <div class="page-intro-copy">
-    <span class="page-eyebrow">DEPLOY AND OPERATE CONTAINER SERVICES</span>
-    <p class="page-lead">Deploy opt-in containerized applications through a shared Compose and systemd workflow. Persistent application data stays in the configured user's home directory.</p>
-  </div>
-  <div class="page-intro-grid">
-  <div class="page-intro-item"><strong>~/.docker/</strong><span>Persistent host storage</span></div>
-  <div class="page-intro-item"><strong>127.0.0.1</strong><span>Default web binding where applicable</span></div>
-  <div class="page-intro-item"><strong>systemd</strong><span>User service lifecycle</span></div>
-  </div>
-</div>
+Deploy opt-in containerized applications through a shared Compose and systemd workflow. Persistent application data stays in the configured user's home directory.
+
+- **~/.docker/:** Persistent host storage
+- **127.0.0.1:** Default web binding where applicable
+- **systemd:** User service lifecycle
 
 ## Service catalog
 
@@ -42,12 +36,10 @@ All paths in the table are relative to `~/.docker/`. Services use host-directory
 
 ## How deployment works
 
-<div class="docker-flow">
-<div><b>01 · Configure</b><p>Add the service key below <code>docker</code> in host data. Secrets belong in the encrypted secrets file.</p></div>
-<div><b>02 · Render</b><p>Compose is written to <code>~/.docker/&lt;service&gt;/docker-compose.yml</code>; its user systemd unit is written under <code>~/.config/systemd/user/</code>.</p></div>
-<div><b>03 · Reconcile</b><p>Registry digests determine whether an image pull is necessary; updated images trigger service reconciliation.</p></div>
-<div><b>04 · Operate</b><p>systemd manages start, restart and stop. Registered assets can trigger a restart only when they actually change.</p></div>
-</div>
+1. **Configure.** Add the service key below `docker` in host data. Secrets belong in the encrypted secrets file.
+2. **Render.** Compose is written to `~/.docker/<service>/docker-compose.yml`; its user systemd unit is written under `~/.config/systemd/user/`.
+3. **Reconcile.** Registry digests determine whether an image pull is necessary; updated images trigger service reconciliation.
+4. **Operate.** systemd manages start, restart and stop. Registered assets can trigger a restart only when they actually change.
 
 - Enable Docker services by setting `docker` to a truthy mapping. `tasks/docker.py` installs Docker and defines the shared deployment helper; `tasks/docker_container.py` dispatches configured service modules.
 - Compose projects run as the configured user. Without Sablier, deployment uses `docker compose up -d`; with Sablier, it prepares containers using `docker compose up --no-start`.
@@ -67,24 +59,10 @@ The deployment output lists the actual removed container names (including depend
 
 ## Storage and security
 
-<div class="docker-info-grid">
-<div class="docker-info-card">
-<strong><code>~/.docker/&lt;service&gt;/</code></strong>
-<p>Compose files, environment files and persistent application data stay grouped per service.</p>
-</div>
-<div class="docker-info-card">
-<strong>Host bind mounts only</strong>
-<p>Data is visible and backup-friendly on the host. No Docker-managed named volumes are used.</p>
-</div>
-<div class="docker-info-card">
-<strong>Encrypted secrets</strong>
-<p>Passwords, API keys and signing secrets belong in <code>secrets.json.gpg</code>, not tracked host data.</p>
-</div>
-<div class="docker-info-card">
-<strong>Loopback by default</strong>
-<p>Publish web interfaces through a trusted reverse proxy or VPN rather than exposing container ports publicly.</p>
-</div>
-</div>
+- **`~/.docker/<service>/`:** Compose files, environment files and persistent application data stay grouped per service.
+- **Host bind mounts only:** Data is visible and backup-friendly on the host. No Docker-managed named volumes are used.
+- **Encrypted secrets:** Passwords, API keys and signing secrets belong in `secrets.json.gpg`, not tracked host data.
+- **Loopback by default:** Publish web interfaces through a trusted reverse proxy or VPN rather than exposing container ports publicly.
 
 !!! warning "Before enabling a service"
     Check for existing listeners and reverse-proxy routes, configure strong secrets, and review the Compose template. Portainer, MDMesh's supervisor and other Docker-socket consumers can control the Docker host and must be treated as privileged components.
