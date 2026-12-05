@@ -1,10 +1,13 @@
 """Private stdin/stdout protocol for the integrated symmetric GPG vault editor."""
 import fcntl
 import hashlib
+import getpass
 import json
 import os
 from pathlib import Path
 import subprocess
+import shlex
+import stat
 import sys
 import tempfile
 
@@ -131,10 +134,75 @@ def save_locked(root, password, expected, document):
     return {"changed": True, "revision": revision(encrypted)}
 
 
+def create_vault(root, password, document):
+    """Publish a new verified encrypted file without replacing an existing vault."""
+    desired = parse_document(document)
+    raw = json.dumps(desired, indent=2, allow_nan=False).encode("utf-8") + b"\n"
+    encrypted = crypt(raw, password, encrypt=True)
+    if crypt(encrypted, password) != raw:
+        raise VaultError("Encrypted vault verification failed")
+    target = root / "secrets.json.gpg"
+    plain = root / "secrets.json"
+    if plain.exists() or plain.is_symlink() or target.exists() or target.is_symlink():
+        raise VaultError("Vault or plaintext file already exists")
+    fd, temporary = tempfile.mkstemp(prefix=".vault-", dir=root)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(encrypted)
+            stream.flush()
+            os.fsync(stream.fileno())
+        if plain.exists() or plain.is_symlink():
+            raise VaultError("Plaintext file already exists")
+        os.link(temporary, target)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+
+
+def external_editor(root, create=False):
+    """Run an explicitly requested terminal edit without project helper scripts."""
+    password = getpass.getpass("GPG passphrase: ")
+    if create:
+        if password != getpass.getpass("Confirm GPG passphrase: "):
+            raise VaultError("Passphrases do not match")
+        document = {}
+        expected = None
+    else:
+        opened = unlock(root, password)
+        document = opened["document"]
+        expected = opened["revision"]
+    runtime = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"))
+    if (not runtime.is_dir() or runtime.is_symlink()
+            or runtime.stat().st_uid != os.getuid()
+            or stat.S_IMODE(runtime.stat().st_mode) & 0o077):
+        raise VaultError("A private user runtime directory is required for external editing")
+    editor = shlex.split(os.environ.get("VISUAL") or os.environ.get("EDITOR") or "nano")
+    if not editor:
+        raise VaultError("No external editor configured")
+    with tempfile.TemporaryDirectory(prefix="pyinfra-vault-", dir=runtime) as directory:
+        path = Path(directory) / "secrets.json"
+        with os.fdopen(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600),
+                       "w", encoding="utf-8") as stream:
+            json.dump(document, stream, indent=2)
+            stream.write("\n")
+        if subprocess.run([*editor, str(path)], check=False).returncode:
+            raise VaultError("External editor failed; vault unchanged")
+        if path.is_symlink() or not path.is_file():
+            raise VaultError("External editor returned an unsafe file")
+        edited = path.read_text(encoding="utf-8")
+        if create:
+            create_vault(root, password, edited)
+        else:
+            save(root, password, expected, edited)
+    print("Encrypted vault saved.")
+
+
 def main():
     """Only explicit private protocol calls decrypt; never echo exceptions."""
     try:
         root = Path(sys.argv[1]).resolve(strict=True)
+        if len(sys.argv) > 2 and sys.argv[2] in ("edit", "create"):
+            external_editor(root, create=sys.argv[2] == "create")
+            return
         request = json.load(sys.stdin)
         if request["action"] == "unlock":
             result = unlock(root, request["password"])

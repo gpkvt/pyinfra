@@ -467,6 +467,7 @@ async fn backend_with_cancel(
             include_str!("../backend/manager.py"),
         ])
         .env("PYINFRA_MANAGER_PROJECT", &root)
+        .env("PYINFRA_MANAGER_VAULT_SOURCE", include_str!("../backend/vault.py"))
         .env("PYINFRA_MANAGER_INVENTORY", &entries[0])
         .env("PYINFRA_MANAGER_DEPLOYMENT", &entries[1])
         .args(args)

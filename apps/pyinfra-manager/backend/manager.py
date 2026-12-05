@@ -21,7 +21,7 @@ import time
 from manager_support import (
     assignment_index, exact_host_limits, failure_advice, initialize_data_file, literal_dependencies, literal_kind, local_description,
     model_status, project_advice, project_dependencies, readonly_settings, safe_data_directory,
-    secret_references, sensitive_setting, single_assignment_value,
+    sensitive_setting, single_assignment_value,
 )
 
 ROOT = Path(os.environ["PYINFRA_MANAGER_PROJECT"]).resolve() if "PYINFRA_MANAGER_PROJECT" in os.environ else Path.cwd().resolve()
@@ -386,7 +386,7 @@ def vault_status() -> dict[str, bool]:
 
 
 def edit_vault(create: bool = False) -> dict[str, bool]:
-    """Launch the existing interactive vault helper in a dedicated terminal."""
+    """Launch the bundled interactive vault backend in a dedicated terminal."""
     status = vault_status()
     if status["plaintext"]:
         raise ManagerError("Plaintext secrets exist; resolve them before editing the vault")
@@ -395,13 +395,13 @@ def edit_vault(create: bool = False) -> dict[str, bool]:
     terminal = shutil.which("cosmic-term")
     if terminal is None:
         raise ManagerError("COSMIC Terminal is required for interactive vault editing")
-    helper = ROOT / "files/scripts/gpg-vault"
-    if not helper.is_file() or not helper.resolve().is_relative_to(ROOT):
-        raise ManagerError("Vault helper is missing or outside the project")
+    source = os.environ.get("PYINFRA_MANAGER_VAULT_SOURCE")
+    if source is None:
+        source = Path(__file__).with_name("vault.py").read_text(encoding="utf-8")
     # Do not capture terminal output or pass decrypted values through the manager.
     # The terminal is intentionally detached; the manager must not wait for it.
     subprocess.Popen(  # pylint: disable=consider-using-with
-        [terminal, "-e", "bash", str(helper), "create" if create else "edit"],
+        [terminal, "-e", sys.executable, "-I", "-c", source, str(ROOT), "create" if create else "edit"],
         cwd=ROOT, stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         start_new_session=True,
@@ -729,9 +729,7 @@ def main() -> int:
         elif args.action == "vault-status":
             result = vault_status()
         elif args.action == "vault-capabilities":
-            helper = ROOT / "files/scripts/gpg-vault"
-            result = dict(vault_status(), supported=helper.is_file() and helper.resolve().is_relative_to(ROOT),
-                          discovery=secret_references(ROOT))
+            result = dict(vault_status(), supported=bool(shutil.which("cosmic-term") and shutil.which("gpg")))
         elif args.action in ("vault-edit", "vault-create"):
             result = edit_vault(create=args.action == "vault-create")
         elif args.action == "targets":
