@@ -4,17 +4,30 @@ use cosmic::prelude::*;
 use cosmic::widget;
 use std::path::PathBuf;
 
-fn repository_root(path: &std::path::Path) -> Result<PathBuf, String> {
+fn repository_root(path: &std::path::Path, entries: &[String; 2]) -> Result<PathBuf, String> {
     let root = path.canonicalize().map_err(|error| {
         format!(
             "Cannot access project directory {}: {error}",
             path.display()
         )
     })?;
-    for candidates in [
+    for (index, candidates) in [
         &["inventory.py", "hosts.py"][..],
         &["deploy.py", "deployment.py", "site.py"][..],
-    ] {
+    ]
+    .iter()
+    .enumerate()
+    {
+        if !entries[index].is_empty() {
+            let path = root.join(&entries[index]);
+            if path.extension().and_then(|value| value.to_str()) != Some("py")
+                || !path.is_file()
+                || !path.canonicalize().is_ok_and(|path| path.starts_with(&root))
+            {
+                return Err("Invalid Pyinfra project entrypoint".into());
+            }
+            continue;
+        }
         let valid = |name: &&str| {
             let path = root.join(name);
             path.is_file()
@@ -24,7 +37,7 @@ fn repository_root(path: &std::path::Path) -> Result<PathBuf, String> {
         };
         if !valid(&candidates[0]) && candidates.iter().filter(|name| valid(name)).count() != 1 {
             return Err(format!(
-                "Missing or ambiguous project entrypoint in {}",
+                "Invalid Pyinfra project: missing or ambiguous entrypoint in {}",
                 root.display()
             ));
         }
@@ -65,7 +78,7 @@ fn discover_project() -> Option<PathBuf> {
     }
     for candidate in candidates {
         for ancestor in candidate.ancestors() {
-            if let Ok(root) = repository_root(ancestor) {
+            if let Ok(root) = repository_root(ancestor, &Default::default()) {
                 return Some(root);
             }
         }
@@ -128,6 +141,8 @@ impl PageFeedback {
 #[derive(Debug, Clone)]
 pub enum Message {
     ProjectPathChanged(String),
+    InventoryPathChanged(String),
+    DeploymentPathChanged(String),
     OpenCheckout,
     HostSelected(String, bool),
     SelectAllHosts(bool),
@@ -170,6 +185,8 @@ pub struct AppModel {
     nav: nav_bar::Model,
     page: Page,
     project_path: String,
+    entry_paths: [String; 2],
+    active_entries: [String; 2],
     checkout: String,
     generation: u64,
     loading: bool,
@@ -282,8 +299,8 @@ fn deployment_args(hosts: &[String], selection: &str, apply: bool) -> Vec<String
     args
 }
 
-async fn backend(project: String, args: Vec<String>) -> Result<Value, String> {
-    let root = repository_root(&PathBuf::from(&project))?;
+async fn backend(project: String, entries: [String; 2], args: Vec<String>) -> Result<Value, String> {
+    let root = repository_root(&PathBuf::from(&project), &entries)?;
     let output = Command::new("python3")
         .args([
             "-I",
@@ -293,6 +310,8 @@ async fn backend(project: String, args: Vec<String>) -> Result<Value, String> {
             include_str!("../backend/manager.py"),
         ])
         .env("PYINFRA_MANAGER_PROJECT", &root)
+        .env("PYINFRA_MANAGER_INVENTORY", &entries[0])
+        .env("PYINFRA_MANAGER_DEPLOYMENT", &entries[1])
         .args(args)
         .current_dir(root)
         .output()
@@ -321,10 +340,10 @@ async fn backend(project: String, args: Vec<String>) -> Result<Value, String> {
     parsed.map_err(|error| format!("Invalid backend response: {error}"))
 }
 
-async fn load_page(project: String, page: Page) -> Result<Vec<Value>, String> {
+async fn load_page(project: String, entries: [String; 2], page: Page) -> Result<Vec<Value>, String> {
     let mut values = Vec::new();
     for command in page.commands() {
-        values.push(backend(project.clone(), vec![(*command).into()]).await?);
+        values.push(backend(project.clone(), entries.clone(), vec![(*command).into()]).await?);
     }
     Ok(values)
 }
@@ -357,10 +376,10 @@ fn task_options<'a>(catalog: &'a [Value], search: &str) -> Vec<&'a Value> {
         .collect()
 }
 
-async fn open_settings(project: String, key: String, relative: String) -> Result<String, String> {
-    let root = repository_root(&PathBuf::from(&project))?;
-    backend(project.clone(), vec!["init-config".into()]).await?;
-    backend(project, vec!["backup-config".into(), key]).await?;
+async fn open_settings(project: String, entries: [String; 2], key: String, relative: String) -> Result<String, String> {
+    let root = repository_root(&PathBuf::from(&project), &entries)?;
+    backend(project.clone(), entries.clone(), vec!["init-config".into()]).await?;
+    backend(project, entries, vec!["backup-config".into(), key]).await?;
     Command::new("xdg-open")
         .arg(root.join(relative))
         .spawn()
@@ -374,7 +393,7 @@ impl AppModel {
         let generation = self.generation;
         let page = self.page;
         self.loading = true;
-        Task::perform(load_page(self.checkout.clone(), page), move |result| {
+        Task::perform(load_page(self.checkout.clone(), self.active_entries.clone(), page), move |result| {
             Message::Loaded(generation, page, result)
         })
         .map(cosmic::Action::App)
@@ -384,9 +403,10 @@ impl AppModel {
         self.running = true;
         self.feedback.set(page, String::new());
         let project = self.checkout.clone();
+        let entries = self.active_entries.clone();
         Task::perform(
             async move {
-                let value = backend(project, args).await?;
+                let value = backend(project, entries, args).await?;
                 if let Some(stdout) = value["stdout"].as_str() {
                     Ok(format!(
                         "{stdout}\\n{}",
@@ -814,6 +834,8 @@ impl cosmic::Application for AppModel {
             nav,
             page: Page::Overview,
             project_path: checkout.clone(),
+            entry_paths: Default::default(),
+            active_entries: Default::default(),
             checkout,
             generation: 0,
             loading: false,
@@ -877,6 +899,14 @@ impl cosmic::Application for AppModel {
                     .push(
                         widget::text_input("Project directory", &self.project_path)
                             .on_input(Message::ProjectPathChanged),
+                    )
+                    .push(
+                        widget::text_input("Inventory file (optional)", &self.entry_paths[0])
+                            .on_input(Message::InventoryPathChanged),
+                    )
+                    .push(
+                        widget::text_input("Deployment file (optional)", &self.entry_paths[1])
+                            .on_input(Message::DeploymentPathChanged),
                     )
                     .push(
                         widget::button::suggested("Open project")
@@ -1084,10 +1114,13 @@ impl cosmic::Application for AppModel {
         }
         match message {
             Message::ProjectPathChanged(path) => self.project_path = path,
-            Message::OpenCheckout => match repository_root(&PathBuf::from(&self.project_path)) {
+            Message::InventoryPathChanged(path) => self.entry_paths[0] = path,
+            Message::DeploymentPathChanged(path) => self.entry_paths[1] = path,
+            Message::OpenCheckout => match repository_root(&PathBuf::from(&self.project_path), &self.entry_paths) {
                 Ok(root) => {
                     remember_project(&root);
                     self.checkout = root.display().to_string();
+                    self.active_entries = self.entry_paths.clone();
                     self.feedback = PageFeedback::default();
                     self.picker_open = false;
                     self.search.clear();
@@ -1347,7 +1380,7 @@ impl cosmic::Application for AppModel {
             Message::OpenConfig(key, relative) => {
                 self.running = true;
                 return Task::perform(
-                    open_settings(self.checkout.clone(), key, relative),
+                    open_settings(self.checkout.clone(), self.active_entries.clone(), key, relative),
                     |result| Message::Finished(Page::Settings, result),
                 )
                 .map(cosmic::Action::App);
@@ -1533,10 +1566,26 @@ mod tests {
         let path =
             std::env::temp_dir().join(format!("pyinfra-manager-incomplete-{}", std::process::id()));
         std::fs::create_dir_all(&path).expect("create test directory");
-        let result = repository_root(&path);
+        let result = repository_root(&path, &Default::default());
         std::fs::remove_dir_all(&path).expect("remove test directory");
         assert!(result.is_err());
         assert!(result.unwrap_err().contains("Invalid Pyinfra project"));
+    }
+
+    #[test]
+    fn repository_root_accepts_explicit_entrypoints() {
+        let path = std::env::temp_dir().join(format!(
+            "pyinfra-manager-custom-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(path.join("nested")).expect("create project");
+        for relative in ["nested/machines.py", "nested/operations.py"] {
+            std::fs::write(path.join(relative), "").expect("create entrypoint");
+        }
+        let entries = ["nested/machines.py".into(), "nested/operations.py".into()];
+        assert!(repository_root(&path, &entries).is_ok());
+        assert!(repository_root(&path, &["missing.py".into(), entries[1].clone()]).is_err());
+        std::fs::remove_dir_all(path).expect("remove project");
     }
 
     #[test]
@@ -1554,7 +1603,7 @@ mod tests {
             std::fs::write(path.join(relative), "").expect("create required file");
         }
 
-        let result = repository_root(&path).expect("valid checkout");
+        let result = repository_root(&path, &Default::default()).expect("valid checkout");
         assert_eq!(result, path.canonicalize().expect("canonical test path"));
         std::fs::remove_dir_all(path).expect("remove test checkout");
     }
