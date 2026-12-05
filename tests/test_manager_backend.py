@@ -919,3 +919,35 @@ def test_unified_llama_command_and_legacy_fallback(monkeypatch, tmp_path):
     paths.clear()
     assert not manager_support.llama_command()
     assert not manager_support.ai_setup_status()["engine"]
+
+
+def test_model_download_verifies_checksum_and_reuses_file(monkeypatch, tmp_path):
+    """Download only verified bytes, and never replace an existing model."""
+    import hashlib  # pylint: disable=import-outside-toplevel
+    import io  # pylint: disable=import-outside-toplevel
+    import json  # pylint: disable=import-outside-toplevel
+    import manager_support as support  # pylint: disable=import-outside-toplevel
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    monkeypatch.setattr(support, "model_download_status", lambda: {"download_ready": True})
+    payload = b"GGUF synthetic test bytes"
+    metadata = [{"path": support.MODEL_FILENAME, "size": len(payload),
+                 "lfs": {"oid": hashlib.sha256(payload).hexdigest()}}]
+    calls = []
+    def fetch(url, timeout):
+        calls.append(url)
+        assert timeout == 30
+        if "/api/models/" in url:
+            return io.BytesIO(json.dumps(metadata).encode())
+        assert url.endswith("/resolve/main/" + support.MODEL_FILENAME)
+        return io.BytesIO(payload)
+    monkeypatch.setattr(support.urllib.request, "urlopen", fetch)
+    result = support.download_model()
+    target = Path(result["model"])
+    assert target.read_bytes() == payload
+    assert result["status"] == "downloaded"
+    assert support.download_model()["status"] == "existing"
+    assert len(calls) == 3
+    target.write_bytes(b"unexpected")
+    with pytest.raises(ValueError, match="Existing model differs"):
+        support.download_model()
+    assert target.read_bytes() == b"unexpected"
