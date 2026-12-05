@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import subprocess
 
 import pytest
 
@@ -114,3 +115,91 @@ def test_invalid_native_json_preserves_ciphertext(monkeypatch, tmp_path):
         with pytest.raises(vault.VaultError):
             vault.save(tmp_path, "synthetic", vault.revision(b"encrypted"), invalid)
         assert target.read_bytes() == b"encrypted"
+
+
+def test_create_refuses_concurrent_writer_and_existing_data(tmp_path):
+    """Creation and save share the same lock and never overwrite an existing vault."""
+    fd = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        with pytest.raises(vault.VaultError, match="Another vault writer"):
+            vault.create_vault(tmp_path, "synthetic", "{}")
+        assert not (tmp_path / "secrets.json.gpg").exists()
+    finally:
+        os.close(fd)
+    target = tmp_path / "secrets.json.gpg"
+    target.write_bytes(b"existing")
+    with pytest.raises(vault.VaultError, match="already exists"):
+        vault.create_vault(tmp_path, "synthetic", "{}")
+    assert target.read_bytes() == b"existing"
+
+
+def test_external_editor_uses_private_runtime_and_preserves_noop(monkeypatch, tmp_path, capsys):
+    """Use a fake editor and private GPG home; never touch a real vault."""
+    if shutil.which("gpg") is None:
+        pytest.skip("GnuPG unavailable")
+    runtime = tmp_path / "runtime"
+    runtime.mkdir(mode=0o700)
+    home = tmp_path / "gnupg"
+    home.mkdir(mode=0o700)
+    project = tmp_path / "project"
+    project.mkdir()
+    monkeypatch.setenv("GNUPGHOME", str(home))
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(runtime))
+    monkeypatch.setenv("VISUAL", "synthetic-editor")
+    monkeypatch.setattr(vault.getpass, "getpass", lambda _prompt: "synthetic-password")
+    original_run = subprocess.run
+    actions = ["create", "unchanged", "fail"]
+
+    def run(command, **kwargs):
+        if command[0] != "synthetic-editor":
+            return original_run(command, **kwargs)
+        path = Path(command[1])
+        assert path.is_relative_to(runtime)
+        assert path.parent.stat().st_mode & 0o777 == 0o700
+        assert path.stat().st_mode & 0o777 == 0o600
+        action = actions.pop(0)
+        if action == "create":
+            path.write_text('{"token":"synthetic-private-external-821"}', encoding="utf-8")
+        if action == "fail":
+            path.write_text('{"token":"must-not-save"}', encoding="utf-8")
+        return subprocess.CompletedProcess(command, int(action == "fail"))
+
+    monkeypatch.setattr(vault.subprocess, "run", run)
+    assert vault.external_editor(project, create=True)["changed"]
+    target = project / "secrets.json.gpg"
+    original = target.read_bytes()
+    assert target.stat().st_mode & 0o777 == 0o600
+    assert b"synthetic-private" not in original
+    assert not list(runtime.iterdir())
+    assert not vault.external_editor(project)["changed"]
+    assert "unchanged" in capsys.readouterr().out
+    assert target.read_bytes() == original
+    with pytest.raises(vault.VaultError, match="editor failed"):
+        vault.external_editor(project)
+    assert not actions
+    assert target.read_bytes() == original
+    assert not list(runtime.iterdir())
+    assert not (project / "secrets.json").exists()
+
+
+def test_external_editor_refuses_relative_runtime_before_prompt(monkeypatch, tmp_path):
+    """An invalid runtime path must not request a passphrase or write plaintext."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("XDG_RUNTIME_DIR", ".")
+    monkeypatch.setattr(vault.getpass, "getpass", lambda _prompt: pytest.fail("unexpected prompt"))
+    with pytest.raises(vault.VaultError, match="private user runtime"):
+        vault.external_editor(tmp_path)
+    assert not list(tmp_path.iterdir())
+
+
+def test_external_failure_returns_nonzero_without_changing_private_protocol(monkeypatch, tmp_path, capsys):
+    """Terminal failures are process errors; integrated errors retain their JSON contract."""
+    monkeypatch.setattr(vault.sys, "argv", ["vault.py", str(tmp_path), "edit"])
+    monkeypatch.setenv("XDG_RUNTIME_DIR", ".")
+    assert vault.main() == 1
+    assert "private user runtime" in capsys.readouterr().err
+    monkeypatch.setattr(vault.sys, "argv", ["vault.py", str(tmp_path)])
+    monkeypatch.setattr(vault.json, "load", lambda _stream: {"action": "unlock", "password": "synthetic"})
+    assert vault.main() == 0
+    assert json.loads(capsys.readouterr().out)["error"] == "Encrypted vault not found"
