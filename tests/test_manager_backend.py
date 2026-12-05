@@ -846,7 +846,7 @@ def test_complex_workstation_values_are_readonly_and_safe_lists_remain_editable(
         "    'empty_list': [],\n"
         "    'text': 'first\\nsecond',\n"
         "    'mapping': {'enabled': True},\n"
-        "    'commented': ['one',  # preserve\\n                  'two'],\n"
+        "    'commented': ['one',  # preserve\n                  'two'],\n"
         "}\n"
     )
     target.write_text(source, encoding="utf-8")
