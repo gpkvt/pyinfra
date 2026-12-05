@@ -384,4 +384,4 @@ The **Diagnostics** sidebar page displays static project analysis, configuration
 
 The AI setup wizard measures Linux `MemAvailable` (including reclaimable cache), not just completely unused RAM. If `/proc/meminfo` is unavailable, it conservatively falls back to free physical pages.
 
-Inference uses llama.cpp single-turn mode (`--single-turn`), including for the unified `llama cli` executable. The synthetic setup test reports exit codes, bounded local stderr diagnostics, rejected output and timeouts. Ordinary project inference does not expose raw CLI diagnostics.
+Inference uses llama.cpp single-turn mode (`--single-turn`), including for the unified `llama cli` executable. The synthetic setup test reports exit codes, bounded local stderr diagnostics, rejected output and timeouts. It accepts nonempty printable output regardless of character count, retains the token and time limits, and does not cache the test response. Normal generated descriptions retain their length limits. Ordinary project inference does not expose raw CLI diagnostics.

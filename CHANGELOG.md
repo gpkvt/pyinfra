@@ -6,6 +6,8 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ## [05.12.2026]
 
+- Remove the inappropriate character limit from the local AI setup smoke test while retaining normal description limits.
+
 - Discover existing GGUF models and support compatible llama.cpp noninteractive options in Manager.
 
 - Move static and AI project analysis into a dedicated Diagnostics sidebar page.
