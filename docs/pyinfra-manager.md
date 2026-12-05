@@ -48,8 +48,8 @@ The Python backend is also usable independently:
 uv run python apps/pyinfra-manager/backend/manager.py catalog
 uv run python apps/pyinfra-manager/backend/manager.py hosts
 uv run python apps/pyinfra-manager/backend/manager.py init-config
-uv run python apps/pyinfra-manager/backend/manager.py read-config local
-uv run python apps/pyinfra-manager/backend/manager.py validate-config local group_data/@local.py
+uv run python apps/pyinfra-manager/backend/manager.py read-config group_data/@local.py
+uv run python apps/pyinfra-manager/backend/manager.py validate-config group_data/@local.py group_data/@local.py
 uv run python apps/pyinfra-manager/backend/manager.py run @local
 uv run python apps/pyinfra-manager/backend/manager.py run @local --apply
 ```
@@ -87,7 +87,7 @@ inherited manager task-selection variables.
 
 Settings discovers literal values in Python files under `group_data/` and `host_data/` in the project root and selected inventory's directory. Separate files are shown independently. Examples provide defaults; missing or computed settings are not automatically inserted into existing files. Computed, conditional, ambiguous and unsupported settings are shown as read-only names with no values, and ordinary annotated literal assignments can be edited. The backend rejects write requests for read-only entries. Obvious credential names and values are excluded, but heuristic detection cannot identify every possible secret.
 
-Settings groups all settings by host or group configuration file. Sections start collapsed; expand a file and then a dotted-path subgroup (such as `docker.miniflux`) to edit its settings, or use Collapse all to return to the compact overview. Search matches scope names, setting paths and descriptions and temporarily expands matching sections and subgroups without changing their saved open state. Pending edits remain staged when sections collapse; each header shows the number of matching settings and staged changes. Individual controls omit the redundant scope prefix. For the legacy toolkit local/workstation scopes, timezone choices
+Settings groups all settings by host or group configuration file. Sections start collapsed; expand a file and then a dotted-path subgroup (such as `docker.miniflux`) to edit its settings, or use Collapse all to return to the compact overview. Search matches scope names, setting paths and descriptions and temporarily expands matching sections and subgroups without changing their saved open state. Pending edits remain staged when sections collapse; each header shows the number of matching settings and staged changes. Individual controls omit the redundant scope prefix. For conventional top-level string settings named `timezone` and `locale` in any discovered host or group data file, timezone choices
 come from the local IANA timezone database; locale choices come from the
 distribution's supported UTF-8 locale list (not just already-generated locales).
 If the locale list is unavailable, only C.UTF-8 is offered. Existing values
@@ -191,7 +191,7 @@ Navigation uses the native COSMIC navigation model. Pages automatically load rea
 
 ## Basic settings editor
 
-Settings exposes a grouped searchable schema for local and workstation settings, including nested booleans, choices, text, numbers and editable string tags. Defaults are shown separately from explicitly configured values; computed settings and commented lists require the external editor. Save changes validates the complete batch before writing changed files with private timestamped backups. Each file is replaced atomically; the two files do not form a single filesystem transaction. External changes to edited values are rejected. Credentials are excluded from the schema.
+Settings exposes a grouped searchable schema for discovered host and group settings, including nested booleans, choices, text, numbers and editable string tags. Defaults are shown separately from explicitly configured values; computed settings and commented lists require the external editor. Save changes validates the complete batch before writing changed files with private timestamped backups. Each file is replaced atomically; a batch spanning several files does not form a single filesystem transaction. External changes to edited values are rejected. Credentials are excluded from the schema.
 
 ## Secrets
 

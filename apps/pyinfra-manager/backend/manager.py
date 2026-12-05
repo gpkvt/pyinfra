@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from zoneinfo import available_timezones
 
 from manager_support import (
     assignment_index, exact_host_limits, failure_advice, initialize_data_file, literal_dependencies, literal_kind, local_description,
@@ -265,6 +266,33 @@ def setting_value(spec, value):
     return value
 
 
+def supported_locales(path=Path("/usr/share/i18n/SUPPORTED")):
+    """Read generatable UTF-8 locales, rather than only installed locales."""
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except FileNotFoundError:
+        return ["C.UTF-8"]
+    return sorted({"C.UTF-8"} | {
+        fields[0] for line in lines if len(fields := line.split()) == 2
+        and fields[1] == "UTF-8"
+        and re.fullmatch(r"[a-zA-Z0-9_@.-]+", fields[0])
+        and fields[0].upper().endswith("UTF-8")
+    })
+
+
+def system_choices(spec, catalogs):
+    """Recognize conventional top-level system settings in any data file."""
+    if spec["kind"] != "text":
+        return None
+    name = spec["path"]
+    if name not in ("timezone", "locale"):
+        return None
+    if name not in catalogs:
+        catalogs[name] = (sorted(available_timezones() | {"UTC"}) if name == "timezone"
+                          else supported_locales())
+    return catalogs[name]
+
+
 def setting_catalog():
     """Expose typed settings and clearly distinguish absent or computed values."""
     trees = {}
@@ -272,6 +300,7 @@ def setting_catalog():
         path = _safe_config_path(scope)
         trees[scope] = ast.parse(read_config(scope)) if path.is_file() else None
     result = []
+    catalogs = {}
     for spec in settings_schema():
         tree = trees[spec["scope"]]
         row = dict(spec, value=spec["default"], present=False, editable=tree is not None)
@@ -283,6 +312,12 @@ def setting_catalog():
                     row["value"] = setting_value(spec, ast.literal_eval(node))
             except (ManagerError, ValueError, TypeError):
                 row.update(editable=False, value=None, present=True)
+        choices = system_choices(spec, catalogs)
+        if choices is not None:
+            row.update(kind="choice", choices=list(choices))
+            if row["value"] is not None and row["value"] not in choices:
+                row["choices"].append(row["value"])
+                row["description"] += " Current value is not in the local catalog; it may be retained."
         result.append(row)
     for scope, tree in trees.items():
         if tree is not None:
@@ -350,6 +385,7 @@ def save_settings(changes):
     sources = {}
     originals = {}
     seen = set()
+    catalogs = {}
     for change in changes:
         if not isinstance(change, dict) or set(change) != {"id", "value", "expected", "present"}:
             raise ManagerError("Invalid setting edit")
@@ -366,6 +402,9 @@ def save_settings(changes):
         if actual != change["expected"] or (node is not None) != change["present"]:
             raise ManagerError("Configuration changed externally; reload settings")
         value = setting_value(spec, change["value"])
+        choices = system_choices(spec, catalogs)
+        if choices is not None and value != actual and value not in choices:
+            raise ManagerError(f"Choose a supported {spec['label']} from the local catalog")
         sources[scope] = replace_setting(sources[scope], spec, value)
     for scope, source in sources.items():
         validate_config(source, scope)
