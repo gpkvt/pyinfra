@@ -5,6 +5,8 @@ from pathlib import Path
 
 import pytest
 
+from manager_support import inference_context
+
 MODULE = Path(__file__).resolve().parents[1] / "apps/pyinfra-manager/backend/manager.py"
 SPEC = importlib.util.spec_from_file_location("manager_backend", MODULE)
 manager = importlib.util.module_from_spec(SPEC)
@@ -393,7 +395,7 @@ def test_generic_task_discovery_does_not_import_project_helpers(monkeypatch, tmp
 
 def test_inference_context_omits_literal_values_and_comments():
     source = "password = 'synthetic-secret-47182' # synthetic-comment-54829\n"
-    context = manager.inference_context(source)
+    context = inference_context(source)
     assert "synthetic-secret-47182" not in context
     assert "synthetic-comment-54829" not in context
     assert "Assign" in context
