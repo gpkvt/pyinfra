@@ -20,10 +20,32 @@ def inference_context(source):
     return ast.dump(tree, include_attributes=False)[:12000]
 
 
-def model_configuration():
+def ai_preferences_path():
+    """Return the controller-local AI preference file."""
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "pyinfra-manager" / "ai.json"
+
+
+def configured_model():
+    """Honor explicit environment overrides, including an empty override."""
+    if "PYINFRA_MANAGER_MODEL" in os.environ:
+        return os.environ["PYINFRA_MANAGER_MODEL"]
+    path = ai_preferences_path()
+    try:
+        if path.is_symlink() or not path.is_file():
+            return ""
+        if path.stat().st_uid != os.getuid() or path.stat().st_mode & 0o077:
+            return ""
+        value = json.loads(path.read_text(encoding="utf-8"))
+        return value.get("model", "") if isinstance(value, dict) else ""
+    except (OSError, ValueError):
+        return ""
+
+
+def model_configuration(model_name=None):
     """Resolve the opt-in local model without touching the inference cache."""
-    model_name = os.environ.get("PYINFRA_MANAGER_MODEL")
-    if not model_name:
+    if model_name is None:
+        model_name = configured_model()
+    if not isinstance(model_name, str) or not model_name:
         return "disabled", None, None
     try:
         model = Path(model_name).expanduser()
@@ -55,9 +77,9 @@ def local_description(source, subject="task", cache_only=False):
     return local_advice(prompt, cache_only=cache_only)
 
 
-def local_advice(prompt, cache_only=False, refresh=False, tokens=96, max_chars=500):
+def local_advice(prompt, cache_only=False, refresh=False, tokens=96, max_chars=500, model_name=None):
     """Run bounded, explicitly requested local inference with a private cache."""
-    status, model, executable = model_configuration()
+    status, model, executable = model_configuration(model_name)
     if status != "ready":
         return {"status": status, "description": ""}
     directory = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "pyinfra-manager" / "descriptions"
@@ -106,6 +128,53 @@ def local_advice(prompt, cache_only=False, refresh=False, tokens=96, max_chars=5
         return {"status": "timeout", "description": ""}
     except (OSError, ValueError):
         return {"status": "unavailable", "description": ""}
+
+
+def ai_setup_status():
+    """Inspect prerequisites without downloading or executing anything."""
+    return {
+        "engine": bool(shutil.which("llama-cli")),
+        "model": configured_model(),
+        "override": "PYINFRA_MANAGER_MODEL" in os.environ,
+        "status": model_status()["status"],
+    }
+
+
+def ai_setup_test(model):
+    """Run a bounded synthetic prompt, without project or secret context."""
+    return local_advice("Reply with one short sentence confirming local inference.",
+                        refresh=True, tokens=24, max_chars=240, model_name=model)
+
+
+def save_ai_preferences(model):
+    """Persist only an explicitly selected local model, atomically."""
+    if "PYINFRA_MANAGER_MODEL" in os.environ:
+        raise ValueError("Remove the environment override and restart Manager first")
+    if model:
+        status, resolved, _engine = model_configuration(model)
+        if status != "ready":
+            raise ValueError("Select an existing absolute GGUF file and install llama-cli")
+        model = str(resolved)
+    path = ai_preferences_path()
+    if path.is_symlink():
+        raise ValueError("Refusing symlinked AI preferences")
+    source = json.dumps({"model": model}) + "\n"
+    if path.is_file():
+        if path.stat().st_uid != os.getuid() or path.stat().st_mode & 0o077:
+            raise ValueError("Unsafe AI preference permissions")
+        if path.read_text(encoding="utf-8") == source:
+            return {"changed": False}
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(prefix=".ai-", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write(source)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+    return {"changed": True}
 
 
 DOCUMENTATION_TOPICS = (
