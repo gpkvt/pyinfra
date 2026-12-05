@@ -877,3 +877,27 @@ def test_complex_workstation_values_are_readonly_and_safe_lists_remain_editable(
     assert manager.save_settings([edit])
     assert target.read_text(encoding="utf-8") == source.replace("['one', 'two']", "['one', 'three']")
     assert not manager.save_settings([dict(edit, expected=["one", "three"])])
+
+
+def test_ai_setup_preferences_are_explicit_and_idempotent(monkeypatch, tmp_path):
+    """Save only local AI preferences and respect explicit environment overrides."""
+    import manager_support  # pylint: disable=import-outside-toplevel
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    monkeypatch.delenv("PYINFRA_MANAGER_MODEL", raising=False)
+    model = tmp_path / "model.gguf"
+    model.write_bytes(b"synthetic")
+    engine = tmp_path / "llama-cli"
+    engine.touch(mode=0o700)
+    monkeypatch.setattr(manager_support.shutil, "which", lambda _name: str(engine))
+    assert manager_support.model_status()["status"] == "disabled"
+    assert manager_support.save_ai_preferences(str(model))["changed"]
+    assert not manager_support.save_ai_preferences(str(model))["changed"]
+    assert manager_support.model_status()["status"] == "ready"
+    assert manager_support.ai_preferences_path().stat().st_mode & 0o777 == 0o600
+    monkeypatch.setenv("PYINFRA_MANAGER_MODEL", "")
+    assert manager_support.model_status()["status"] == "disabled"
+    with pytest.raises(ValueError):
+        manager_support.save_ai_preferences(str(model))
+    monkeypatch.delenv("PYINFRA_MANAGER_MODEL")
+    assert manager_support.save_ai_preferences("")["changed"]
+    assert manager_support.model_status()["status"] == "disabled"

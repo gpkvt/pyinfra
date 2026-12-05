@@ -188,6 +188,10 @@ Deploy combines inventory host selection, task selection, preview, confirmation 
 AI is disabled by default and runs locally on the controller, not on deployment
 targets. No account, API key, server or automatic model download is required.
 
+### Setup wizard
+
+Open **Overview → AI setup wizard**. Check for llama-cli, enter the path of a local GGUF model, run a synthetic inference test, then enable AI. The wizard provides installation guidance but does not install software or download models. It stores only the model path in the private XDG configuration file `pyinfra-manager/ai.json`. Disable AI from the wizard at any time. An explicit `PYINFRA_MANAGER_MODEL` environment variable overrides preferences, including an empty value to disable AI for a launch.
+
 ### Install llama.cpp and choose a model
 
 Install a trusted Linux build of [llama.cpp](https://github.com/ggml-org/llama.cpp)
@@ -253,7 +257,7 @@ executing Manager. Restart Manager after changing the environment.
 To disable AI for a launch, use:
 
 ```bash
-env -u PYINFRA_MANAGER_MODEL pyinfra-manager
+PYINFRA_MANAGER_MODEL= pyinfra-manager
 ```
 
 ### Use AI in Manager

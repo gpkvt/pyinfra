@@ -236,6 +236,15 @@ pub enum Message {
     GenerateProjectAdvice(bool),
     ExplainFailure(bool),
     RefreshModelStatus,
+    AiSetupOpen,
+    AiSetupClose,
+    AiSetupNext,
+    AiSetupBack,
+    AiSetupModel(String),
+    AiSetupTest,
+    AiSetupSave,
+    AiSetupDisable,
+    AiSetupFinished(u8, Result<Value, String>),
     CancelOperation,
     Preview,
     RequestApply,
@@ -312,6 +321,12 @@ pub struct AppModel {
     overview: Value,
     project_analysis: Value,
     model_status: String,
+    ai_setup_step: Option<u8>,
+    ai_setup_model: String,
+    ai_setup_engine: bool,
+    ai_setup_override: bool,
+    ai_setup_tested: bool,
+    ai_setup_feedback: String,
     project_advice: String,
     deployment_advice: String,
     deployment_output: String,
@@ -710,6 +725,17 @@ impl AppModel {
         Task::perform(
             load_page(self.checkout.clone(), self.active_entries.clone(), page),
             move |result| Message::Loaded(generation, page, result),
+        )
+        .map(cosmic::Action::App)
+    }
+
+    fn ai_setup_action(&mut self, kind: u8, args: Vec<String>) -> Task<cosmic::Action<Message>> {
+        let cancel = self.begin_operation("Checking local AI setup…", kind == 1);
+        let project = self.checkout.clone();
+        let entries = self.active_entries.clone();
+        Task::perform(
+            backend_with_cancel(project, entries, args, cancel),
+            move |result| Message::AiSetupFinished(kind, result),
         )
         .map(cosmic::Action::App)
     }
@@ -1273,6 +1299,12 @@ impl cosmic::Application for AppModel {
             overview: Value::Null,
             project_analysis: Value::Null,
             model_status: String::new(),
+            ai_setup_step: None,
+            ai_setup_model: String::new(),
+            ai_setup_engine: false,
+            ai_setup_override: false,
+            ai_setup_tested: false,
+            ai_setup_feedback: String::new(),
             project_advice: String::new(),
             deployment_advice: String::new(),
             deployment_output: String::new(),
@@ -1369,6 +1401,10 @@ impl cosmic::Application for AppModel {
                     .push(widget::text::heading("Optional local AI analysis"))
                     .push(widget::text(model_label(&self.model_status)))
                     .push(
+                        widget::button::standard("AI setup wizard")
+                            .on_press_maybe((!busy).then_some(Message::AiSetupOpen)),
+                    )
+                    .push(
                         widget::button::standard("Analyze project with local AI").on_press_maybe(
                             (!busy && self.model_status == "ready")
                                 .then_some(Message::GenerateProjectAdvice(false)),
@@ -1384,6 +1420,41 @@ impl cosmic::Application for AppModel {
                         widget::button::standard("Refresh model status")
                             .on_press_maybe((!busy).then_some(Message::RefreshModelStatus)),
                     );
+                if let Some(step) = self.ai_setup_step {
+                    let mut wizard = widget::column::with_capacity(8).spacing(spacing.space_s);
+                    wizard = wizard.push(widget::text::heading(format!("AI setup — step {} of 3", step + 1)));
+                    if self.ai_setup_override {
+                        wizard = wizard.push(widget::text("PYINFRA_MANAGER_MODEL overrides preferences. Remove it and restart to save or disable AI here."));
+                    }
+                    match step {
+                        0 => {
+                            wizard = wizard.push(widget::text(if self.ai_setup_engine {
+                                "llama-cli found on PATH."
+                            } else {
+                                "Install llama.cpp with llama-cli on PATH, then check again."
+                            }));
+                            wizard = wizard.push(widget::text("Use a trusted distribution package or official release: https://github.com/ggml-org/llama.cpp/releases"));
+                            wizard = wizard.push(widget::button::standard("Check engine again").on_press_maybe((!busy).then_some(Message::AiSetupOpen)));
+                        }
+                        1 => {
+                            wizard = wizard.push(widget::text("Choose a local instruction-tuned GGUF model. Start with a small 1–3B Q4 model; obtain it from a trusted publisher."));
+                            wizard = wizard.push(widget::text_input("Absolute path to model.gguf", &self.ai_setup_model).on_input(Message::AiSetupModel));
+                        }
+                        _ => {
+                            wizard = wizard.push(widget::text("Run a synthetic local inference test before enabling AI. No project data or secrets are used."));
+                            wizard = wizard.push(widget::button::standard("Test model").on_press_maybe((!busy && !self.ai_setup_model.trim().is_empty()).then_some(Message::AiSetupTest)));
+                            wizard = wizard.push(widget::button::suggested("Enable local AI").on_press_maybe((!busy && self.ai_setup_tested && !self.ai_setup_override).then_some(Message::AiSetupSave)));
+                        }
+                    }
+                    wizard = wizard.push(widget::text(&self.ai_setup_feedback));
+                    wizard = wizard.push(widget::row::with_capacity(4)
+                        .spacing(spacing.space_s)
+                        .push(widget::button::standard("Back").on_press_maybe((!busy && step > 0).then_some(Message::AiSetupBack)))
+                        .push(widget::button::standard("Next").on_press_maybe((!busy && ((step == 0 && self.ai_setup_engine) || (step == 1 && !self.ai_setup_model.trim().is_empty()))).then_some(Message::AiSetupNext)))
+                        .push(widget::button::standard("Disable AI").on_press_maybe((!busy && !self.ai_setup_override).then_some(Message::AiSetupDisable)))
+                        .push(widget::button::standard("Close").on_press_maybe((!busy).then_some(Message::AiSetupClose))));
+                    body = body.push(widget::settings::section().add(wizard));
+                }
                 if !self.project_advice.is_empty() {
                     body = body.push(widget::text(&self.project_advice));
                 }
@@ -1733,6 +1804,7 @@ impl cosmic::Application for AppModel {
                     | Message::AdviceFinished(..)
                     | Message::DeploymentFinished(..)
                     | Message::CancelOperation
+                    | Message::AiSetupFinished(..)
                     | Message::VaultFinished(..)
                     | Message::VaultTick(..)
             )
@@ -1871,6 +1943,60 @@ impl cosmic::Application for AppModel {
                 }
             }
             Message::RefreshModelStatus => return self.reload(),
+            Message::AiSetupOpen => {
+                self.ai_setup_step = Some(0);
+                self.ai_setup_tested = false;
+                return self.ai_setup_action(0, vec!["ai-setup-status".into()]);
+            }
+            Message::AiSetupClose => self.ai_setup_step = None,
+            Message::AiSetupNext => {
+                if let Some(step) = self.ai_setup_step {
+                    self.ai_setup_step = Some((step + 1).min(2));
+                }
+            }
+            Message::AiSetupBack => {
+                if let Some(step) = self.ai_setup_step {
+                    self.ai_setup_step = Some(step.saturating_sub(1));
+                }
+            }
+            Message::AiSetupModel(model) => {
+                self.ai_setup_model = model;
+                self.ai_setup_tested = false;
+                self.ai_setup_feedback.clear();
+            }
+            Message::AiSetupTest => {
+                self.ai_setup_tested = false;
+                return self.ai_setup_action(1, vec!["ai-setup-test".into(), self.ai_setup_model.trim().into()]);
+            }
+            Message::AiSetupSave | Message::AiSetupDisable => {
+                let disable = matches!(message, Message::AiSetupDisable);
+                if self.ai_setup_override || (!disable && !self.ai_setup_tested) {
+                    return Task::none();
+                }
+                let model = if disable { String::new() } else { self.ai_setup_model.trim().into() };
+                return self.ai_setup_action(2, vec!["ai-setup-save".into(), model]);
+            }
+            Message::AiSetupFinished(kind, result) => {
+                self.finish_operation();
+                match result {
+                    Ok(value) if kind == 0 => {
+                        self.ai_setup_engine = value["engine"].as_bool() == Some(true);
+                        self.ai_setup_override = value["override"].as_bool() == Some(true);
+                        self.ai_setup_model = value["model"].as_str().unwrap_or("").into();
+                        self.ai_setup_feedback.clear();
+                    }
+                    Ok(value) if kind == 1 => {
+                        self.ai_setup_tested = value["status"].as_str() == Some("generated");
+                        self.ai_setup_feedback = format!("Inference test: {}", value["status"].as_str().unwrap_or("failed"));
+                    }
+                    Ok(_) => {
+                        self.ai_setup_step = None;
+                        self.feedback.set(Page::Overview, "AI preferences saved.".into());
+                        return self.reload();
+                    }
+                    Err(error) => self.ai_setup_feedback = error,
+                }
+            }
             Message::GenerateProjectAdvice(refresh) => {
                 if self.loading || self.model_status != "ready" {
                     return Task::none();
