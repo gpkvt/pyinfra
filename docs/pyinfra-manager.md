@@ -37,7 +37,7 @@ updates the same deduplicated enabled-host selection as individual checkboxes.
 The responsive host grid renders at most 96 hosts per page, supports hostname
 and group filtering, selected-only view and selecting all matching hosts across
 pages. Confirmation shows the exact selected names in a bounded scroll area.
-The backend validates these explicit names again before deployment.
+The backend validates these explicit names again before deployment and passes one exact literal glob limit per selected host. This avoids pyinfra interpreting a comma-separated selection as one pattern or expanding a same-named ordinary inventory group. File-based group-name collisions are avoided; arbitrary runtime groups and connector-generated names still require a trusted project.
 
 ## Automatically discovered settings
 

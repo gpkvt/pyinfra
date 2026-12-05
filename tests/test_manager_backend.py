@@ -216,7 +216,7 @@ def test_multi_host_deployment_validates_every_target(monkeypatch):
 
     monkeypatch.setattr(manager.subprocess, "run", fake_run)
     manager.run_deployment(["@local", "remote", "@local"])
-    assert calls[0][calls[0].index("--limit") + 1] == "@local,remote"
+    assert [calls[0][index + 1] for index, arg in enumerate(calls[0]) if arg == "--limit"] == ["[@]local", "[r]emote"]
     assert "--dry" in calls[0]
     for targets in ([], ["@local", "disabled"], ["*"]):
         with pytest.raises(manager.ManagerError):
@@ -585,7 +585,7 @@ def test_minimal_project_uses_explicit_entrypoints_and_system_pyinfra(monkeypatc
     assert manager.overview()["tasks"] == 0
     assert manager.run_deployment("node")["dry_run"]
     command, options = calls[0]
-    assert command == ["pyinfra", "machines.py", "operations.py", "--diff", "--limit", "node", "--dry"]
+    assert command == ["pyinfra", "machines.py", "operations.py", "--diff", "--limit", "[n]ode", "--dry"]
     assert options["cwd"] == tmp_path
     assert "shell" not in options
     assert not (tmp_path / "group_data").exists()
@@ -768,3 +768,55 @@ def test_generic_inventory_excludes_literal_disabled_hosts(monkeypatch, tmp_path
     targets = manager.inventory_targets()
     assert targets["hosts"] == []
     assert any("Cannot verify disabled hosts" in warning for warning in targets["warnings"])
+
+
+def test_exact_host_limits_do_not_expand_same_named_inventory_groups(tmp_path):
+    """Exercise pyinfra's real group-first limit resolver without connecting."""
+    from pyinfra.api import Inventory  # pylint: disable=import-outside-toplevel
+    from pyinfra_cli.cli import _apply_inventory_limit  # pylint: disable=import-outside-toplevel
+
+    inventory = Inventory((["web", "other", "third"], {}), web=(["web", "third"], {}))
+    arguments = manager.exact_host_limits(tmp_path, "inventory.py", ["web", "other", "web"])
+    patterns = arguments[1::2]
+    selected = _apply_inventory_limit(inventory, patterns)
+    assert {host.name for host in selected} == {"web", "other"}
+
+
+def test_exact_host_limits_avoid_file_based_group_collisions(tmp_path):
+    folder = tmp_path / "group_data"
+    folder.mkdir()
+    (folder / "[n]ode.py").touch()
+    assert manager.exact_host_limits(tmp_path, "inventory.py", ["node"]) == ["--limit", "n[o]de"]
+    for name in ("n[o]de", "no[d]e", "nod[e]"):
+        (folder / f"{name}.py").touch()
+    with pytest.raises(ValueError, match="unambiguous"):
+        manager.exact_host_limits(tmp_path, "inventory.py", ["node"])
+
+
+def test_real_pyinfra_preview_and_apply_only_touch_disposable_target(monkeypatch, tmp_path):
+    """Use the installed pyinfra CLI, no remote connections or real inventory."""
+    monkeypatch.setattr(manager, "ROOT", tmp_path)
+    monkeypatch.setenv("PYINFRA_MANAGER_INVENTORY", "machines.py")
+    monkeypatch.setenv("PYINFRA_MANAGER_DEPLOYMENT", "operations.py")
+    for name in ("HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME"):
+        directory = tmp_path / name.lower()
+        directory.mkdir()
+        monkeypatch.setenv(name, str(directory))
+    marker = tmp_path / "deployment-marker"
+    (tmp_path / "machines.py").write_text("web = ['@local']\n", encoding="utf-8")
+    (tmp_path / "operations.py").write_text(
+        f"from pyinfra.operations import files\nfiles.file(path={str(marker)!r})\n",
+        encoding="utf-8",
+    )
+    result = manager.run_deployment("@local")
+    assert result["returncode"] == 0
+    assert result["dry_run"] is True
+    assert not marker.exists()
+    result = manager.run_deployment("@local", apply=True)
+    assert result["returncode"] == 0
+    assert result["dry_run"] is False
+    assert marker.is_file()
+    before = marker.stat().st_mtime_ns
+    result = manager.run_deployment("@local", apply=True)
+    assert result["returncode"] == 0
+    assert marker.stat().st_mtime_ns == before

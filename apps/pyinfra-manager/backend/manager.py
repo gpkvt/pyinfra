@@ -20,7 +20,7 @@ import time
 from zoneinfo import available_timezones
 
 from manager_support import (
-    assignment_index, failure_advice, initialize_data_file, literal_dependencies, literal_kind, local_description,
+    assignment_index, exact_host_limits, failure_advice, initialize_data_file, literal_dependencies, literal_kind, local_description,
     model_status, project_advice, project_dependencies, readonly_settings, safe_data_directory,
     sensitive_setting, single_assignment_value, supported_locales,
 )
@@ -764,7 +764,11 @@ def run_deployment(host: str | list[str], apply: bool = False, tasks: list[str] 
             raise ManagerError(f"Unknown inventory host or disabled/unsupported target: {name}")
     runner = ["uv", "run", "pyinfra"] if (ROOT / "pyproject.toml").is_file() and shutil.which("uv") else ["pyinfra"]
     entrypoints = project_entrypoints()
-    command = runner + [entrypoints["inventory"], entrypoints["deployment"], "--diff", "--limit", ",".join(dict.fromkeys(hosts))]
+    command = runner + [entrypoints["inventory"], entrypoints["deployment"], "--diff"]
+    try:
+        command.extend(exact_host_limits(ROOT, entrypoints["inventory"], hosts))
+    except ValueError as error:
+        raise ManagerError(str(error)) from error
     if not apply:
         command.append("--dry")
     env = os.environ.copy()

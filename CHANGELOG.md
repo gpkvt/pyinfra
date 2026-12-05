@@ -6,6 +6,10 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ## [05.12.2026]
 
+### Fixed
+
+- Pass individual exact host limits to pyinfra rather than comma-separated selectors or ambiguous group names; exercise the actual CLI against a disposable local target.
+
 ### Added
 
 - Discover nested inventory data and annotated settings, show unsupported and ambiguous settings as read-only, initialize only the selected config file, and report actual description-generation status.
