@@ -3,7 +3,7 @@ use cosmic::iced::Length;
 use cosmic::prelude::*;
 use cosmic::widget;
 use std::path::PathBuf;
-use std::process::Stdio;
+use std::process::{Output, Stdio};
 
 fn repository_root(path: &std::path::Path, entries: &[String; 2]) -> Result<PathBuf, String> {
     let root = path.canonicalize().map_err(|error| {
@@ -273,6 +273,7 @@ pub struct AppModel {
     model_status: String,
     project_advice: String,
     deployment_advice: String,
+    deployment_output: String,
     last_deployment_analysis: Value,
     vault: Value,
 }
@@ -369,6 +370,7 @@ async fn backend_with_cancel(
     cancel: Option<oneshot::Receiver<()>>,
 ) -> Result<Value, String> {
     let root = repository_root(&PathBuf::from(&project), &entries)?;
+    let deployment = args.first().is_some_and(|arg| arg == "run");
     let mut command = Command::new("python3");
     command
         .args([
@@ -382,49 +384,8 @@ async fn backend_with_cancel(
         .env("PYINFRA_MANAGER_INVENTORY", &entries[0])
         .env("PYINFRA_MANAGER_DEPLOYMENT", &entries[1])
         .args(args)
-        .current_dir(root)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    // Each cancellable invocation owns a process group, including llama-cli
-    // or pyinfra descendants. Never signal unrelated processes.
-    if cancel.is_some() {
-        command.process_group(0);
-    }
-    let child = command.spawn().map_err(|error| error.to_string())?;
-    let pid = child.id();
-    let mut wait = Box::pin(child.wait_with_output());
-    let mut cancellation_failed = false;
-    let output = if let Some(mut request) = cancel {
-        tokio::select! {
-            biased;
-            result = &mut wait => result,
-            result = &mut request => {
-                if result.is_ok() {
-                    let pid = pid.ok_or("Backend process ID unavailable")?;
-                    let target = format!("-{pid}");
-                    let signal = Command::new("/bin/kill")
-                        .args(["-KILL", "--", target.as_str()])
-                        .output()
-                        .await;
-                    let output = wait.await.map_err(|error| error.to_string())?;
-                    if signal.is_ok_and(|result| result.status.success()) {
-                        if !output.status.success() {
-                            return Err("Local operation cancelled. Any changes already applied to deployment targets are not rolled back.".into());
-                        }
-                    } else {
-                        cancellation_failed = true;
-                    }
-                    Ok(output)
-                } else {
-                    wait.await
-                }
-            }
-        }
-    } else {
-        wait.await
-    }
-    .map_err(|error| error.to_string())?;
+        .current_dir(root);
+    let (output, cancellation_failed) = run_command(command, cancel, deployment).await?;
     let parsed = serde_json::from_slice::<Value>(&output.stdout);
     let mut value = if !output.status.success() {
         // A failed deployment still has a structured result and raw local output.
@@ -451,6 +412,62 @@ async fn backend_with_cancel(
     Ok(value)
 }
 
+async fn run_command(
+    mut command: Command,
+    cancel: Option<oneshot::Receiver<()>>,
+    deployment: bool,
+) -> Result<(Output, bool), String> {
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    // Each cancellable invocation owns a local process group. Only that group
+    // receives a signal, and the backend is reaped before reporting completion.
+    if cancel.is_some() {
+        command.process_group(0);
+    }
+    let child = command.spawn().map_err(|error| error.to_string())?;
+    let pid = child.id();
+    let mut wait = Box::pin(child.wait_with_output());
+    let mut cancellation_failed = false;
+    let output = if let Some(mut request) = cancel {
+        tokio::select! {
+            biased;
+            result = &mut wait => result,
+            result = &mut request => {
+                if result.is_ok() {
+                    let pid = pid.ok_or("Backend process ID unavailable")?;
+                    let target = format!("-{pid}");
+                    // Request a graceful interrupt for deployments. Inference is
+                    // read-only and can be stopped immediately.
+                    let signal = if deployment { "-INT" } else { "-KILL" };
+                    let signalled = Command::new("/bin/kill")
+                        .args([signal, "--", target.as_str()])
+                        .output()
+                        .await
+                        .is_ok_and(|result| result.status.success());
+                    let output = wait.await.map_err(|error| error.to_string())?;
+                    if signalled && !output.status.success() {
+                        return Err(if deployment {
+                            "Local deployment interrupted. Target operations may continue; applied changes are not rolled back."
+                        } else {
+                            "Local AI operation cancelled."
+                        }.into());
+                    }
+                    cancellation_failed = !signalled;
+                    Ok(output)
+                } else {
+                    wait.await
+                }
+            }
+        }
+    } else {
+        wait.await
+    }
+    .map_err(|error| error.to_string())?;
+    Ok((output, cancellation_failed))
+}
+
 fn model_label(status: &str) -> &'static str {
     match status {
         "ready" => "Local AI model available",
@@ -475,10 +492,11 @@ fn advice_result(value: &Value) -> String {
 
 fn deployment_result(value: &Value) -> Result<String, String> {
     let returncode = value["returncode"].as_i64().ok_or("Missing deployment exit status")?;
-    let status = if returncode == 0 {
-        "Deployment completed"
-    } else {
-        "Deployment failed"
+    let status = match (value["analysis"]["mode"].as_str(), returncode == 0) {
+        (Some("preview"), true) => "Preview completed",
+        (Some("preview"), false) => "Preview failed",
+        (_, true) => "Deployment completed",
+        (_, false) => "Deployment failed",
     };
     Ok(format!(
         "{status} (exit {returncode})\n{}\n{}\nAdvisory analysis: {}\n{}",
@@ -645,8 +663,12 @@ impl AppModel {
     }
 
     fn execute_deployment(&mut self, args: Vec<String>) -> Task<cosmic::Action<Message>> {
-        let cancel = self.begin_operation("Running deployment…", true);
+        let cancel = self.begin_operation(
+            "Running deployment… Cancellation stops local execution only; target changes may continue.",
+            true,
+        );
         self.feedback.set(Page::Deploy, String::new());
+        self.deployment_output.clear();
         self.deployment_advice.clear();
         self.last_deployment_analysis = Value::Null;
         Task::perform(
@@ -1105,6 +1127,7 @@ impl cosmic::Application for AppModel {
             model_status: String::new(),
             project_advice: String::new(),
             deployment_advice: String::new(),
+            deployment_output: String::new(),
             last_deployment_analysis: Value::Null,
             vault: Value::Null,
         };
@@ -1397,10 +1420,10 @@ impl cosmic::Application for AppModel {
         let feedback = self.feedback.get(self.page);
         if self.page == Page::Deploy {
             body = body.push(widget::settings::section().title("Deployment output").add(
-                widget::text::monotext(if feedback.is_empty() {
-                    "No deployment started."
+                widget::text::monotext(if self.deployment_output.is_empty() {
+                    "No deployment result yet."
                 } else {
-                    feedback
+                    &self.deployment_output
                 }),
             ));
             if self.last_deployment_analysis["successful"].as_bool() == Some(false) {
@@ -1414,6 +1437,9 @@ impl cosmic::Application for AppModel {
             }
             if !self.deployment_advice.is_empty() {
                 body = body.push(widget::text(&self.deployment_advice));
+            }
+            if !feedback.is_empty() {
+                body = body.push(widget::text(feedback));
             }
         } else if !feedback.is_empty() {
             body = body.push(widget::text(feedback));
@@ -1481,6 +1507,7 @@ impl cosmic::Application for AppModel {
                         self.model_status.clear();
                         self.project_advice.clear();
                         self.deployment_advice.clear();
+                        self.deployment_output.clear();
                         self.last_deployment_analysis = Value::Null;
                         self.vault = Value::Null;
                         self.confirm_apply = false;
@@ -1765,7 +1792,7 @@ impl cosmic::Application for AppModel {
                 }
             }
             Message::OpenConfig(key, relative) => {
-                self.running = true;
+                self.begin_operation("Opening configuration…", false);
                 return Task::perform(
                     open_settings(
                         self.checkout.clone(),
@@ -1885,12 +1912,10 @@ impl cosmic::Application for AppModel {
                 match result {
                     Ok(value) => {
                         self.last_deployment_analysis = value["analysis"].clone();
-                        self.feedback.set(
-                            Page::Deploy,
-                            deployment_result(&value).unwrap_or_else(|error| format!("Error: {error}")),
-                        );
+                        self.deployment_output =
+                            deployment_result(&value).unwrap_or_else(|error| format!("Error: {error}"));
                     }
-                    Err(error) => self.feedback.set(Page::Deploy, format!("Error: {error}")),
+                    Err(error) => self.deployment_output = format!("Error: {error}"),
                 }
             }
             Message::Finished(page, result) => {
@@ -1924,6 +1949,44 @@ impl cosmic::Application for AppModel {
 mod tests {
     use super::*;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[tokio::test]
+    async fn cancellation_stops_inference_and_its_local_child() {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock after epoch")
+            .as_nanos();
+        let directory = std::env::temp_dir().join(format!(
+            "pyinfra-manager-cancel-{}-{nonce}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&directory).expect("create isolated test directory");
+        let started = directory.join("started");
+        let marker = directory.join("finished");
+        let mut command = Command::new("python3");
+        command.args([
+            "-I", "-c",
+            "import pathlib, subprocess, sys; child = subprocess.Popen([sys.executable, '-c', 'import time, pathlib, sys; time.sleep(5); pathlib.Path(sys.argv[1]).touch()', sys.argv[2]]); pathlib.Path(sys.argv[1]).touch(); child.wait()",
+        ]).arg(&started).arg(&marker);
+        let (sender, receiver) = oneshot::channel();
+        let operation = tokio::spawn(run_command(command, Some(receiver), false));
+        for _ in 0..100 {
+            if started.is_file() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        let was_started = started.is_file();
+        let _ = sender.send(());
+        let result = tokio::time::timeout(std::time::Duration::from_secs(3), operation)
+            .await
+            .expect("cancelled process group exits")
+            .expect("operation task completes");
+        assert!(was_started);
+        assert!(result.expect_err("cancelled operation").contains("cancelled"));
+        assert!(!marker.exists());
+        std::fs::remove_dir_all(directory).expect("remove test directory");
+    }
 
     #[test]
     fn deployment_result_preserves_status_and_local_analysis() {

@@ -25,11 +25,11 @@ def model_configuration():
     model_name = os.environ.get("PYINFRA_MANAGER_MODEL")
     if not model_name:
         return "disabled", None, None
-    model = Path(model_name).expanduser()
-    executable = shutil.which("llama-cli")
-    if not model.is_absolute() or not model.is_file() or model.suffix.lower() != ".gguf" or not executable:
-        return "unavailable", None, None
     try:
+        model = Path(model_name).expanduser()
+        executable = shutil.which("llama-cli")
+        if not model.is_absolute() or not model.is_file() or model.suffix.lower() != ".gguf" or not executable:
+            return "unavailable", None, None
         model = model.resolve(strict=True)
         executable = Path(executable).resolve(strict=True)
         if not executable.is_file():
@@ -148,12 +148,12 @@ def project_advice_context(root, analysis):
     identifiers = {path: index for index, path in enumerate(files)}
     nodes = []
     for path in files:
-        source = (root / path).resolve()
-        if not source.is_relative_to(root):
-            continue
         try:
+            source = (root / path).resolve()
+            if not source.is_relative_to(root) or source.stat().st_size > 262144:
+                continue
             tree = ast.parse(source.read_text(encoding="utf-8"))
-        except (OSError, UnicodeError, SyntaxError):
+        except (OSError, UnicodeError, SyntaxError, RuntimeError):
             continue
         modules = set()
         for node in ast.walk(tree):
