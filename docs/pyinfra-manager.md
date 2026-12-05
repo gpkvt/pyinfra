@@ -217,3 +217,8 @@ The read-only `project-analysis` backend command reports direct literal
 `host.data` references and literal includes. Missing references do not prove
 that a setting is unused; dynamic accesses and runtime dependencies are not
 resolved. Results do not authorize independent deployment.
+
+Deployment results also contain a structured advisory `analysis` object with
+return-code status, recognized failure categories and explicitly reported
+numeric change counters. Unknown output is not interpreted as zero changes.
+Raw deployment output is not sent to the model by this analyzer.
