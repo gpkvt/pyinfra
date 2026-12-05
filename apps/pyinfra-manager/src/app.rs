@@ -146,9 +146,9 @@ pub enum Page {
 impl Page {
     fn commands(self) -> &'static [&'static str] {
         match self {
-            Self::Overview => &["overview"],
-            Self::Deploy => &["catalog", "targets"],
-            Self::Settings => &["settings-catalog", "config-files"],
+            Self::Overview => &["overview", "project-analysis"],
+            Self::Deploy => &["catalog", "targets", "project-analysis"],
+            Self::Settings => &["settings-catalog", "config-files", "project-analysis"],
             Self::Secrets => &["vault-capabilities"],
         }
     }
@@ -259,6 +259,7 @@ pub struct AppModel {
     settings_search: String,
     settings_open: Vec<String>,
     overview: Value,
+    project_analysis: Value,
     vault: Value,
 }
 
@@ -390,6 +391,36 @@ async fn load_page(project: String, entries: [String; 2], page: Page) -> Result<
         values.push(backend(project.clone(), entries.clone(), vec![(*command).into()]).await?);
     }
     Ok(values)
+}
+
+fn analysis_paths(analysis: &Value, section: &str, key: &str) -> Vec<String> {
+    analysis[section][key]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|path| path.as_str().map(str::to_owned))
+        .collect()
+}
+
+fn analysis_summary(analysis: &Value) -> String {
+    let mut lines = Vec::new();
+    for (section, heading) in [
+        ("includes", "Literal includes"),
+        ("references", "Observed configuration references"),
+        ("inferred_references", "Inferred alias references"),
+        ("warnings", "Unresolved constructs"),
+    ] {
+        if let Some(entries) = analysis[section].as_object() {
+            lines.push(heading.to_owned());
+            for key in entries.keys() {
+                let paths = analysis_paths(analysis, section, key);
+                if !paths.is_empty() {
+                    lines.push(format!("  {key}: {}", paths.join(", ")));
+                }
+            }
+        }
+    }
+    lines.join("\n")
 }
 
 fn task_path(task: &Value) -> &str {
@@ -540,6 +571,13 @@ impl AppModel {
                     ));
                     if !description.is_empty() {
                         list = list.push(widget::text::caption(description));
+                    }
+                    let dependencies = analysis_paths(&self.project_analysis, "includes", path);
+                    if !dependencies.is_empty() {
+                        list = list.push(widget::text::caption(format!(
+                            "Literal includes: {}",
+                            dependencies.join(", ")
+                        )));
                     }
                 }
             }
@@ -757,9 +795,11 @@ impl AppModel {
             .push(widget::text::heading("Deployment targets"))
             .spacing(spacing.space_s);
         if self.hosts.is_empty() {
-            return section
-                .push(widget::text("No enabled inventory hosts"))
-                .into();
+            section = section.push(widget::text("No enabled inventory hosts"));
+            for warning in &self.host_warnings {
+                section = section.push(widget::text::caption(warning));
+            }
+            return section.into();
         }
         let selected: std::collections::HashSet<_> = self.selected_hosts.iter().collect();
         section = section.push(
@@ -916,6 +956,7 @@ impl cosmic::Application for AppModel {
             settings_search: String::new(),
             settings_open: vec!["System".into()],
             overview: Value::Null,
+            project_analysis: Value::Null,
             vault: Value::Null,
         };
         let task = app.reload();
@@ -977,6 +1018,17 @@ impl cosmic::Application for AppModel {
                             "{} configuration files",
                             self.overview["config_files"]
                         )));
+                }
+                if !self.project_analysis.is_null() {
+                    body = body
+                        .push(widget::text::heading("Static project analysis"))
+                        .push(widget::text(
+                            "Observed syntax and inferred aliases are advisory, not runtime dependencies.",
+                        ))
+                        .push(
+                            widget::scrollable(widget::text(analysis_summary(&self.project_analysis)))
+                                .height(Length::Fixed(240.0)),
+                        );
                 }
             }
             Page::Deploy => {
@@ -1086,7 +1138,25 @@ impl cosmic::Application for AppModel {
                     );
                     if open {
                         for setting in matches {
-                            section = section.add(self.setting_control(setting));
+                            let path = setting["path"].as_str().unwrap_or("");
+                            let observed = analysis_paths(&self.project_analysis, "references", path);
+                            let inferred =
+                                analysis_paths(&self.project_analysis, "inferred_references", path);
+                            let mut control = widget::column::with_capacity(3)
+                                .push(self.setting_control(setting));
+                            if !observed.is_empty() {
+                                control = control.push(widget::text::caption(format!(
+                                    "Observed in: {}",
+                                    observed.join(", ")
+                                )));
+                            }
+                            if !inferred.is_empty() {
+                                control = control.push(widget::text::caption(format!(
+                                    "Inferred alias reference: {}",
+                                    inferred.join(", ")
+                                )));
+                            }
+                            section = section.add(control);
                         }
                     }
                     body = body.push(section);
@@ -1206,6 +1276,7 @@ impl cosmic::Application for AppModel {
                         self.list_editing.clear();
                         self.settings_search.clear();
                         self.overview = Value::Null;
+                        self.project_analysis = Value::Null;
                         self.vault = Value::Null;
                         self.confirm_apply = false;
                         let task = self.reload();
@@ -1476,9 +1547,13 @@ impl cosmic::Application for AppModel {
                 self.loading = false;
                 match result {
                     Ok(values) => match page {
-                        Page::Overview => self.overview = values[0].clone(),
+                        Page::Overview => {
+                            self.overview = values[0].clone();
+                            self.project_analysis = values[1].clone();
+                        }
                         Page::Deploy => {
                             self.catalog = values[0].as_array().cloned().unwrap_or_default();
+                            self.project_analysis = values[2].clone();
                             self.hosts = values[1]["hosts"]
                                 .as_array()
                                 .into_iter()
@@ -1510,6 +1585,7 @@ impl cosmic::Application for AppModel {
                         }
                         Page::Settings => {
                             self.config_files = values[1].clone();
+                            self.project_analysis = values[2].clone();
                             if self.setting_edits.is_empty() {
                                 self.settings = values[0].as_array().cloned().unwrap_or_default();
                                 self.list_inputs = self
@@ -1528,6 +1604,7 @@ impl cosmic::Application for AppModel {
                         Page::Secrets => self.vault = values[0].clone(),
                     },
                     Err(error) => {
+                        self.project_analysis = Value::Null;
                         if matches!(page, Page::Deploy) {
                             self.hosts.clear();
                             self.host_groups.clear();
@@ -1575,6 +1652,25 @@ impl cosmic::Application for AppModel {
 mod tests {
     use super::*;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn analysis_summary_distinguishes_observed_and_inferred_paths() {
+        let analysis = serde_json::json!({
+            "references": {"feature.enabled": ["deploy.py"]},
+            "inferred_references": {"feature.enabled": ["child.py"]},
+            "includes": {"deploy.py": ["child.py"]},
+            "warnings": {"child.py": ["Computed configuration key"]}
+        });
+        assert_eq!(
+            analysis_paths(&analysis, "references", "feature.enabled"),
+            vec!["deploy.py".to_owned()]
+        );
+        assert!(analysis_paths(&analysis, "references", "missing").is_empty());
+        let summary = analysis_summary(&analysis);
+        assert!(summary.contains("Observed configuration references"));
+        assert!(summary.contains("Inferred alias references"));
+        assert!(summary.contains("child.py: Computed configuration key"));
+    }
 
     #[test]
     fn list_entries_preserve_order_and_quotes() {

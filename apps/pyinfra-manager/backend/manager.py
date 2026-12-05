@@ -788,8 +788,11 @@ def describe_task(relative):
 def project_analysis():
     """Report entrypoint and recursively reachable static references."""
     entrypoint = project_entrypoints(("deployment",))["deployment"]
-    seeds = {entrypoint, *(task["path"] for task in discover_tasks())}
-    return project_dependencies(ROOT, seeds, toolkit_task_support())
+    toolkit = toolkit_task_support()
+    seeds = {entrypoint}
+    if toolkit:
+        seeds.update(selectable_tasks())
+    return project_dependencies(ROOT, seeds, toolkit)
 
 
 def description_catalog(kind, cache_only=True):

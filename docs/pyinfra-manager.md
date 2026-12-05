@@ -205,10 +205,16 @@ Alternative conventional entrypoints are supported: `hosts.py` for inventory,
 `deployment.py` or `site.py` for deployment. Standard filenames take precedence;
 ambiguous alternatives are rejected unless explicitly selected. For standalone backend use, set `PYINFRA_MANAGER_PROJECT` to the project root and `PYINFRA_MANAGER_INVENTORY` / `PYINFRA_MANAGER_DEPLOYMENT` to the chosen Python paths. Paths escaping the project (including symlinks) are rejected. Discovery never imports project Python. Projects without `group_data/`, `host_data/` or `tasks/` can use full deployment; the corresponding settings and task lists remain empty. Dynamic inventories that cannot be discovered statically require the pyinfra CLI. Independent task selection and vault editing require the respective supported toolkit protocols.
 
-The read-only `project-analysis` backend command reports direct literal
-`host.data` references and literal includes. Missing references do not prove
-that a setting is unused; dynamic accesses and runtime dependencies are not
-resolved. Results do not authorize independent deployment.
+The read-only `project-analysis` command starts at the selected deployment
+entrypoint, follows literal Python includes recursively (including file-relative
+`./` paths), and avoids cycles and external files. It reports direct literal
+`host.data` references separately from conservative module-level alias
+inferences. Unresolved computed keys, dynamic or missing includes, and source
+parse failures are reported without executing code. Overview displays the
+analysis, Settings shows matching configuration references, and the task picker
+shows literal includes. Missing references do not prove that a setting is unused;
+runtime dependencies and arbitrary aliases are not resolved. Results never
+authorize independent deployment.
 
 Deployment results also contain a structured advisory `analysis` object with
 return-code status, recognized failure categories and explicitly reported

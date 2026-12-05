@@ -204,7 +204,11 @@ def literal_dependencies(root, relative, tree, toolkit):
             unresolved = True
             continue
         directory = root / Path(relative).parent if name.startswith("./") else root
-        candidate = (directory / source).resolve()
+        try:
+            candidate = (directory / source).resolve()
+        except (OSError, RuntimeError):
+            unresolved = True
+            continue
         if not candidate.is_relative_to(root) or not candidate.is_file():
             unresolved = True
             continue
@@ -223,7 +227,12 @@ def project_dependencies(root, seeds, toolkit=False):
     while pending:
         relative = min(pending)
         pending.remove(relative)
-        source = (root / relative).resolve()
+        if Path(relative).is_absolute() or Path(relative).suffix != ".py":
+            continue
+        try:
+            source = (root / relative).resolve()
+        except (OSError, RuntimeError):
+            continue
         if not source.is_relative_to(root) or not source.is_file():
             continue
         relative = source.relative_to(root).as_posix()
