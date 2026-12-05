@@ -520,3 +520,41 @@ def test_explicit_entrypoints_reject_external_symlinks(monkeypatch, tmp_path):
     monkeypatch.setenv("PYINFRA_MANAGER_INVENTORY", "link.py")
     with pytest.raises(manager.ManagerError, match="Invalid inventory entrypoint"):
         manager.project_entrypoints(("inventory",))
+
+
+def test_minimal_project_uses_explicit_entrypoints_and_system_pyinfra(monkeypatch, tmp_path):
+    monkeypatch.setattr(manager, "ROOT", tmp_path)
+    monkeypatch.setenv("PYINFRA_MANAGER_INVENTORY", "machines.py")
+    monkeypatch.setenv("PYINFRA_MANAGER_DEPLOYMENT", "operations.py")
+    (tmp_path / "machines.py").write_text("web = ['node']\n", encoding="utf-8")
+    (tmp_path / "operations.py").write_text("pass\n", encoding="utf-8")
+    (tmp_path / "pyproject.toml").write_text("[project]\nname = 'example'\n", encoding="utf-8")
+    monkeypatch.setattr(manager.shutil, "which", lambda _name: None)
+    calls = []
+
+    def fake_run(command, **kwargs):
+        calls.append((command, kwargs))
+        return type("Result", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+
+    monkeypatch.setattr(manager.subprocess, "run", fake_run)
+    assert manager.config_files() == {}
+    assert manager.setting_catalog() == []
+    assert manager.overview()["hosts"] == ["node"]
+    assert manager.overview()["tasks"] == 0
+    assert manager.run_deployment("node")["dry_run"]
+    command, options = calls[0]
+    assert command == ["pyinfra", "machines.py", "operations.py", "--diff", "--limit", "node", "--dry"]
+    assert options["cwd"] == tmp_path
+    assert "shell" not in options
+    assert not (tmp_path / "group_data").exists()
+
+
+def test_dynamic_inventory_warns_and_cannot_deploy(monkeypatch, tmp_path):
+    monkeypatch.setattr(manager, "ROOT", tmp_path)
+    monkeypatch.delenv("PYINFRA_MANAGER_INVENTORY", raising=False)
+    (tmp_path / "inventory.py").write_text("hosts = discover_hosts()\n", encoding="utf-8")
+    targets = manager.inventory_targets()
+    assert targets["hosts"] == []
+    assert any("dynamic inventory" in warning for warning in targets["warnings"])
+    with pytest.raises(manager.ManagerError, match="Unknown inventory host"):
+        manager.run_deployment("node")
