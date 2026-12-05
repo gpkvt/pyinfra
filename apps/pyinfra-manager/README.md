@@ -21,7 +21,7 @@ Open a project directory in Overview. Choose inventory and deployment Python ent
 
 Settings supports typed literal edits, nested groups, private backups, and external editing. Diagnostics displays static dependency analysis, validation and optional local AI advice. The AI wizard discovers existing GGUF candidates in the XDG data model directory, offers a verified small model download, and accepts a manually entered local path. Discovery does not enable AI; inference testing is required. The smoke test checks the requested answer without imposing the normal description length limit. Inference is local and advisory.
 
-Secrets supports an optional symmetric GPG JSON vault named secrets.json.gpg in the selected project. The integrated editor and bundled external editor do not require project scripts. External editing uses a private runtime directory. The Manager does not assume that a deployment reads this vault.
+Secrets supports an optional symmetric GPG JSON vault named secrets.json.gpg in the selected project. The integrated editor and bundled external editor do not require project scripts. External editing uses a private absolute user runtime directory and a blocking terminal editor; temporary plaintext is removed when the editor returns. Vault creation and updates use the same writer lock. Unchanged external edits preserve the existing ciphertext. The Manager does not assume that a deployment reads this vault.
 
 The backend can also be run directly from any project directory using the absolute path to this application's backend/manager.py. Run it with --help for commands. Configuration identifiers are relative file paths, and included modules are informational rather than independently executed.
 
