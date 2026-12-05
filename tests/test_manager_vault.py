@@ -103,3 +103,14 @@ def test_save_refuses_concurrent_writer(tmp_path):
         assert target.read_bytes() == b"unchanged"
     finally:
         os.close(fd)
+
+
+def test_invalid_native_json_preserves_ciphertext(monkeypatch, tmp_path):
+    """The editor must reject invalid or duplicate keys before writing."""
+    target = tmp_path / "secrets.json.gpg"
+    target.write_bytes(b"encrypted")
+    monkeypatch.setattr(vault, "crypt", lambda *_args, **_kwargs: b"{}")
+    for invalid in ('{"x":1,"x":2}', '{', '[]'):
+        with pytest.raises(vault.VaultError):
+            vault.save(tmp_path, "synthetic", vault.revision(b"encrypted"), invalid)
+        assert target.read_bytes() == b"encrypted"
