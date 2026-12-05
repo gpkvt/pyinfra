@@ -444,6 +444,7 @@ def test_description_catalog_only_changes_missing_presentation_fields(monkeypatc
     def fake_description(source, subject="task", cache_only=False):
         assert source == "service.enabled"
         assert subject == "configuration setting"
+        assert cache_only
         return {"status": "cached", "description": "Enable the service."}
 
     monkeypatch.setattr(manager, "local_description", fake_description)

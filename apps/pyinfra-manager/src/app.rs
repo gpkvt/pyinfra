@@ -943,8 +943,10 @@ impl cosmic::Application for AppModel {
                         widget::text_input("Search settings…", &self.settings_search)
                             .on_input(Message::SearchSettings),
                     )
-                    .push(widget::button::standard("Generate missing AI description")
-                        .on_press_maybe((!busy).then_some(Message::GenerateDescription)));
+                    .push(
+                        widget::button::standard("Generate missing AI description")
+                            .on_press_maybe((!busy).then_some(Message::GenerateDescription)),
+                    );
                 let query = self.settings_search.to_lowercase();
                 let mut groups = Vec::new();
                 for setting in &self.settings {
@@ -1154,11 +1156,23 @@ impl cosmic::Application for AppModel {
             }
             Message::GenerateDescription => {
                 if self.page == Page::Settings && !self.setting_edits.is_empty() {
-                    self.feedback.set(self.page, "Save or reset pending settings first.".into());
+                    self.feedback
+                        .set(self.page, "Save or reset pending settings first.".into());
                     return Task::none();
                 }
-                let kind = if self.page == Page::Deploy { "tasks" } else { "settings" };
-                return self.execute(self.page, vec!["description-catalog".into(), kind.into(), "--generate".into()]);
+                let kind = if self.page == Page::Deploy {
+                    "tasks"
+                } else {
+                    "settings"
+                };
+                return self.execute(
+                    self.page,
+                    vec![
+                        "description-catalog".into(),
+                        kind.into(),
+                        "--generate".into(),
+                    ],
+                );
             }
             Message::SearchTasks(query) => self.search = query,
             Message::ToggleTaskPicker => {
@@ -1414,12 +1428,16 @@ impl cosmic::Application for AppModel {
                 {
                     self.setting_edits.clear();
                 }
-                let descriptions = result.as_ref().is_ok_and(|message| message.starts_with("Description analysis completed."));
+                let descriptions = result
+                    .as_ref()
+                    .is_ok_and(|message| message.starts_with("Description analysis completed."));
                 self.feedback.set(
                     page,
                     result.unwrap_or_else(|error| format!("Error: {error}")),
                 );
-                if self.page == page && (descriptions || matches!(page, Page::Settings | Page::Secrets)) {
+                if self.page == page
+                    && (descriptions || matches!(page, Page::Settings | Page::Secrets))
+                {
                     return self.reload();
                 }
             }
