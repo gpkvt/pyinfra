@@ -20,7 +20,7 @@ import time
 from zoneinfo import available_timezones
 
 ROOT = Path(os.environ["PYINFRA_MANAGER_PROJECT"]).resolve() if "PYINFRA_MANAGER_PROJECT" in os.environ else Path(__file__).resolve().parents[3]
-if str(ROOT) not in sys.path:
+if "__file__" in globals() and str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 CONFIG_FILES = {
     "local": ("group_data/@local.py.example", "group_data/@local.py"),
@@ -461,7 +461,7 @@ def save_settings(changes):
             raise ManagerError("Invalid setting edit")
         ident = change["id"]
         if not isinstance(ident, str) or ident not in schema or ident in seen:
-            raise ManagerError("Unknown or duplicate setting")
+            raise ManagerError("Unknown, duplicate or externally changed setting")
         seen.add(ident)
         spec = schema[ident]
         scope = spec["scope"]
@@ -529,6 +529,8 @@ def _is_include(call: ast.Call) -> bool:
 def selectable_tasks() -> set[str]:
     """Use the same static entrypoint discovery as deploy.py."""
     if (ROOT / "helpers/task_selection.py").is_file() and (ROOT / "apps/pyinfra-manager/backend/manager.py").is_file():
+        if str(ROOT) not in sys.path:
+            sys.path.insert(0, str(ROOT))
         from helpers.task_selection import selectable_tasks as discover  # pylint: disable=import-outside-toplevel
         return discover(ROOT)
     return _literal_includes(ast.parse((ROOT / "deploy.py").read_text(encoding="utf-8")))
@@ -708,12 +710,10 @@ def run_deployment(host: str | list[str], apply: bool = False, tasks: list[str] 
     for name in hosts:
         if name not in enabled or any(char in name for char in ",*?[]"):
             raise ManagerError(f"Unknown inventory host or disabled/unsupported target: {name}")
-    command = [
-        "uv", "run", "pyinfra", "inventory.py", "deploy.py",
-        "--diff", "--limit", ",".join(dict.fromkeys(hosts)),
-    ]
+    runner = ["uv", "run", "pyinfra"] if (ROOT / "pyproject.toml").is_file() else ["pyinfra"]
+    command = runner + ["inventory.py", "deploy.py", "--diff", "--limit", ",".join(dict.fromkeys(hosts))]
     if not apply:
-        command.insert(5, "--dry")
+        command.append("--dry")
     env = os.environ.copy()
     env.pop("PYINFRA_TOOLKIT_TASKS", None)
     if tasks is not None:

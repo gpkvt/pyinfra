@@ -225,14 +225,15 @@ def test_multi_host_deployment_validates_every_target(monkeypatch):
 def test_settings_batch_preserves_comments_and_rejects_stale_edits(monkeypatch, tmp_path):
     monkeypatch.setattr(manager, "available_timezones", lambda: {"UTC", "Europe/Amsterdam"})
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setattr(manager, "config_files", lambda: manager.CONFIG_FILES)
     monkeypatch.setattr(manager, "_safe_config_path", lambda key: tmp_path / key)
     local = tmp_path / "local"
     workstation = tmp_path / "workstation"
-    local.write_text("timezone = 'UTC' # keep\nkeyboard = {'layout': 'us'}\n", encoding="utf-8")
+    local.write_text("timezone = 'UTC' # keep\nkeyboard = {'layout': 'us', 'model': 'pc105'}\n", encoding="utf-8")
     workstation.write_text("workstation = {'power': {'enabled': False}}\n", encoding="utf-8")
     changes = [
         {"id": "local:timezone", "value": "Europe/Amsterdam", "expected": "UTC", "present": True},
-        {"id": "local:keyboard.model", "value": "pc104", "expected": "pc105", "present": False},
+        {"id": "local:keyboard.model", "value": "pc104", "expected": "pc105", "present": True},
         {"id": "workstation:workstation.power.enabled", "value": True, "expected": False, "present": True},
     ]
     assert manager.save_settings(changes)
@@ -246,6 +247,8 @@ def test_settings_batch_preserves_comments_and_rejects_stale_edits(monkeypatch, 
 
 
 def test_settings_batch_validates_all_edits_before_writing(monkeypatch, tmp_path):
+    monkeypatch.setattr(manager, "available_timezones", lambda: {"UTC", "Europe/Amsterdam"})
+    monkeypatch.setattr(manager, "config_files", lambda: manager.CONFIG_FILES)
     monkeypatch.setattr(manager, "_safe_config_path", lambda key: tmp_path / key)
     local = tmp_path / "local"
     source = "timezone = 'UTC'\n"
@@ -300,6 +303,7 @@ def test_system_choices_and_lists_preserve_configuration(monkeypatch, tmp_path):
 
 def test_list_save_preserves_quotes_order_and_unrelated_source(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setattr(manager, "config_files", lambda: manager.CONFIG_FILES)
     monkeypatch.setattr(manager, "_safe_config_path", lambda key: tmp_path / key)
     local = tmp_path / "local"
     local.write_text("zplug_plugins = []  # keep\napt_packages = ['git']\n", encoding="utf-8")
@@ -328,40 +332,24 @@ def test_inventory_targets_discover_groups_without_evaluation(monkeypatch, tmp_p
     assert result["groups"] == {
         "workstation": ["@local"], "servers": ["remote"], "production": ["@local", "remote"],
     }
-    assert any("dynamic" in warning for warning in result["warnings"])async fn open_settings(project: String, key: String, relative: String) -> Result<String, String> {
-    let root = repository_root(&PathBuf::from(&project))?;
-    backend(project.clone(), vec!["init-config".into()]).await?;
-    backend(project, vec!["backup-config".into(), key]).await?;
-    Command::new("xdg-open")
-        .arg(root.join(relative))
-        .spawn()
-        .map_err(|error| error.to_string())?;
-    Ok("Opened configuration; private backup created.".into())
-}
-                    .push(widget::text::heading("Advanced configuration"));
-                if let Some(files) = self.config_files.as_object() {
-                    for (key, entry) in files {
-                        if let Some(relative) = entry[1].as_str() {
-                            body = body.push(
-                                widget::button::standard(format!("Edit {relative}"))
-                                    .on_press_maybe((!busy).then(|| {
-                                        Message::OpenConfig(key.clone(), relative.into())
-                                    })),
-                            );
-                        }
-                    }
-                }
-                body = body.push(
-                    widget::button::standard("Validate configuration")
-                        .on_press_maybe((!busy).then_some(Message::ValidateSettings)),
-                );            Message::OpenConfig(key, relative) => {
-                self.running = true;
-                return Task::perform(open_settings(self.checkout.clone(), key, relative), |result| {
-                    Message::Finished(Page::Settings, result)
-                })
-                .map(cosmic::Action::App);
-            }
-            Message::ValidateSettings => {
-                return self.execute(Page::Settings, vec!["validate-all-config".into()]);
-            }
+    assert any("dynamic" in warning for warning in result["warnings"])
 
+
+def test_generic_settings_and_inventory(monkeypatch, tmp_path):
+    monkeypatch.setattr(manager, "ROOT", tmp_path)
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    data = tmp_path / "host_data"
+    data.mkdir()
+    target = data / "node.py"
+    source = "feature = True # enable feature\ncustom = {'ratio': 1.5, 'items': ['one']}\npassword = 'synthetic-private-61823'\ncomputed = load()\n"
+    target.write_text(source, encoding="utf-8")
+    (tmp_path / "inventory.py").write_text("servers = ['node', 'other']\nweb = ['node']\n", encoding="utf-8")
+    rows = {row["id"]: row for row in manager.setting_catalog()}
+    assert set(rows) == {"host_data/node.py:feature", "host_data/node.py:custom.ratio", "host_data/node.py:custom.items"}
+    assert "synthetic-private-61823" not in repr(rows)
+    assert rows["host_data/node.py:custom.ratio"]["kind"] == "number"
+    assert manager.inventory_targets()["groups"]["web"] == ["node"]
+    edit = {"id": "host_data/node.py:custom.ratio", "value": 2.5, "expected": 1.5, "present": True}
+    assert manager.save_settings([edit])
+    assert target.read_text(encoding="utf-8") == source.replace("1.5", "2.5")
+    assert not manager.save_settings([dict(edit, expected=2.5)])
