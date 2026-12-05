@@ -17,10 +17,16 @@ fn repository_root(path: &std::path::Path) -> Result<PathBuf, String> {
     ] {
         let valid = |name: &&str| {
             let path = root.join(name);
-            path.is_file() && path.canonicalize().is_ok_and(|path| path.starts_with(&root))
+            path.is_file()
+                && path
+                    .canonicalize()
+                    .is_ok_and(|path| path.starts_with(&root))
         };
         if !valid(&candidates[0]) && candidates.iter().filter(|name| valid(name)).count() != 1 {
-            return Err(format!("Missing or ambiguous project entrypoint in {}", root.display()));
+            return Err(format!(
+                "Missing or ambiguous project entrypoint in {}",
+                root.display()
+            ));
         }
     }
     Ok(root)
