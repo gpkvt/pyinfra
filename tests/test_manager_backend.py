@@ -482,3 +482,20 @@ def test_project_analysis_reports_only_observed_references(monkeypatch, tmp_path
     assert "password" not in result["references"]
     assert "dynamic_key" not in result["references"]
     assert result["includes"] == {"main.py": ["child.py"]}
+
+
+def test_deployment_analysis_does_not_retain_raw_log_lines():
+    result = manager.deployment_analysis(
+        "changed: 3\n", "Permission denied synthetic-private-97231", 1, True)
+    assert result["mode"] == "preview"
+    assert result["successful"] is False
+    assert result["failure_signals"] == ["authentication"]
+    assert result["reported_change_counts"] == [3]
+    assert "synthetic-private-97231" not in repr(result)
+
+
+def test_deployment_analysis_does_not_invent_change_counts():
+    result = manager.deployment_analysis("Success\n", "", 0, False)
+    assert result["successful"] is True
+    assert result["reported_change_counts"] == []
+    assert result["failure_signals"] == []

@@ -730,6 +730,33 @@ def configured_hosts() -> list[str]:
     return inventory_targets()["hosts"]
 
 
+def deployment_analysis(stdout, stderr, returncode, dry_run):
+    """Classify deployment output without retaining arbitrary log lines."""
+    signals = {
+        "connection": r"connection refused|connection timed out|could not connect",
+        "authentication": r"permission denied|authentication failed|sudo:.*password",
+        "network": r"temporary failure in name resolution|could not resolve|network is unreachable",
+        "package_lock": r"could not get lock|unable to acquire.*lock",
+        "timeout": r"timed out|timeout expired",
+    }
+    combined = stdout + "\n" + stderr
+    matches = [name for name, pattern in signals.items()
+               if re.search(pattern, combined, re.IGNORECASE)]
+    changes = []
+    for line in combined.splitlines():
+        # Parse only numeric counters from the operation summary.
+        match = re.fullmatch(r"\s*(?:\S+\s+)?(?:would change|changed)\s*[:=]\s*(\d+)\s*", line, re.IGNORECASE)
+        if match:
+            changes.append(int(match.group(1)))
+    return {
+        "mode": "preview" if dry_run else "apply",
+        "successful": returncode == 0,
+        "failure_signals": matches,
+        "reported_change_counts": changes,
+        "limitations": "Pattern-based advisory analysis; absence of signals does not establish safety.",
+    }
+
+
 def run_deployment(host: str | list[str], apply: bool = False, tasks: list[str] | None = None) -> dict[str, object]:
     """Run one deployment for explicitly selected enabled inventory targets."""
     hosts = [host] if isinstance(host, str) else list(host)
@@ -768,6 +795,7 @@ def run_deployment(host: str | list[str], apply: bool = False, tasks: list[str] 
         "returncode": completed.returncode,
         "stdout": completed.stdout,
         "stderr": completed.stderr,
+        "analysis": deployment_analysis(completed.stdout, completed.stderr, completed.returncode, not apply),
     }
 
 
