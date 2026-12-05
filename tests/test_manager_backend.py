@@ -359,7 +359,7 @@ def test_project_metadata_is_not_required_or_authoritative(monkeypatch, tmp_path
     monkeypatch.setattr(manager, "ROOT", tmp_path)
     data = tmp_path / "group_data"
     data.mkdir()
-    (data / "all.py").write_text("mode = 'safe'\\npassword = 'synthetic-secret-471'\\n", encoding="utf-8")
+    (data / "all.py").write_text("mode = 'safe'\npassword = 'synthetic-secret-471'\n", encoding="utf-8")
     (tmp_path / "pyinfra-manager.json").write_text(
         '{"group_data/all.py:mode": {"choices": ["fast"]}}', encoding="utf-8")
     row, = manager.setting_catalog()
