@@ -344,7 +344,11 @@ fn deployment_args(hosts: &[String], selection: &str, apply: bool) -> Vec<String
     args
 }
 
-async fn backend(project: String, entries: [String; 2], args: Vec<String>) -> Result<Value, String> {
+async fn backend(
+    project: String,
+    entries: [String; 2],
+    args: Vec<String>,
+) -> Result<Value, String> {
     let root = repository_root(&PathBuf::from(&project), &entries)?;
     let output = Command::new("python3")
         .args([
@@ -385,7 +389,11 @@ async fn backend(project: String, entries: [String; 2], args: Vec<String>) -> Re
     parsed.map_err(|error| format!("Invalid backend response: {error}"))
 }
 
-async fn load_page(project: String, entries: [String; 2], page: Page) -> Result<Vec<Value>, String> {
+async fn load_page(
+    project: String,
+    entries: [String; 2],
+    page: Page,
+) -> Result<Vec<Value>, String> {
     let mut values = Vec::new();
     for command in page.commands() {
         values.push(backend(project.clone(), entries.clone(), vec![(*command).into()]).await?);
@@ -1139,7 +1147,8 @@ impl cosmic::Application for AppModel {
                     if open {
                         for setting in matches {
                             let path = setting["path"].as_str().unwrap_or("");
-                            let observed = analysis_paths(&self.project_analysis, "references", path);
+                            let observed =
+                                analysis_paths(&self.project_analysis, "references", path);
                             let inferred =
                                 analysis_paths(&self.project_analysis, "inferred_references", path);
                             let mut control = widget::column::with_capacity(3)
