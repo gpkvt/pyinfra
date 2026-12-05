@@ -167,12 +167,14 @@ pub enum Page {
     Settings,
     Secrets,
     Deploy,
+    Diagnostics,
 }
 
 impl Page {
     fn commands(self) -> &'static [&'static str] {
         match self {
-            Self::Overview => &["overview", "project-analysis", "model-status"],
+            Self::Overview => &["overview", "model-status"],
+            Self::Diagnostics => &["project-analysis", "model-status"],
             Self::Deploy => &["catalog", "targets", "project-analysis", "model-status"],
             Self::Settings => &[
                 "settings-catalog",
@@ -191,6 +193,7 @@ struct PageFeedback {
     settings: String,
     secrets: String,
     deploy: String,
+    diagnostics: String,
 }
 
 impl PageFeedback {
@@ -200,6 +203,7 @@ impl PageFeedback {
             Page::Settings => &self.settings,
             Page::Secrets => &self.secrets,
             Page::Deploy => &self.deploy,
+            Page::Diagnostics => &self.diagnostics,
         }
     }
 
@@ -209,6 +213,7 @@ impl PageFeedback {
             Page::Settings => &mut self.settings,
             Page::Secrets => &mut self.secrets,
             Page::Deploy => &mut self.deploy,
+            Page::Diagnostics => &mut self.diagnostics,
         } = output;
     }
 }
@@ -1261,6 +1266,7 @@ impl cosmic::Application for AppModel {
             (Page::Settings, "Settings"),
             (Page::Secrets, "Secrets"),
             (Page::Deploy, "Deploy"),
+            (Page::Diagnostics, "Diagnostics"),
         ] {
             nav.insert().text(label).data(page);
         }
@@ -1392,35 +1398,12 @@ impl cosmic::Application for AppModel {
                             self.overview["config_files"]
                         )));
                 }
-                if !self.project_analysis.is_null() {
-                    body = body
-                        .push(widget::text::heading("Static project analysis"))
-                        .push(widget::text(
-                            "Observed syntax and inferred aliases are advisory, not runtime dependencies.",
-                        ))
-                        .push(
-                            widget::scrollable(widget::text(analysis_summary(&self.project_analysis)))
-                                .height(Length::Fixed(240.0)),
-                        );
-                }
                 body = body
                     .push(widget::text::heading("Optional local AI analysis"))
                     .push(widget::text(model_label(&self.model_status)))
                     .push(
                         widget::button::standard("AI setup wizard")
                             .on_press_maybe((!busy).then_some(Message::AiSetupOpen)),
-                    )
-                    .push(
-                        widget::button::standard("Analyze project with local AI").on_press_maybe(
-                            (!busy && self.model_status == "ready")
-                                .then_some(Message::GenerateProjectAdvice(false)),
-                        ),
-                    )
-                    .push(
-                        widget::button::standard("Refresh AI analysis").on_press_maybe(
-                            (!busy && self.model_status == "ready")
-                                .then_some(Message::GenerateProjectAdvice(true)),
-                        ),
                     )
                     .push(
                         widget::button::standard("Refresh model status")
@@ -1463,6 +1446,44 @@ impl cosmic::Application for AppModel {
                         .push(widget::button::standard("Close").on_press_maybe((!busy).then_some(Message::AiSetupClose))));
                     body = body.push(widget::settings::section().add(wizard));
                 }
+            }
+            Page::Diagnostics => {
+                body = body
+                    .push(widget::text::title2("Diagnostics"))
+                    .push(
+                        widget::button::standard("Refresh diagnostics")
+                            .on_press_maybe((!busy).then_some(Message::RefreshModelStatus)),
+                    )
+                    .push(
+                        widget::button::standard("Validate configuration")
+                            .on_press_maybe((!busy).then_some(Message::ValidateSettings)),
+                    );
+                if !self.project_analysis.is_null() {
+                    body = body
+                        .push(widget::text::heading("Static project analysis"))
+                        .push(widget::text(
+                            "Observed syntax and inferred aliases are advisory, not runtime dependencies.",
+                        ))
+                        .push(
+                            widget::scrollable(widget::text(analysis_summary(&self.project_analysis)))
+                                .height(Length::Fixed(240.0)),
+                        );
+                }
+                body = body
+                    .push(widget::text::heading("Optional local AI analysis"))
+                    .push(widget::text(model_label(&self.model_status)))
+                    .push(
+                        widget::button::standard("Analyze project with local AI").on_press_maybe(
+                            (!busy && self.model_status == "ready")
+                                .then_some(Message::GenerateProjectAdvice(false)),
+                        ),
+                    )
+                    .push(
+                        widget::button::standard("Refresh AI analysis").on_press_maybe(
+                            (!busy && self.model_status == "ready")
+                                .then_some(Message::GenerateProjectAdvice(true)),
+                        ),
+                    );
                 if !self.project_advice.is_empty() {
                     body = body.push(widget::text(&self.project_advice));
                 }
@@ -2023,7 +2044,7 @@ impl cosmic::Application for AppModel {
                 if refresh {
                     args.push("--refresh".into());
                 }
-                return self.execute_advice(Page::Overview, args);
+                return self.execute_advice(Page::Diagnostics, args);
             }
             Message::ExplainFailure(refresh) => {
                 if self.loading
@@ -2221,7 +2242,7 @@ impl cosmic::Application for AppModel {
                 .map(cosmic::Action::App);
             }
             Message::ValidateSettings => {
-                return self.execute(Page::Settings, vec!["validate-all-config".into()]);
+                return self.execute(self.page, vec!["validate-all-config".into()]);
             }
             Message::VaultEdit => {
                 if self.vault_session.has_unsaved() {
@@ -2348,8 +2369,11 @@ impl cosmic::Application for AppModel {
                     Ok(values) => match page {
                         Page::Overview => {
                             self.overview = values[0].clone();
-                            self.project_analysis = values[1].clone();
-                            self.model_status = values[2]["status"].as_str().unwrap_or("").into();
+                            self.model_status = values[1]["status"].as_str().unwrap_or("").into();
+                        }
+                        Page::Diagnostics => {
+                            self.project_analysis = values[0].clone();
+                            self.model_status = values[1]["status"].as_str().unwrap_or("").into();
                         }
                         Page::Deploy => {
                             self.catalog = values[0].as_array().cloned().unwrap_or_default();
@@ -2430,7 +2454,7 @@ impl cosmic::Application for AppModel {
                     .map(|value| advice_result(&value))
                     .unwrap_or_else(|error| format!("Error: {error}"));
                 match page {
-                    Page::Overview => self.project_advice = message,
+                    Page::Diagnostics => self.project_advice = message,
                     Page::Deploy => self.deployment_advice = message,
                     _ => self.feedback.set(page, message),
                 }
@@ -2664,6 +2688,8 @@ mod tests {
         let mut feedback = PageFeedback::default();
         feedback.set(Page::Deploy, "deployment result".into());
         feedback.set(Page::Settings, "validation result".into());
+        feedback.set(Page::Diagnostics, "diagnostic result".into());
+        assert_eq!(feedback.get(Page::Diagnostics), "diagnostic result");
         assert_eq!(feedback.get(Page::Overview), "");
         assert_eq!(feedback.get(Page::Deploy), "deployment result");
         assert_eq!(feedback.get(Page::Settings), "validation result");
@@ -2788,6 +2814,13 @@ mod tests {
         assert!(!open.contains(&remote));
         toggle_settings_scope(&mut open, local);
         assert!(open.is_empty());
+    }
+
+    #[test]
+    fn diagnostics_loads_analysis_separately_from_overview() {
+        assert!(!Page::Overview.commands().contains(&"project-analysis"));
+        assert!(Page::Diagnostics.commands().contains(&"project-analysis"));
+        assert!(Page::Diagnostics.commands().contains(&"model-status"));
     }
 
 }

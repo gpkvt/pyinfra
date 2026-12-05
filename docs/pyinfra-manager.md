@@ -267,8 +267,8 @@ PYINFRA_MANAGER_MODEL= pyinfra-manager
 | Page | Action | Purpose |
 | --- | --- | --- |
 | Overview | Refresh model status | Check engine and model availability. |
-| Overview | Analyze project with local AI | Summarize anonymous static project evidence. |
-| Overview | Refresh AI analysis | Regenerate the project summary. |
+| Diagnostics | Analyze project with local AI | Summarize anonymous static project evidence. |
+| Diagnostics | Refresh AI analysis | Regenerate the project summary. |
 | Deploy / Settings | Generate missing AI description | Generate at most one eligible missing description per click. |
 | Deploy, after failure | Explain last failure with local AI | Suggest possible causes from recognized failure categories. |
 | Deploy, after failure | Refresh failure explanation | Regenerate the explanation. |
@@ -379,3 +379,5 @@ Deployment results also contain a structured advisory `analysis` object with
 return-code status, recognized failure categories and explicitly reported
 numeric change counters. Unknown output is not interpreted as zero changes.
 Raw deployment output is not sent to the model by this analyzer.
+
+The **Diagnostics** sidebar page displays static project analysis, configuration validation and optional AI project analysis. Overview retains project selection, basic project information and AI setup.
