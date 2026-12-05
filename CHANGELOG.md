@@ -6,6 +6,8 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ## [05.12.2026]
 
+- Keep complex and multiline Manager settings read-only rather than displaying truncated text; retain editable tags for simple string lists.
+
 - Group Manager settings into collapsible host/group file sections, omit repeated scope labels and preserve staged edits while navigating.
 
 - Expand local AI setup and troubleshooting guidance; move graphical acceptance checks to development documentation.

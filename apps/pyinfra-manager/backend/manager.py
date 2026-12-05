@@ -332,9 +332,9 @@ def setting_value(spec, value):
         (kind == "boolean" and isinstance(value, bool))
         or (kind == "integer" and isinstance(value, int) and not isinstance(value, bool) and (spec.get("signed", False) or value >= 0))
         or (kind == "number" and isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value))
-        or (kind == "text" and isinstance(value, str))
+        or (kind == "text" and literal_kind(value) == "text")
         or (kind == "choice" and value in spec["choices"])
-        or (kind == "list" and isinstance(value, list) and all(isinstance(item, str) for item in value))
+        or (kind == "list" and literal_kind(value) == "list")
     )
     if not valid:
         raise ManagerError(f"Invalid value for {spec['label']}")

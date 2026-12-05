@@ -820,3 +820,60 @@ def test_real_pyinfra_preview_and_apply_only_touch_disposable_target(monkeypatch
     result = manager.run_deployment("@local", apply=True)
     assert result["returncode"] == 0
     assert marker.stat().st_mtime_ns == before
+
+
+def test_complex_workstation_values_are_readonly_and_safe_lists_remain_editable(monkeypatch, tmp_path):
+    """Raw RON and multiline strings must never become truncated single-line inputs."""
+    monkeypatch.setattr(manager, "ROOT", tmp_path)
+    monkeypatch.delenv("PYINFRA_MANAGER_INVENTORY", raising=False)
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    data = tmp_path / "group_data"
+    data.mkdir()
+    target = data / "workstation.py"
+    source = (
+        "workstation = {\n"
+        "    'cosmic': {\n"
+        "        'input': {'default': '(\\n    speed: 0.5,\\n)'},\n"
+        "        'shortcuts': {'ron': '{\\n    key: action,\\n}'},\n"
+        "        'workspaces': {'ron': '(mode: Global)'},\n"
+        "        'panel': {'applets': ['one', 'two'], 'position': 'top'},\n"
+        "    },\n"
+        "    'mixed': ['one', 2],\n"
+        "    'multiline_items': ['one\\ntwo'],\n"
+        "    'duplicate_items': ['one', 'one'],\n"
+        "    'spaced_items': [' one '],\n"
+        "    'empty_item': [''],\n"
+        "    'empty_list': [],\n"
+        "    'text': 'first\\nsecond',\n"
+        "    'mapping': {'enabled': True},\n"
+        "    'commented': ['one',  # preserve\\n                  'two'],\n"
+        "}\n"
+    )
+    target.write_text(source, encoding="utf-8")
+    rows = {row["path"]: row for row in manager.setting_catalog()}
+    readonly = (
+        "cosmic.input.default", "cosmic.shortcuts.ron", "cosmic.workspaces.ron",
+        "mixed", "multiline_items", "duplicate_items", "spaced_items", "empty_item",
+        "text", "commented",
+    )
+    for name in readonly:
+        row = rows[f"workstation.{name}"]
+        assert row["kind"] == "readonly"
+        assert row["editable"] is False
+        assert row["value"] is None
+        with pytest.raises(manager.ManagerError, match="Unknown"):
+            manager.save_settings([{"id": row["id"], "value": "(", "expected": None, "present": True}])
+    for name in ("cosmic.panel.applets", "empty_list"):
+        row = rows[f"workstation.{name}"]
+        assert row["kind"] == "list"
+        assert row["editable"] is True
+    assert rows["workstation.mapping.enabled"]["value"] is True
+    row = rows["workstation.cosmic.panel.position"]
+    with pytest.raises(manager.ManagerError, match="Invalid value"):
+        manager.save_settings([{"id": row["id"], "value": "{", "expected": "top", "present": True}])
+    assert target.read_text(encoding="utf-8") == source
+    row = rows["workstation.cosmic.panel.applets"]
+    edit = {"id": row["id"], "value": ["one", "three"], "expected": ["one", "two"], "present": True}
+    assert manager.save_settings([edit])
+    assert target.read_text(encoding="utf-8") == source.replace("['one', 'two']", "['one', 'three']")
+    assert not manager.save_settings([dict(edit, expected=["one", "three"])])
