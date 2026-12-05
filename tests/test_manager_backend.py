@@ -981,3 +981,25 @@ def test_model_download_uses_available_memory(monkeypatch, tmp_path):
     assert status["download_ram_gib"] == 17
     monkeypatch.setattr(support, "available_memory", lambda: 2 * 1024**3)
     assert not support.model_download_status()["download_ready"]
+
+
+def test_ai_setup_single_turn_and_failure_diagnostics(monkeypatch, tmp_path):
+    """Use current CLI arguments and explain a failed synthetic inference."""
+    import manager_support as support  # pylint: disable=import-outside-toplevel
+    model = tmp_path / "model.gguf"
+    model.touch()
+    executable = tmp_path / "llama"
+    executable.touch()
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    monkeypatch.setattr(support.shutil, "which", lambda name: str(executable) if name == "llama" else None)
+    def fail(command, **_kwargs):
+        assert command[:2] == [str(executable), "cli"]
+        assert "--single-turn" in command
+        assert "--no-conversation" not in command
+        return type("Result", (), {"returncode": 1, "stdout": "", "stderr": "error: unable to load model"})()
+    monkeypatch.setattr(support.subprocess, "run", fail)
+    result = support.ai_setup_test(str(model))
+    assert result["status"] == "invalid-output"
+    assert "code 1" in result["detail"]
+    assert "unable to load model" in result["detail"]
+    assert "detail" not in support.local_advice("synthetic", model_name=str(model))
