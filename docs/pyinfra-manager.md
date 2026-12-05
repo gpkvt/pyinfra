@@ -178,9 +178,10 @@ The Secrets page reports encrypted/plaintext file presence and opens the existin
 Deploy combines inventory host selection, task selection, preview, confirmation and deployment output in one page. All configured tasks is selected by default for full deployment; add or remove individual tasks in the open picker and select Done to close it. Only deployment entrypoints are shown; internal helpers and manual utilities are excluded. Task availability depends on the target configuration; the backend preserves configuration gates. A checkout change clears cached data and invalidates earlier asynchronous results.
 
 
-## Experimental local task descriptions
+## Optional local AI analysis
 
-The backend supports an opt-in local inference command. Install a trusted
+The backend supports opt-in local project summaries, task and setting descriptions,
+and failure explanations. Install a trusted
 llama.cpp `llama-cli` executable and obtain a compatible GGUF model yourself.
 No model is downloaded automatically.
 
@@ -194,12 +195,34 @@ literal values and comments removed, not raw source, to the local executable.
 Identifiers can still disclose project information. Generated descriptions are
 advisory and not used to select or execute tasks. The private cache is under
 `$XDG_CACHE_HOME/pyinfra-manager/descriptions` (default `~/.cache`).
-The command times out after 90 seconds and reports unavailable inference without
-changing deployment behavior. On the Deploy and Settings pages, Generate missing AI description generates
+Inference times out after 90 seconds and reports unavailable inference without
+changing deployment behavior. Cache lookups do not create files; the cache key
+includes model and executable identity, size and modification time. Explicit
+refresh regenerates a suggestion without deleting other entries. On the Deploy and Settings pages, Generate missing AI description generates
 at most one missing description per click. Cached suggestions are included in
 normal search; existing documentation takes precedence. Settings inference uses
 only the setting identifier, never its configured value. Real-model quality
 has not yet been benchmarked.
+
+Overview reports model availability and provides an explicit project analysis
+and refresh action. The project summary receives an anonymous, bounded include
+graph, counts of observed/inferred configuration references, known pyinfra
+operation modules and fixed documentation-topic labels. It does not receive
+file names, arbitrary identifiers, source literals, documentation text, host
+names or configuration values. The model sees only the local controller's
+sanitized evidence, and output is advisory.
+
+After a failed deployment, Deploy offers an explicit local AI explanation.
+Only the preview/apply mode and allowlisted failure classifications are sent
+to inference; raw stdout/stderr remain local and are displayed separately.
+Both successful and failed runs display the structured advisory analysis.
+The model is never required for discovery, settings, preview or apply.
+
+Cancel local operation stops an in-progress inference process group and waits
+for the backend to exit. Deployment cancellation sends an interrupt to the
+local process group; it does not roll back applied changes or guarantee that
+remote commands stop. Verify target state before retrying an interrupted run.
+The COSMIC controller uses the system `/bin/kill` utility for cancellation.
 
 Alternative conventional entrypoints are supported: `hosts.py` for inventory,
 `deployment.py` or `site.py` for deployment. Standard filenames take precedence;

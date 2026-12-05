@@ -20,7 +20,8 @@ import time
 from zoneinfo import available_timezones
 
 from manager_support import (
-    literal_kind, local_description, project_dependencies, sensitive_setting, supported_locales,
+    failure_advice, literal_kind, local_description, model_status, project_advice,
+    project_dependencies, sensitive_setting, supported_locales,
 )
 
 ROOT = Path(os.environ["PYINFRA_MANAGER_PROJECT"]).resolve() if "PYINFRA_MANAGER_PROJECT" in os.environ else Path(__file__).resolve().parents[3]
@@ -836,6 +837,12 @@ def main() -> int:
     describe.add_argument("path")
     sub.add_parser("overview")
     sub.add_parser("project-analysis")
+    sub.add_parser("model-status")
+    advice = sub.add_parser("project-advice")
+    advice.add_argument("--refresh", action="store_true")
+    explain = sub.add_parser("explain-deployment")
+    explain.add_argument("analysis")
+    explain.add_argument("--refresh", action="store_true")
     sub.add_parser("hosts")
     sub.add_parser("targets")
     sub.add_parser("vault-status")
@@ -874,6 +881,12 @@ def main() -> int:
             result = describe_task(args.path)
         elif args.action == "project-analysis":
             result = project_analysis()
+        elif args.action == "model-status":
+            result = model_status()
+        elif args.action == "project-advice":
+            result = project_advice(ROOT, project_analysis(), refresh=args.refresh)
+        elif args.action == "explain-deployment":
+            result = failure_advice(json.loads(args.analysis), refresh=args.refresh)
         elif args.action == "overview":
             result = overview()
         elif args.action == "config-files":

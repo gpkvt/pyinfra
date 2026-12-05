@@ -8,6 +8,8 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ### Added
 
+- Add optional local AI project summaries and classified deployment-failure explanations, model readiness, cache refresh, and cancellable local operations without forwarding raw logs or configuration values.
+
 - Analyze the selected deployment file and recursive literal includes, distinguish direct configuration references from inferred aliases, and show project analysis in Manager.
 
 - Select custom inventory and deployment entrypoints in Manager and remember them separately for each project. Support minimal independent projects and report unsupported dynamic inventories.

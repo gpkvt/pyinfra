@@ -3,6 +3,7 @@ use cosmic::iced::Length;
 use cosmic::prelude::*;
 use cosmic::widget;
 use std::path::PathBuf;
+use std::process::{Output, Stdio};
 
 fn repository_root(path: &std::path::Path, entries: &[String; 2]) -> Result<PathBuf, String> {
     let root = path.canonicalize().map_err(|error| {
@@ -131,6 +132,7 @@ fn discover_project() -> Option<(PathBuf, [String; 2])> {
 }
 
 use tokio::process::Command;
+use tokio::sync::oneshot;
 
 use cosmic::widget::nav_bar;
 use serde_json::Value;
@@ -146,9 +148,14 @@ pub enum Page {
 impl Page {
     fn commands(self) -> &'static [&'static str] {
         match self {
-            Self::Overview => &["overview", "project-analysis"],
-            Self::Deploy => &["catalog", "targets", "project-analysis"],
-            Self::Settings => &["settings-catalog", "config-files", "project-analysis"],
+            Self::Overview => &["overview", "project-analysis", "model-status"],
+            Self::Deploy => &["catalog", "targets", "project-analysis", "model-status"],
+            Self::Settings => &[
+                "settings-catalog",
+                "config-files",
+                "project-analysis",
+                "model-status",
+            ],
             Self::Secrets => &["vault-capabilities"],
         }
     }
@@ -202,6 +209,10 @@ pub enum Message {
     RemoveTask(String),
     SearchTasks(String),
     GenerateDescription,
+    GenerateProjectAdvice(bool),
+    ExplainFailure(bool),
+    RefreshModelStatus,
+    CancelOperation,
     Preview,
     RequestApply,
     ConfirmApply,
@@ -222,6 +233,8 @@ pub enum Message {
     VaultCreate,
     Loaded(u64, Page, Result<Vec<Value>, String>),
     Finished(Page, Result<String, String>),
+    AdviceFinished(Page, Result<Value, String>),
+    DeploymentFinished(Result<Value, String>),
 }
 
 pub struct AppModel {
@@ -235,6 +248,8 @@ pub struct AppModel {
     generation: u64,
     loading: bool,
     running: bool,
+    running_label: String,
+    cancel_operation: Option<oneshot::Sender<()>>,
     feedback: PageFeedback,
     confirm_apply: bool,
     hosts: Vec<String>,
@@ -260,6 +275,11 @@ pub struct AppModel {
     settings_open: Vec<String>,
     overview: Value,
     project_analysis: Value,
+    model_status: String,
+    project_advice: String,
+    deployment_advice: String,
+    deployment_output: String,
+    last_deployment_analysis: Value,
     vault: Value,
 }
 
@@ -349,8 +369,19 @@ async fn backend(
     entries: [String; 2],
     args: Vec<String>,
 ) -> Result<Value, String> {
+    backend_with_cancel(project, entries, args, None).await
+}
+
+async fn backend_with_cancel(
+    project: String,
+    entries: [String; 2],
+    args: Vec<String>,
+    cancel: Option<oneshot::Receiver<()>>,
+) -> Result<Value, String> {
     let root = repository_root(&PathBuf::from(&project), &entries)?;
-    let output = Command::new("python3")
+    let deployment = args.first().is_some_and(|arg| arg == "run");
+    let mut command = Command::new("python3");
+    command
         .args([
             "-I",
             "-c",
@@ -362,31 +393,130 @@ async fn backend(
         .env("PYINFRA_MANAGER_INVENTORY", &entries[0])
         .env("PYINFRA_MANAGER_DEPLOYMENT", &entries[1])
         .args(args)
-        .current_dir(root)
-        .output()
-        .await
-        .map_err(|error| error.to_string())?;
+        .current_dir(root);
+    let (output, cancellation_failed) = run_command(command, cancel, deployment).await?;
     let parsed = serde_json::from_slice::<Value>(&output.stdout);
-    if !output.status.success() {
+    let mut value = if !output.status.success() {
+        // A failed deployment still has a structured result and raw local output.
+        // Validation/backend failures remain errors rather than successful runs.
         if let Ok(value) = parsed
-            && let Some(stdout) = value.get("stdout").and_then(Value::as_str)
+            && value["returncode"].as_i64().is_some()
+            && value["stdout"].is_string()
         {
-            return Err(format!(
-                "Deployment failed.\\n{stdout}\\n{}",
-                format!(
-                    "{}\\nAdvisory analysis: {}",
-                    value["stderr"].as_str().unwrap_or(""),
-                    value["analysis"]
-                )
-            ));
+            value
+        } else {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            let message = serde_json::from_str::<Value>(&stderr)
+                .ok()
+                .and_then(|value| value["error"].as_str().map(str::to_owned));
+            return Err(message.unwrap_or_else(|| stderr.into_owned()));
         }
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let message = serde_json::from_str::<Value>(&stderr)
-            .ok()
-            .and_then(|value| value["error"].as_str().map(str::to_owned));
-        return Err(message.unwrap_or_else(|| stderr.into_owned()));
+    } else {
+        parsed.map_err(|error| format!("Invalid backend response: {error}"))?
+    };
+    if cancellation_failed && value.is_object() {
+        value["cancellation_warning"] = Value::String(
+            "Cancellation could not be confirmed; the local process has exited.".into(),
+        );
     }
-    parsed.map_err(|error| format!("Invalid backend response: {error}"))
+    Ok(value)
+}
+
+async fn run_command(
+    mut command: Command,
+    cancel: Option<oneshot::Receiver<()>>,
+    deployment: bool,
+) -> Result<(Output, bool), String> {
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    // Each cancellable invocation owns a local process group. Only that group
+    // receives a signal, and the backend is reaped before reporting completion.
+    if cancel.is_some() {
+        command.process_group(0);
+    }
+    let child = command.spawn().map_err(|error| error.to_string())?;
+    let pid = child.id();
+    let mut wait = Box::pin(child.wait_with_output());
+    let mut cancellation_failed = false;
+    let output = if let Some(mut request) = cancel {
+        tokio::select! {
+            biased;
+            result = &mut wait => result,
+            result = &mut request => {
+                if result.is_ok() {
+                    let pid = pid.ok_or("Backend process ID unavailable")?;
+                    let target = format!("-{pid}");
+                    // Request a graceful interrupt for deployments. Inference is
+                    // read-only and can be stopped immediately.
+                    let signal = if deployment { "-INT" } else { "-KILL" };
+                    let signalled = Command::new("/bin/kill")
+                        .args([signal, "--", target.as_str()])
+                        .output()
+                        .await
+                        .is_ok_and(|result| result.status.success());
+                    let output = wait.await.map_err(|error| error.to_string())?;
+                    if signalled && !output.status.success() {
+                        return Err(if deployment {
+                            "Local deployment interrupted. Target operations may continue; applied changes are not rolled back."
+                        } else {
+                            "Local AI operation cancelled."
+                        }.into());
+                    }
+                    cancellation_failed = !signalled;
+                    Ok(output)
+                } else {
+                    wait.await
+                }
+            }
+        }
+    } else {
+        wait.await
+    }
+    .map_err(|error| error.to_string())?;
+    Ok((output, cancellation_failed))
+}
+
+fn model_label(status: &str) -> &'static str {
+    match status {
+        "ready" => "Local AI model available",
+        "disabled" => "Local AI disabled (optional)",
+        "unavailable" => "Configured local AI model or llama-cli unavailable",
+        _ => "Local AI availability unknown",
+    }
+}
+
+fn advice_result(value: &Value) -> String {
+    let status = value["status"].as_str().unwrap_or("unknown");
+    let description = value["description"].as_str().unwrap_or("");
+    let warning = value["cancellation_warning"].as_str().unwrap_or("");
+    if description.is_empty() {
+        format!("Local AI: {status}. {warning}").trim().to_owned()
+    } else {
+        format!("AI suggestion ({status}): {description} {warning}")
+            .trim()
+            .to_owned()
+    }
+}
+
+fn deployment_result(value: &Value) -> Result<String, String> {
+    let returncode = value["returncode"]
+        .as_i64()
+        .ok_or("Missing deployment exit status")?;
+    let status = match (value["analysis"]["mode"].as_str(), returncode == 0) {
+        (Some("preview"), true) => "Preview completed",
+        (Some("preview"), false) => "Preview failed",
+        (_, true) => "Deployment completed",
+        (_, false) => "Deployment failed",
+    };
+    Ok(format!(
+        "{status} (exit {returncode})\n{}\n{}\nAdvisory analysis: {}\n{}",
+        value["stdout"].as_str().unwrap_or(""),
+        value["stderr"].as_str().unwrap_or(""),
+        value["analysis"],
+        value["cancellation_warning"].as_str().unwrap_or("")
+    ))
 }
 
 async fn load_page(
@@ -488,20 +618,42 @@ impl AppModel {
         .map(cosmic::Action::App)
     }
 
-    fn execute(&mut self, page: Page, args: Vec<String>) -> Task<cosmic::Action<Message>> {
+    fn begin_operation(&mut self, label: &str, cancellable: bool) -> Option<oneshot::Receiver<()>> {
         self.running = true;
+        self.running_label = label.into();
+        if cancellable {
+            let (sender, receiver) = oneshot::channel();
+            self.cancel_operation = Some(sender);
+            Some(receiver)
+        } else {
+            self.cancel_operation = None;
+            None
+        }
+    }
+
+    fn finish_operation(&mut self) {
+        self.running = false;
+        self.running_label.clear();
+        self.cancel_operation = None;
+    }
+
+    fn execute(&mut self, page: Page, args: Vec<String>) -> Task<cosmic::Action<Message>> {
+        let inference = args.first().is_some_and(|arg| arg == "description-catalog");
+        let cancel = self.begin_operation(
+            if inference {
+                "Generating local AI description…"
+            } else {
+                "Working…"
+            },
+            inference,
+        );
         self.feedback.set(page, String::new());
         let project = self.checkout.clone();
         let entries = self.active_entries.clone();
         Task::perform(
             async move {
-                let value = backend(project, entries, args).await?;
-                if let Some(stdout) = value["stdout"].as_str() {
-                    Ok(format!(
-                        "{stdout}\\n{}",
-                        value["stderr"].as_str().unwrap_or("")
-                    ))
-                } else if value.is_array() {
+                let value = backend_with_cancel(project, entries, args, cancel).await?;
+                if value.is_array() {
                     Ok("Description analysis completed. Cached suggestions are shown where available.".into())
                 } else if let Some(changed) = value["changed"].as_bool() {
                     Ok(if changed {
@@ -517,6 +669,41 @@ impl AppModel {
                 }
             },
             move |result| Message::Finished(page, result),
+        )
+        .map(cosmic::Action::App)
+    }
+
+    fn execute_advice(&mut self, page: Page, args: Vec<String>) -> Task<cosmic::Action<Message>> {
+        let cancel = self.begin_operation("Generating local AI analysis…", true);
+        Task::perform(
+            backend_with_cancel(
+                self.checkout.clone(),
+                self.active_entries.clone(),
+                args,
+                cancel,
+            ),
+            move |result| Message::AdviceFinished(page, result),
+        )
+        .map(cosmic::Action::App)
+    }
+
+    fn execute_deployment(&mut self, args: Vec<String>) -> Task<cosmic::Action<Message>> {
+        let cancel = self.begin_operation(
+            "Running deployment… Cancellation stops local execution only; target changes may continue.",
+            true,
+        );
+        self.feedback.set(Page::Deploy, String::new());
+        self.deployment_output.clear();
+        self.deployment_advice.clear();
+        self.last_deployment_analysis = Value::Null;
+        Task::perform(
+            backend_with_cancel(
+                self.checkout.clone(),
+                self.active_entries.clone(),
+                args,
+                cancel,
+            ),
+            Message::DeploymentFinished,
         )
         .map(cosmic::Action::App)
     }
@@ -941,6 +1128,8 @@ impl cosmic::Application for AppModel {
             generation: 0,
             loading: false,
             running: false,
+            running_label: String::new(),
+            cancel_operation: None,
             feedback: PageFeedback::default(),
             confirm_apply: false,
             hosts: Vec::new(),
@@ -965,6 +1154,11 @@ impl cosmic::Application for AppModel {
             settings_open: vec!["System".into()],
             overview: Value::Null,
             project_analysis: Value::Null,
+            model_status: String::new(),
+            project_advice: String::new(),
+            deployment_advice: String::new(),
+            deployment_output: String::new(),
+            last_deployment_analysis: Value::Null,
             vault: Value::Null,
         };
         let task = app.reload();
@@ -1038,6 +1232,28 @@ impl cosmic::Application for AppModel {
                                 .height(Length::Fixed(240.0)),
                         );
                 }
+                body = body
+                    .push(widget::text::heading("Optional local AI analysis"))
+                    .push(widget::text(model_label(&self.model_status)))
+                    .push(
+                        widget::button::standard("Analyze project with local AI").on_press_maybe(
+                            (!busy && self.model_status == "ready")
+                                .then_some(Message::GenerateProjectAdvice(false)),
+                        ),
+                    )
+                    .push(
+                        widget::button::standard("Refresh AI analysis").on_press_maybe(
+                            (!busy && self.model_status == "ready")
+                                .then_some(Message::GenerateProjectAdvice(true)),
+                        ),
+                    )
+                    .push(
+                        widget::button::standard("Refresh model status")
+                            .on_press_maybe((!busy).then_some(Message::RefreshModelStatus)),
+                    );
+                if !self.project_advice.is_empty() {
+                    body = body.push(widget::text(&self.project_advice));
+                }
             }
             Page::Deploy => {
                 body = body
@@ -1048,7 +1264,7 @@ impl cosmic::Application for AppModel {
                     .push(widget::settings::section().add(self.host_controls()))
                     .push(widget::settings::section().add(self.task_controls()))
                     .push(widget::button::standard("Generate missing AI description")
-                        .on_press_maybe((!busy).then_some(Message::GenerateDescription)));
+                        .on_press_maybe((!busy && self.model_status == "ready").then_some(Message::GenerateDescription)));
                 let ready = !busy
                     && !self.selected_hosts.is_empty()
                     && (self.all_tasks || !self.selected.is_empty());
@@ -1102,8 +1318,10 @@ impl cosmic::Application for AppModel {
                             .on_input(Message::SearchSettings),
                     )
                     .push(
-                        widget::button::standard("Generate missing AI description")
-                            .on_press_maybe((!busy).then_some(Message::GenerateDescription)),
+                        widget::button::standard("Generate missing AI description").on_press_maybe(
+                            (!busy && self.model_status == "ready")
+                                .then_some(Message::GenerateDescription),
+                        ),
                     );
                 let query = self.settings_search.to_lowercase();
                 let mut groups = Vec::new();
@@ -1220,18 +1438,51 @@ impl cosmic::Application for AppModel {
                     .push(widget::button::standard("Create vault").on_press_maybe((!busy && supported && encrypted == Some(false) && plaintext == Some(false)).then_some(Message::VaultCreate)));
             }
         }
-        if busy {
-            body = body.push(widget::text("Working…"));
+        if self.running {
+            body = body.push(widget::text(&self.running_label));
+            if self.cancel_operation.is_some() {
+                body = body.push(
+                    widget::button::standard("Cancel local operation")
+                        .on_press(Message::CancelOperation),
+                );
+            }
+        } else if self.loading {
+            body = body.push(widget::text("Loading…"));
+        }
+        if matches!(self.page, Page::Deploy | Page::Settings) {
+            body = body.push(widget::text::caption(model_label(&self.model_status)));
         }
         let feedback = self.feedback.get(self.page);
         if self.page == Page::Deploy {
             body = body.push(widget::settings::section().title("Deployment output").add(
-                widget::text::monotext(if feedback.is_empty() {
-                    "No deployment started."
+                widget::text::monotext(if self.deployment_output.is_empty() {
+                    "No deployment result yet."
                 } else {
-                    feedback
+                    &self.deployment_output
                 }),
             ));
+            if self.last_deployment_analysis["successful"].as_bool() == Some(false) {
+                body = body
+                    .push(
+                        widget::button::standard("Explain last failure with local AI")
+                            .on_press_maybe(
+                                (!busy && self.model_status == "ready")
+                                    .then_some(Message::ExplainFailure(false)),
+                            ),
+                    )
+                    .push(
+                        widget::button::standard("Refresh failure explanation").on_press_maybe(
+                            (!busy && self.model_status == "ready")
+                                .then_some(Message::ExplainFailure(true)),
+                        ),
+                    );
+            }
+            if !self.deployment_advice.is_empty() {
+                body = body.push(widget::text(&self.deployment_advice));
+            }
+            if !feedback.is_empty() {
+                body = body.push(widget::text(feedback));
+            }
         } else if !feedback.is_empty() {
             body = body.push(widget::text(feedback));
         }
@@ -1241,7 +1492,16 @@ impl cosmic::Application for AppModel {
     }
 
     fn update(&mut self, message: Message) -> Task<cosmic::Action<Message>> {
-        if self.running && !matches!(&message, Message::Loaded(..) | Message::Finished(..)) {
+        if self.running
+            && !matches!(
+                &message,
+                Message::Loaded(..)
+                    | Message::Finished(..)
+                    | Message::AdviceFinished(..)
+                    | Message::DeploymentFinished(..)
+                    | Message::CancelOperation
+            )
+        {
             return Task::none();
         }
         match message {
@@ -1286,6 +1546,11 @@ impl cosmic::Application for AppModel {
                         self.settings_search.clear();
                         self.overview = Value::Null;
                         self.project_analysis = Value::Null;
+                        self.model_status.clear();
+                        self.project_advice.clear();
+                        self.deployment_advice.clear();
+                        self.deployment_output.clear();
+                        self.last_deployment_analysis = Value::Null;
                         self.vault = Value::Null;
                         self.confirm_apply = false;
                         let task = self.reload();
@@ -1354,7 +1619,46 @@ impl cosmic::Application for AppModel {
                     self.confirm_apply = false;
                 }
             }
+            Message::CancelOperation => {
+                if let Some(sender) = self.cancel_operation.take() {
+                    self.running_label = if sender.send(()).is_ok() {
+                        "Cancellation requested; waiting for local process to exit…".into()
+                    } else {
+                        "Operation is already finishing…".into()
+                    };
+                }
+            }
+            Message::RefreshModelStatus => return self.reload(),
+            Message::GenerateProjectAdvice(refresh) => {
+                if self.loading || self.model_status != "ready" {
+                    return Task::none();
+                }
+                let mut args = vec!["project-advice".into()];
+                if refresh {
+                    args.push("--refresh".into());
+                }
+                return self.execute_advice(Page::Overview, args);
+            }
+            Message::ExplainFailure(refresh) => {
+                if self.loading
+                    || self.model_status != "ready"
+                    || self.last_deployment_analysis["successful"].as_bool() != Some(false)
+                {
+                    return Task::none();
+                }
+                let mut args = vec![
+                    "explain-deployment".into(),
+                    self.last_deployment_analysis.to_string(),
+                ];
+                if refresh {
+                    args.push("--refresh".into());
+                }
+                return self.execute_advice(Page::Deploy, args);
+            }
             Message::GenerateDescription => {
+                if self.loading || self.model_status != "ready" {
+                    return Task::none();
+                }
                 if self.page == Page::Settings && !self.setting_edits.is_empty() {
                     self.feedback
                         .set(self.page, "Save or reset pending settings first.".into());
@@ -1421,7 +1725,7 @@ impl cosmic::Application for AppModel {
                     );
                     self.confirm_apply = false;
                     self.picker_open = false;
-                    return self.execute(Page::Deploy, args);
+                    return self.execute_deployment(args);
                 }
             }
             Message::RequestApply => {
@@ -1530,7 +1834,7 @@ impl cosmic::Application for AppModel {
                 }
             }
             Message::OpenConfig(key, relative) => {
-                self.running = true;
+                self.begin_operation("Opening configuration…", false);
                 return Task::perform(
                     open_settings(
                         self.checkout.clone(),
@@ -1559,10 +1863,12 @@ impl cosmic::Application for AppModel {
                         Page::Overview => {
                             self.overview = values[0].clone();
                             self.project_analysis = values[1].clone();
+                            self.model_status = values[2]["status"].as_str().unwrap_or("").into();
                         }
                         Page::Deploy => {
                             self.catalog = values[0].as_array().cloned().unwrap_or_default();
                             self.project_analysis = values[2].clone();
+                            self.model_status = values[3]["status"].as_str().unwrap_or("").into();
                             self.hosts = values[1]["hosts"]
                                 .as_array()
                                 .into_iter()
@@ -1595,6 +1901,7 @@ impl cosmic::Application for AppModel {
                         Page::Settings => {
                             self.config_files = values[1].clone();
                             self.project_analysis = values[2].clone();
+                            self.model_status = values[3]["status"].as_str().unwrap_or("").into();
                             if self.setting_edits.is_empty() {
                                 self.settings = values[0].as_array().cloned().unwrap_or_default();
                                 self.list_inputs = self
@@ -1614,6 +1921,7 @@ impl cosmic::Application for AppModel {
                     },
                     Err(error) => {
                         self.project_analysis = Value::Null;
+                        self.model_status.clear();
                         if matches!(page, Page::Deploy) {
                             self.hosts.clear();
                             self.host_groups.clear();
@@ -1630,8 +1938,30 @@ impl cosmic::Application for AppModel {
                     }
                 }
             }
+            Message::AdviceFinished(page, result) => {
+                self.finish_operation();
+                let message = result
+                    .map(|value| advice_result(&value))
+                    .unwrap_or_else(|error| format!("Error: {error}"));
+                match page {
+                    Page::Overview => self.project_advice = message,
+                    Page::Deploy => self.deployment_advice = message,
+                    _ => self.feedback.set(page, message),
+                }
+            }
+            Message::DeploymentFinished(result) => {
+                self.finish_operation();
+                match result {
+                    Ok(value) => {
+                        self.last_deployment_analysis = value["analysis"].clone();
+                        self.deployment_output = deployment_result(&value)
+                            .unwrap_or_else(|error| format!("Error: {error}"));
+                    }
+                    Err(error) => self.deployment_output = format!("Error: {error}"),
+                }
+            }
             Message::Finished(page, result) => {
-                self.running = false;
+                self.finish_operation();
                 if page == Page::Settings
                     && result.as_ref().is_ok_and(|message| {
                         message == "Settings saved." || message == "No changes needed."
@@ -1661,6 +1991,83 @@ impl cosmic::Application for AppModel {
 mod tests {
     use super::*;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[tokio::test]
+    async fn cancellation_stops_inference_and_its_local_child() {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock after epoch")
+            .as_nanos();
+        let directory = std::env::temp_dir().join(format!(
+            "pyinfra-manager-cancel-{}-{nonce}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&directory).expect("create isolated test directory");
+        let started = directory.join("started");
+        let marker = directory.join("finished");
+        let mut command = Command::new("python3");
+        command.args([
+            "-I", "-c",
+            "import pathlib, subprocess, sys; child = subprocess.Popen([sys.executable, '-c', 'import time, pathlib, sys; time.sleep(5); pathlib.Path(sys.argv[1]).touch()', sys.argv[2]]); pathlib.Path(sys.argv[1]).touch(); child.wait()",
+        ]).arg(&started).arg(&marker);
+        let (sender, receiver) = oneshot::channel();
+        let operation = tokio::spawn(run_command(command, Some(receiver), false));
+        for _ in 0..100 {
+            if started.is_file() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        let was_started = started.is_file();
+        let _ = sender.send(());
+        let result = tokio::time::timeout(std::time::Duration::from_secs(3), operation)
+            .await
+            .expect("cancelled process group exits")
+            .expect("operation task completes");
+        assert!(was_started);
+        assert!(
+            result
+                .expect_err("cancelled operation")
+                .contains("cancelled")
+        );
+        assert!(!marker.exists());
+        std::fs::remove_dir_all(directory).expect("remove test directory");
+    }
+
+    #[test]
+    fn deployment_result_preserves_status_and_local_analysis() {
+        let value = serde_json::json!({
+            "returncode": 1,
+            "stdout": "partial output",
+            "stderr": "connection failed",
+            "analysis": {"successful": false, "failure_signals": ["connection"]}
+        });
+        let result = deployment_result(&value).expect("structured deployment output");
+        assert!(result.starts_with("Deployment failed (exit 1)"));
+        assert!(result.contains("partial output"));
+        assert!(result.contains("Advisory analysis"));
+        assert!(deployment_result(&Value::Null).is_err());
+        let success = serde_json::json!({"returncode": 0, "analysis": {"successful": true}});
+        assert!(
+            deployment_result(&success)
+                .expect("successful output")
+                .starts_with("Deployment completed")
+        );
+    }
+
+    #[test]
+    fn advice_result_reports_unavailability_without_inventing_a_description() {
+        assert_eq!(
+            advice_result(&serde_json::json!({"status": "disabled", "description": ""})),
+            "Local AI: disabled."
+        );
+        assert_eq!(
+            advice_result(
+                &serde_json::json!({"status": "cached", "description": "Check connection."})
+            ),
+            "AI suggestion (cached): Check connection."
+        );
+    }
 
     #[test]
     fn analysis_summary_distinguishes_observed_and_inferred_paths() {

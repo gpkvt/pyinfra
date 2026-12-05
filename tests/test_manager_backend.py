@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from manager_support import inference_context
+from manager_support import inference_context, project_advice_context
 
 MODULE = Path(__file__).resolve().parents[1] / "apps/pyinfra-manager/backend/manager.py"
 SPEC = importlib.util.spec_from_file_location("manager_backend", MODULE)
@@ -402,7 +402,9 @@ def test_local_description_caches_without_resending_literals(monkeypatch, tmp_pa
     model.touch()
     monkeypatch.setenv("PYINFRA_MANAGER_MODEL", str(model))
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
-    monkeypatch.setattr(manager.shutil, "which", lambda _: "/usr/bin/llama-cli")
+    executable = tmp_path / "llama-cli"
+    executable.touch()
+    monkeypatch.setattr(manager.shutil, "which", lambda _: str(executable))
     calls = []
 
     def fake_run(command, **kwargs):
@@ -595,3 +597,73 @@ def test_dynamic_inventory_warns_and_cannot_deploy(monkeypatch, tmp_path):
     assert any("dynamic inventory" in warning for warning in targets["warnings"])
     with pytest.raises(manager.ManagerError, match="Unknown inventory host"):
         manager.run_deployment("node")
+
+
+def test_project_advice_uses_anonymous_graph_and_documentation_topics(monkeypatch, tmp_path):
+    monkeypatch.setattr(manager, "ROOT", tmp_path)
+    monkeypatch.delenv("PYINFRA_MANAGER_DEPLOYMENT", raising=False)
+    (tmp_path / "deploy.py").write_text(
+        "from pyinfra.operations import apt\n"
+        "host.data.get('synthetic-private-84291')\n"
+        "apt.packages(packages=['synthetic-literal-73492'])\n", encoding="utf-8")
+    (tmp_path / "README.md").write_text(
+        "# Installation\nConfiguration synthetic-document-32174", encoding="utf-8")
+    context = project_advice_context(tmp_path, manager.project_analysis())
+    assert context["sampled_nodes"][0]["operation_modules"] == ["apt"]
+    assert context["documentation"]["topics"] == ["configuration", "installation"]
+    assert context["observed_reference_count"] == 1
+    assert "synthetic-" not in repr(context)
+    assert str(tmp_path) not in repr(context)
+
+
+def test_failure_advice_only_sends_allowlisted_classifications(monkeypatch, tmp_path):
+    model = tmp_path / "model.gguf"
+    model.touch()
+    executable = tmp_path / "llama-cli"
+    executable.touch()
+    monkeypatch.setenv("PYINFRA_MANAGER_MODEL", str(model))
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    monkeypatch.setattr(manager.shutil, "which", lambda _: str(executable))
+    calls = []
+
+    def fake_run(command, **kwargs):
+        calls.append(command)
+        assert kwargs["timeout"] == 90
+        assert "synthetic-private-39124" not in repr(command)
+        return type("Result", (), {"returncode": 0, "stdout": "Check authentication."})()
+
+    monkeypatch.setattr(manager.subprocess, "run", fake_run)
+    analysis = manager.deployment_analysis("", "Permission denied synthetic-private-39124", 1, True)
+    analysis["raw_log"] = "synthetic-private-39124"
+    assert manager.failure_advice(analysis)["status"] == "generated"
+    assert manager.failure_advice(analysis)["status"] == "cached"
+    assert manager.failure_advice(analysis, refresh=True)["status"] == "generated"
+    assert len(calls) == 2
+    assert manager.failure_advice(dict(analysis, failure_signals=[]))["status"] == "generated"
+    with pytest.raises(ValueError, match="failed deployment"):
+        manager.failure_advice(dict(analysis, successful=True))
+    with pytest.raises(ValueError, match="Invalid deployment"):
+        manager.failure_advice(dict(analysis, failure_signals=["synthetic-private-39124"]))
+
+
+def test_cache_only_is_read_only_and_executable_change_invalidates(monkeypatch, tmp_path):
+    model = tmp_path / "model.gguf"
+    model.touch()
+    executable = tmp_path / "llama-cli"
+    executable.touch()
+    cache = tmp_path / "cache"
+    monkeypatch.setenv("PYINFRA_MANAGER_MODEL", str(model))
+    monkeypatch.setenv("XDG_CACHE_HOME", str(cache))
+    monkeypatch.setattr(manager.shutil, "which", lambda _: str(executable))
+
+    def fake_run(_command, **_kwargs):
+        return type("Result", (), {"returncode": 0, "stdout": "Configure a service."})()
+
+    monkeypatch.setattr(manager.subprocess, "run", fake_run)
+    assert manager.model_status() == {"status": "ready"}
+    assert manager.local_description("x = 1", cache_only=True)["status"] == "not-cached"
+    assert not cache.exists()
+    assert manager.local_description("x = 1")["status"] == "generated"
+    assert manager.local_description("x = 1")["status"] == "cached"
+    executable.write_text("changed", encoding="utf-8")
+    assert manager.local_description("x = 1", cache_only=True)["status"] == "not-cached"
