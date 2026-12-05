@@ -312,8 +312,8 @@ def supported_locales(path=Path("/usr/share/i18n/SUPPORTED")):
     })
 
 
-def system_choices(spec, catalogs):
-    """Recognize conventional top-level system settings in any data file."""
+def system_choices(spec, catalogs, value):
+    """Use system catalogs only when a conventional name also has a plausible value."""
     if spec["kind"] != "text":
         return None
     name = spec["path"]
@@ -322,7 +322,17 @@ def system_choices(spec, catalogs):
     if name not in catalogs:
         catalogs[name] = (sorted(available_timezones() | {"UTC"}) if name == "timezone"
                           else supported_locales())
-    return catalogs[name]
+    choices = catalogs[name]
+    # A different project can use these names for its own application settings.
+    # Recognize the local catalogs and conventional remote-only names, rather
+    # than imposing system semantics on every string with a matching name.
+    pattern = (r"[A-Za-z0-9_+-]+(?:/[A-Za-z0-9_+-]+)+"
+               if name == "timezone" else
+               r"(?:C|POSIX|[A-Za-z]{2,3}_[A-Za-z0-9]{2,}(?:\.[A-Za-z0-9_-]+)?|[A-Za-z][A-Za-z0-9_-]*\.[A-Za-z0-9_-]+)(?:@[A-Za-z0-9_-]+)?")
+    if any(isinstance(candidate, str) and (candidate in choices or re.fullmatch(pattern, candidate))
+           for candidate in (value, spec["default"])):
+        return choices
+    return None
 
 
 def setting_catalog():
@@ -344,7 +354,7 @@ def setting_catalog():
                     row["value"] = setting_value(spec, ast.literal_eval(node))
             except (ManagerError, ValueError, TypeError):
                 row.update(editable=False, value=None, present=True)
-        choices = system_choices(spec, catalogs)
+        choices = system_choices(spec, catalogs, row["value"])
         if choices is not None:
             row.update(kind="choice", choices=list(choices))
             if row["value"] is not None and row["value"] not in choices:
@@ -434,7 +444,7 @@ def save_settings(changes):
         if actual != change["expected"] or (node is not None) != change["present"]:
             raise ManagerError("Configuration changed externally; reload settings")
         value = setting_value(spec, change["value"])
-        choices = system_choices(spec, catalogs)
+        choices = system_choices(spec, catalogs, actual)
         if choices is not None and value != actual and value not in choices:
             raise ManagerError(f"Choose a supported {spec['label']} from the local catalog")
         sources[scope] = replace_setting(sources[scope], spec, value)

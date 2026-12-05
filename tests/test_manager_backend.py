@@ -702,9 +702,9 @@ def test_nested_inventory_data_and_readonly_settings(monkeypatch, tmp_path):
     rows = {row["path"]: row for row in manager.setting_catalog()}
     assert set(rows) == {"feature", "timezone", "computed", "ambiguous", "mapping", "conditional"}
     assert rows["feature"]["editable"] is True
-    assert rows["timezone"]["kind"] == "choice"
+    assert rows["timezone"]["kind"] == "text"
     assert rows["timezone"]["value"] == "application-specific"
-    assert "application-specific" in rows["timezone"]["choices"]
+    assert not rows["timezone"]["choices"]
     for name in ("computed", "ambiguous", "mapping", "conditional"):
         assert rows[name]["editable"] is False
         assert rows[name]["value"] is None
