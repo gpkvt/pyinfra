@@ -6,6 +6,10 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ## [05.12.2026]
 
+### Fixed
+
+- Pass individual exact host limits to pyinfra rather than comma-separated selectors or ambiguous group names; exercise the actual CLI against a disposable local target.
+
 ### Added
 
 - Add an on-demand Manager full-validation workflow for Rust lint, tests and release linking, without expanding routine Manager checks or publishing artifacts.

@@ -524,3 +524,29 @@ def initialize_data_file(source, target):
                 raise
     finally:
         Path(temporary).unlink(missing_ok=True)
+
+
+def exact_host_limits(root, inventory, hosts):
+    """Build individual literal glob selectors, avoiding pyinfra group-name precedence."""
+    # Python inventory variable names cannot contain brackets. Inventory file
+    # names and group-data file names can, and pyinfra also treats them as groups.
+    group_names = {Path(inventory).stem}
+    for directory in dict.fromkeys((root / "group_data", (root / inventory).parent / "group_data")):
+        if directory.is_dir():
+            group_names.update(path.stem for path in directory.iterdir() if path.suffix == ".py")
+    arguments = []
+    for name in dict.fromkeys(hosts):
+        if not name or not name.isprintable() or any(char.isspace() or char in ",*?[]" for char in name):
+            raise ValueError(f"Unsupported exact inventory host: {name!r}")
+        # A one-character glob class matches exactly that character, while
+        # preventing ordinary group names from taking precedence over the host.
+        for index, character in enumerate(name):
+            if character == "!":
+                continue
+            pattern = f"{name[:index]}[{character}]{name[index + 1:]}"
+            if pattern not in group_names and not pattern.startswith("-"):
+                arguments.extend(("--limit", pattern))
+                break
+        else:
+            raise ValueError(f"Cannot build an unambiguous limit for inventory host: {name!r}")
+    return arguments
