@@ -203,5 +203,8 @@ Identifiers can still disclose project information. Generated descriptions are
 advisory and not used to select or execute tasks. The private cache is under
 `$XDG_CACHE_HOME/pyinfra-manager/descriptions` (default `~/.cache`).
 The command times out after 90 seconds and reports unavailable inference without
-changing deployment behavior. Desktop integration and real-model quality testing
-are not yet included.
+changing deployment behavior. On the Deploy and Settings pages, Generate missing AI description generates
+at most one missing description per click. Cached suggestions are included in
+normal search; existing documentation takes precedence. Settings inference uses
+only the setting identifier, never its configured value. Real-model quality
+has not yet been benchmarked.

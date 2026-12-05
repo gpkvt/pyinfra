@@ -137,6 +137,7 @@ pub enum Message {
     CloseTaskPicker,
     RemoveTask(String),
     SearchTasks(String),
+    GenerateDescription,
     Preview,
     RequestApply,
     ConfirmApply,
@@ -376,6 +377,8 @@ impl AppModel {
                         "{stdout}\\n{}",
                         value["stderr"].as_str().unwrap_or("")
                     ))
+                } else if value.is_array() {
+                    Ok("Description analysis completed. Cached suggestions are shown where available.".into())
                 } else if let Some(changed) = value["changed"].as_bool() {
                     Ok(if changed {
                         "Settings saved."
@@ -885,7 +888,9 @@ impl cosmic::Application for AppModel {
                         "Choose target hosts and the tasks to run. Preview changes before applying.",
                     ))
                     .push(widget::settings::section().add(self.host_controls()))
-                    .push(widget::settings::section().add(self.task_controls()));
+                    .push(widget::settings::section().add(self.task_controls()))
+                    .push(widget::button::standard("Generate missing AI description")
+                        .on_press_maybe((!busy).then_some(Message::GenerateDescription)));
                 let ready = !busy
                     && !self.selected_hosts.is_empty()
                     && (self.all_tasks || !self.selected.is_empty());
@@ -937,6 +942,10 @@ impl cosmic::Application for AppModel {
                     .push(
                         widget::text_input("Search settings…", &self.settings_search)
                             .on_input(Message::SearchSettings),
+                    )
+                    .push(
+                        widget::button::standard("Generate missing AI description")
+                            .on_press_maybe((!busy).then_some(Message::GenerateDescription)),
                     );
                 let query = self.settings_search.to_lowercase();
                 let mut groups = Vec::new();
@@ -1144,6 +1153,26 @@ impl cosmic::Application for AppModel {
                     self.selected_hosts = selected.into_iter().collect();
                     self.confirm_apply = false;
                 }
+            }
+            Message::GenerateDescription => {
+                if self.page == Page::Settings && !self.setting_edits.is_empty() {
+                    self.feedback
+                        .set(self.page, "Save or reset pending settings first.".into());
+                    return Task::none();
+                }
+                let kind = if self.page == Page::Deploy {
+                    "tasks"
+                } else {
+                    "settings"
+                };
+                return self.execute(
+                    self.page,
+                    vec![
+                        "description-catalog".into(),
+                        kind.into(),
+                        "--generate".into(),
+                    ],
+                );
             }
             Message::SearchTasks(query) => self.search = query,
             Message::ToggleTaskPicker => {
@@ -1399,11 +1428,16 @@ impl cosmic::Application for AppModel {
                 {
                     self.setting_edits.clear();
                 }
+                let descriptions = result
+                    .as_ref()
+                    .is_ok_and(|message| message.starts_with("Description analysis completed."));
                 self.feedback.set(
                     page,
                     result.unwrap_or_else(|error| format!("Error: {error}")),
                 );
-                if self.page == page && matches!(page, Page::Settings | Page::Secrets) {
+                if self.page == page
+                    && (descriptions || matches!(page, Page::Settings | Page::Secrets))
+                {
                     return self.reload();
                 }
             }

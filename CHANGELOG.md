@@ -8,6 +8,8 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ### Added
 
+- Display cached local AI descriptions in Manager task and settings searches and offer explicit generation of missing descriptions.
+
 - Add an experimental opt-in local task description backend with literal-free syntax context and private caching.
 
 ## [04.12.2026]
