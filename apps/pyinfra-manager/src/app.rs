@@ -249,6 +249,7 @@ pub enum Message {
     CancelListEdit(String),
     SearchSettings(String),
     ToggleSettingsGroup(String),
+    CollapseSettingsGroups,
     ResetSettings,
     OpenConfig(String, String),
     ValidateSettings,
@@ -304,6 +305,41 @@ pub struct AppModel {
     deployment_output: String,
     last_deployment_analysis: Value,
     vault: Value,
+}
+
+fn matching_settings<'a>(
+    settings: &'a [Value],
+    query: &str,
+) -> std::collections::BTreeMap<&'a str, Vec<&'a Value>> {
+    let query = query.trim().to_lowercase();
+    let mut scopes = std::collections::BTreeMap::<&str, Vec<&Value>>::new();
+    for setting in settings {
+        if query.is_empty()
+            || ["scope", "group", "label", "description", "path"]
+                .iter()
+                .any(|key| {
+                    setting[*key]
+                        .as_str()
+                        .unwrap_or("")
+                        .to_lowercase()
+                        .contains(&query)
+                })
+        {
+            scopes
+                .entry(setting["scope"].as_str().unwrap_or(""))
+                .or_default()
+                .push(setting);
+        }
+    }
+    scopes
+}
+
+fn toggle_settings_scope(open: &mut Vec<String>, scope: String) {
+    if open.contains(&scope) {
+        open.retain(|item| item != &scope);
+    } else {
+        open.push(scope);
+    }
 }
 
 fn setting_text(setting: &Value) -> String {
@@ -942,7 +978,6 @@ impl AppModel {
         let id = setting["id"].as_str().unwrap_or("");
         let label = setting["label"].as_str().unwrap_or("");
         let description = setting["description"].as_str().unwrap_or("");
-        let scope = setting["scope"].as_str().unwrap_or("");
         let kind = setting["kind"].as_str().unwrap_or("");
         let value = self
             .setting_edits
@@ -998,8 +1033,7 @@ impl AppModel {
                 widget::container(input).width(Length::Fixed(280.0)),
             ))
             .push(widget::text::caption(format!(
-                "{} · {}{}",
-                scope,
+                "{}{}",
                 description,
                 if setting["present"].as_bool() == Some(false) {
                     " (not explicitly configured)"
@@ -1196,7 +1230,7 @@ impl cosmic::Application for AppModel {
             list_inputs: Default::default(),
             list_editing: Default::default(),
             settings_search: String::new(),
-            settings_open: vec!["System".into()],
+            settings_open: Vec::new(),
             overview: Value::Null,
             project_analysis: Value::Null,
             model_status: String::new(),
@@ -1368,44 +1402,38 @@ impl cosmic::Application for AppModel {
                                 .then_some(Message::GenerateDescription),
                         ),
                     );
-                let query = self.settings_search.to_lowercase();
-                let mut groups = Vec::new();
-                for setting in &self.settings {
-                    let group = setting["group"].as_str().unwrap_or("");
-                    if !groups.contains(&group) {
-                        groups.push(group);
-                    }
+                let searching = !self.settings_search.trim().is_empty();
+                let scopes = matching_settings(&self.settings, &self.settings_search);
+                if scopes.is_empty() {
+                    body = body.push(widget::text("No matching settings"));
                 }
-                for group in groups {
-                    let matches: Vec<_> = self
-                        .settings
+                body = body.push(
+                    widget::button::standard("Collapse all").on_press_maybe(
+                        (!searching && !self.settings_open.is_empty())
+                            .then_some(Message::CollapseSettingsGroups),
+                    ),
+                );
+                for (scope, matches) in scopes {
+                    let open = searching || self.settings_open.iter().any(|item| item == scope);
+                    let pending = matches
                         .iter()
                         .filter(|setting| {
-                            setting["group"].as_str() == Some(group)
-                                && (query.is_empty()
-                                    || ["group", "label", "description", "path"].iter().any(
-                                        |key| {
-                                            setting[*key]
-                                                .as_str()
-                                                .unwrap_or("")
-                                                .to_lowercase()
-                                                .contains(&query)
-                                        },
-                                    ))
+                            setting["id"]
+                                .as_str()
+                                .is_some_and(|id| self.setting_edits.contains_key(id))
                         })
-                        .collect();
-                    if matches.is_empty() {
-                        continue;
-                    }
-                    let open =
-                        !query.is_empty() || self.settings_open.iter().any(|item| item == group);
+                        .count();
+                    let title = format!(
+                        "{} {} ({} settings, {} changed)",
+                        if open { "▾" } else { "▸" },
+                        scope,
+                        matches.len(),
+                        pending
+                    );
                     let mut section = widget::settings::section().add(
-                        widget::button::standard(format!(
-                            "{} {}",
-                            if open { "▾" } else { "▸" },
-                            group
-                        ))
-                        .on_press(Message::ToggleSettingsGroup(group.into())),
+                        widget::button::standard(title).on_press_maybe(
+                            (!searching).then(|| Message::ToggleSettingsGroup(scope.into())),
+                        ),
                     );
                     if open {
                         for setting in matches {
@@ -1589,6 +1617,7 @@ impl cosmic::Application for AppModel {
                         self.list_inputs.clear();
                         self.list_editing.clear();
                         self.settings_search.clear();
+                        self.settings_open.clear();
                         self.overview = Value::Null;
                         self.project_analysis = Value::Null;
                         self.model_status.clear();
@@ -1785,12 +1814,9 @@ impl cosmic::Application for AppModel {
             }
             Message::SearchSettings(query) => self.settings_search = query,
             Message::ToggleSettingsGroup(group) => {
-                if self.settings_open.contains(&group) {
-                    self.settings_open.retain(|item| item != &group);
-                } else {
-                    self.settings_open.push(group);
-                }
+                toggle_settings_scope(&mut self.settings_open, group);
             }
+            Message::CollapseSettingsGroups => self.settings_open.clear(),
             Message::ListInput(id, action) => {
                 if let Some(content) = self.list_inputs.get_mut(&id) {
                     content.perform(action);
@@ -2027,6 +2053,28 @@ impl cosmic::Application for AppModel {
 mod tests {
     use super::*;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn settings_are_grouped_by_scope_not_setting_category() {
+        let settings = vec![
+            serde_json::json!({"scope": "local", "group": "local / apt", "id": "local:apt"}),
+            serde_json::json!({"scope": "local", "group": "local / ssh", "id": "local:ssh"}),
+            serde_json::json!({"scope": "host_data/node.py", "group": "host_data/node.py / ssh",
+                               "id": "host_data/node.py:ssh"}),
+        ];
+        let groups = matching_settings(&settings, "");
+        assert_eq!(groups.len(), 2);
+        assert_eq!(groups["local"].len(), 2);
+        assert_eq!(groups["host_data/node.py"].len(), 1);
+        assert_eq!(matching_settings(&settings, " SSH ")["local"].len(), 1);
+        assert_eq!(matching_settings(&settings, "node").len(), 1);
+        assert!(matching_settings(&settings, "absent").is_empty());
+        let mut open = Vec::new();
+        toggle_settings_scope(&mut open, "local".into());
+        toggle_settings_scope(&mut open, "host_data/node.py".into());
+        toggle_settings_scope(&mut open, "local".into());
+        assert_eq!(open, vec!["host_data/node.py".to_owned()]);
+    }
 
     #[tokio::test]
     async fn cancellation_stops_inference_and_its_local_child() {
