@@ -854,14 +854,14 @@ def description_catalog(kind, cache_only=True, report_status=False):
             remaining -= 1
             result = local_description(source, subject=subject)
             if report_status:
-                return dict(description_catalog=True, status=result["status"],
-                            **({"detail": result["detail"]} if result.get("detail") else {}))
+                return {"description_catalog": True, "status": result["status"],
+                        **({"detail": result["detail"]} if result.get("detail") else {})}
         if result["description"]:
             row["description"] = "AI suggestion: " + result["description"]
             status = "cached"
         elif report_status and result["status"] != "not-cached":
-            return dict(description_catalog=True, status=result["status"],
-                        **({"detail": result["detail"]} if result.get("detail") else {}))
+            return {"description_catalog": True, "status": result["status"],
+                    **({"detail": result["detail"]} if result.get("detail") else {})}
     return {"description_catalog": True, "status": status} if report_status else rows
 
 
