@@ -409,13 +409,6 @@ def edit_vault(create: bool = False) -> dict[str, bool]:
     return {"launched": True}
 
 
-def _is_include(call: ast.Call) -> bool:
-    return (
-        isinstance(call.func, ast.Attribute) and call.func.attr == "include"
-        or isinstance(call.func, ast.Name) and call.func.id == "include_selected"
-    )
-
-
 def project_entrypoints(roles=("inventory", "deployment")):
     """Find conventional or uniquely named Python entrypoints without importing them."""
     result = {}
@@ -441,83 +434,15 @@ def project_entrypoints(roles=("inventory", "deployment")):
     return result
 
 
-def toolkit_task_support():
-    """Recognize the toolkit's explicit task-selection protocol without importing it."""
-    tree = ast.parse((ROOT / project_entrypoints(("deployment",))["deployment"]).read_text(encoding="utf-8"))
-    return (any(isinstance(node, ast.FunctionDef) and node.name == "include_selected" for node in tree.body)
-            and any(isinstance(node, ast.Constant) and node.value == "PYINFRA_TOOLKIT_TASKS" for node in ast.walk(tree)))
-
-
-def selectable_tasks() -> set[str]:
-    """Inspect literal entrypoints and known toolkit dispatchers without running code."""
-    tree = ast.parse((ROOT / project_entrypoints(("deployment",))["deployment"]).read_text(encoding="utf-8"))
-    paths = _literal_includes(tree)
-    if toolkit_task_support():
-        paths.update(_workstation_task_paths(tree))
-        for relative in ("tasks/docker_container.py", "tasks/workstation/cosmic/deploy.py"):
-            path = ROOT / relative
-            if path.is_file() and path.resolve().is_relative_to(ROOT):
-                paths.update(_literal_includes(ast.parse(path.read_text(encoding="utf-8"))))
-    return paths
-
-
-def _literal_includes(tree: ast.AST) -> set[str]:
-    found = set()
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.Call) or not _is_include(node) or not node.args:
-            continue
-        value = node.args[0]
-        if isinstance(value, ast.Constant) and isinstance(value.value, str):
-            found.add(value.value)
-    return found
-
-
-def _unconditional_includes(tree: ast.Module) -> set[str]:
-    """Find literal task includes that are direct top-level statements."""
-    found = set()
-    for node in tree.body:
-        if not isinstance(node, ast.Expr) or not isinstance(node.value, ast.Call):
-            continue
-        call = node.value
-        if not _is_include(call):
-            continue
-        if call.args and isinstance(call.args[0], ast.Constant):
-            value = call.args[0].value
-            if isinstance(value, str):
-                found.add(value)
-    return found
-
-
-def _workstation_task_paths(tree: ast.AST) -> set[str]:
-    """Read the dynamic workstation task map directly from deploy.py."""
-    paths = set()
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.For) or not isinstance(node.iter, ast.Tuple):
-            continue
-        for pair in node.iter.elts:
-            if not isinstance(pair, ast.Tuple) or len(pair.elts) != 2:
-                continue
-            feature, task = pair.elts
-            if isinstance(feature, ast.Constant) and isinstance(task, ast.Constant):
-                if isinstance(feature.value, str) and isinstance(task.value, str):
-                    paths.add(f"tasks/workstation/{task.value}")
-    return paths
-
-
 def discover_tasks() -> list[dict[str, object]]:
     """Discover task and implementation modules from the repository tree."""
     deployment = project_entrypoints(("deployment",))["deployment"]
     source = (ROOT / deployment).read_text(encoding="utf-8")
     tree = ast.parse(source, filename=deployment)
-    toolkit = toolkit_task_support()
-    if toolkit:
-        default_includes = _unconditional_includes(tree)
-        task_paths = selectable_tasks()
-    else:
-        top_level = ast.Module(body=[node for node in tree.body if isinstance(node, ast.Expr)], type_ignores=[])
-        default_includes, _ = literal_dependencies(ROOT, deployment, top_level, False)
-        graph = project_dependencies(ROOT, {deployment})["includes"]
-        task_paths = {child for children in graph.values() for child in children} - {deployment}
+    top_level = ast.Module(body=[node for node in tree.body if isinstance(node, ast.Expr)], type_ignores=[])
+    default_includes, _ = literal_dependencies(ROOT, deployment, top_level)
+    graph = project_dependencies(ROOT, {deployment})["includes"]
+    task_paths = {child for children in graph.values() for child in children} - {deployment}
     tasks = []
     for relative in sorted(task_paths):
         if not relative.endswith(".py") or Path(relative).is_absolute() or ".." in Path(relative).parts:
@@ -538,7 +463,7 @@ def discover_tasks() -> list[dict[str, object]]:
             "group": group,
             "included_by_default": relative in default_includes,
             "entrypoint": True,
-            "selectable": toolkit,
+            "selectable": False,
             "description": description,
         })
     return tasks
@@ -555,85 +480,38 @@ def inventory_targets() -> dict[str, object]:
                     declarations[target.id] = node.value
         elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.value is not None:
             declarations[node.target.id] = node.value
-    hosts = declarations.get("_all_hosts")
-    if hosts is None:
-        groups = {}
-        warnings = []
-        for name, node in declarations.items():
-            if name.startswith("_") or name == "disabled_hosts":
-                continue
-            if not isinstance(node, (ast.List, ast.Tuple)):
-                if isinstance(node, (ast.Call, ast.ListComp, ast.BinOp, ast.Name)):
-                    warnings.append(f"Unsupported inventory group or assignment: {name}")
-                continue
-            members = []
-            for item in node.elts:
-                if isinstance(item, ast.Tuple) and len(item.elts) == 2:
-                    item = item.elts[0]
-                if not isinstance(item, ast.Constant) or not isinstance(item.value, str):
-                    warnings.append(f"Unsupported inventory group: {name}")
-                    break
-                members.append(item.value)
-            else:
-                groups[name] = list(dict.fromkeys(members))
-        if "disabled_hosts" in declarations:
-            try:
-                disabled = ast.literal_eval(declarations["disabled_hosts"])
-            except (ValueError, TypeError):
-                disabled = None
-            if not isinstance(disabled, (set, list, tuple)) or not all(isinstance(item, str) for item in disabled):
-                warnings.append("Cannot verify disabled hosts; deployment selection unavailable.")
-                return {"hosts": [], "groups": {}, "warnings": warnings}
-            groups = {name: [host for host in members if host not in disabled] for name, members in groups.items()}
-        enabled = list(dict.fromkeys(host for members in groups.values() for host in members))
-        if not enabled:
-            warnings.append("No statically discoverable hosts; dynamic inventory requires the pyinfra CLI.")
-        return {"hosts": enabled, "groups": groups, "warnings": warnings}
-    if not isinstance(hosts, ast.Dict) or not all(
-        isinstance(key, ast.Constant) and isinstance(key.value, str) for key in hosts.keys
-    ):
-        raise ManagerError("Could not discover literal _all_hosts in inventory.py")
-    try:
-        disabled = ast.literal_eval(declarations["disabled_hosts"])
-    except (KeyError, ValueError, TypeError) as error:
-        raise ManagerError("Could not discover literal disabled_hosts in inventory.py") from error
-    if not isinstance(disabled, (set, list, tuple)) or not all(isinstance(item, str) for item in disabled):
-        raise ManagerError("disabled_hosts must be a literal collection of host names")
-    known = {key.value for key in hosts.keys}
-    enabled = [key.value for key in hosts.keys if key.value not in disabled]
-    enabled_set = set(enabled)
     groups = {}
     warnings = []
     for name, node in declarations.items():
         if name.startswith("_") or name == "disabled_hosts":
             continue
-        if name == "production" and is_production_group(node):
-            groups[name] = enabled
+        if not isinstance(node, (ast.List, ast.Tuple)):
+            if isinstance(node, (ast.Call, ast.ListComp, ast.BinOp, ast.Name)):
+                warnings.append(f"Unsupported inventory group or assignment: {name}")
             continue
-        if isinstance(node, (ast.List, ast.Tuple)):
-            members = []
-            for item in node.elts:
-                if isinstance(item, ast.Tuple) and len(item.elts) == 2:
-                    item = item.elts[0]
-                if not isinstance(item, ast.Constant) or not isinstance(item.value, str):
-                    break
-                members.append(item.value)
-            else:
-                if set(members) <= known:
-                    groups[name] = list(dict.fromkeys(member for member in members if member in enabled_set))
-                    continue
-        if isinstance(node, (ast.List, ast.Tuple, ast.ListComp, ast.Call, ast.BinOp, ast.Name)):
-            warnings.append(f"Unsupported inventory group or assignment: {name}")
+        members = []
+        for item in node.elts:
+            if isinstance(item, ast.Tuple) and len(item.elts) == 2:
+                item = item.elts[0]
+            if not isinstance(item, ast.Constant) or not isinstance(item.value, str):
+                warnings.append(f"Unsupported inventory group: {name}")
+                break
+            members.append(item.value)
+        else:
+            groups[name] = list(dict.fromkeys(members))
+    if "disabled_hosts" in declarations:
+        try:
+            disabled = ast.literal_eval(declarations["disabled_hosts"])
+        except (ValueError, TypeError):
+            disabled = None
+        if not isinstance(disabled, (set, list, tuple)) or not all(isinstance(item, str) for item in disabled):
+            warnings.append("Cannot verify disabled hosts; deployment selection unavailable.")
+            return {"hosts": [], "groups": {}, "warnings": warnings}
+        groups = {name: [host for host in members if host not in disabled] for name, members in groups.items()}
+    enabled = list(dict.fromkeys(host for members in groups.values() for host in members))
+    if not enabled:
+        warnings.append("No statically discoverable hosts; dynamic inventory requires the pyinfra CLI.")
     return {"hosts": enabled, "groups": groups, "warnings": warnings}
-
-
-def is_production_group(node):
-    """Recognize the repository's exact enabled-host comprehension."""
-    expected = ast.parse(
-        "[(hostname, options) for hostname, options in _all_hosts.items() "
-        "if hostname not in disabled_hosts]", mode="eval",
-    ).body
-    return ast.dump(node) == ast.dump(expected)
 
 
 def configured_hosts() -> list[str]:
@@ -687,13 +565,8 @@ def run_deployment(host: str | list[str], apply: bool = False, tasks: list[str] 
     if not apply:
         command.append("--dry")
     env = os.environ.copy()
-    env.pop("PYINFRA_TOOLKIT_TASKS", None)
     if tasks is not None:
-        if not tasks or not set(tasks) <= selectable_tasks():
-            raise ManagerError("Unsupported partial deployment task")
-        if not toolkit_task_support():
-            raise ManagerError("This project does not support independent task execution; choose all configured tasks")
-        env["PYINFRA_TOOLKIT_TASKS"] = ",".join(sorted(set(tasks)))
+        raise ManagerError("Independent includes cannot preserve deployment context; choose all configured tasks")
     if apply:
         command.append("-y")
     completed = subprocess.run(
@@ -738,11 +611,7 @@ def describe_task(relative):
 def project_analysis():
     """Report entrypoint and recursively reachable static references."""
     entrypoint = project_entrypoints(("deployment",))["deployment"]
-    toolkit = toolkit_task_support()
-    seeds = {entrypoint}
-    if toolkit:
-        seeds.update(selectable_tasks())
-    return project_dependencies(ROOT, seeds, toolkit)
+    return project_dependencies(ROOT, {entrypoint})
 
 
 def description_catalog(kind, cache_only=True, report_status=False):

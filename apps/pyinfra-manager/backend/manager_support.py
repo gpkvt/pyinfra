@@ -406,7 +406,7 @@ def observed_configuration(tree):
     return direct, inferred - direct, unresolved
 
 
-def literal_dependencies(root, relative, tree, toolkit):
+def literal_dependencies(root, relative, tree):
     """Resolve supported include calls inside the project; never inspect external files."""
     dependencies = set()
     unresolved = False
@@ -415,8 +415,7 @@ def literal_dependencies(root, relative, tree, toolkit):
             continue
         func = node.func
         if not (isinstance(func, ast.Attribute) and func.attr == "include"
-                and isinstance(func.value, ast.Name) and func.value.id == "local"
-                or toolkit and isinstance(func, ast.Name) and func.id == "include_selected"):
+                and isinstance(func.value, ast.Name) and func.value.id == "local"):
             continue
         argument = node.args[0] if node.args else next(
             (item.value for item in node.keywords if item.arg == "filename"), None)
@@ -441,7 +440,7 @@ def literal_dependencies(root, relative, tree, toolkit):
     return dependencies, unresolved
 
 
-def project_dependencies(root, seeds, toolkit=False):
+def project_dependencies(root, seeds):
     """Analyze the entrypoint and recursively reachable literal Python includes."""
     pending = set(seeds)
     visited = set()
@@ -470,7 +469,7 @@ def project_dependencies(root, seeds, toolkit=False):
             warnings[relative] = ["Source could not be parsed"]
             continue
         direct, aliases, dynamic = observed_configuration(tree)
-        children, unresolved = literal_dependencies(root, relative, tree, toolkit)
+        children, unresolved = literal_dependencies(root, relative, tree)
         includes[relative] = sorted(children)
         pending.update(children - visited)
         for key in direct:
