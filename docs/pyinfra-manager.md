@@ -58,6 +58,31 @@ Use repeated `--task tasks/system.py` arguments to select supported entrypoints.
 The deployment command is a dry-run by default. The `--apply` flag is required
 to make changes.
 
+For an independent project that wants partial deployment, its entrypoint can
+expose the following explicit contract. The listed files must exist inside the
+project. The project remains responsible for prerequisites and configuration gates.
+
+```python
+import os
+from pyinfra import local
+
+PYINFRA_MANAGER_TASKS = ("tasks/setup.py", "tasks/services.py")
+PYINFRA_MANAGER_TASK_ENV = "PYINFRA_MANAGER_SELECTED_TASKS"
+raw = os.environ.get(PYINFRA_MANAGER_TASK_ENV)
+selected = set(raw.split(",")) if raw is not None else set(PYINFRA_MANAGER_TASKS)
+if not selected or not selected <= set(PYINFRA_MANAGER_TASKS):
+    raise ValueError("Unsupported task selection")
+
+# Perform shared initialization here, before dispatching selected tasks.
+for task in PYINFRA_MANAGER_TASKS:
+    if task in selected:
+        local.include(task)
+```
+
+Without a task declaration, the manager supports full deployments and shows
+statically discovered includes as informational entries. Full deployments clear
+inherited manager task-selection variables.
+
 ## Settings and backups
 
 Settings discovers literal values in Python files under `group_data/` and `host_data/` in the project root and selected inventory's directory. Separate files are shown independently. Examples provide defaults; missing or computed settings are not automatically inserted into existing files. Computed, conditional, ambiguous and unsupported settings are shown as read-only names with no values, and ordinary annotated literal assignments can be edited. The backend rejects write requests for read-only entries. Obvious credential names and values are excluded, but heuristic detection cannot identify every possible secret.

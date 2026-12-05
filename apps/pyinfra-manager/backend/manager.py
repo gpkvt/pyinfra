@@ -716,10 +716,25 @@ def describe_task(relative):
 def project_analysis():
     """Analyze the entrypoint, explicit task declarations and literal dependencies."""
     entrypoint = project_entrypoints(("deployment",))["deployment"]
-    tree = ast.parse((ROOT / entrypoint).read_text(encoding="utf-8"), filename=entrypoint)
-    declared = selection_paths(entrypoint, tree)
+    try:
+        tree = ast.parse((ROOT / entrypoint).read_text(encoding="utf-8"), filename=entrypoint)
+    except (OSError, UnicodeError, SyntaxError):
+        # The graph analyzer reports parse failures as diagnostics.
+        analysis = project_dependencies(ROOT, {entrypoint})
+        analysis["declared_tasks"] = {}
+        return analysis
+    warning = ""
+    try:
+        declared = selection_paths(entrypoint, tree)
+        if declared:
+            selection_environment(tree)
+    except ManagerError as error:
+        declared = set()
+        warning = str(error)
     analysis = project_dependencies(ROOT, {entrypoint, *declared})
     analysis["declared_tasks"] = {entrypoint: sorted(declared)} if declared else {}
+    if warning:
+        analysis["warnings"].setdefault(entrypoint, []).append(warning)
     return analysis
 
 
