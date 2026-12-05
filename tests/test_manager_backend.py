@@ -353,3 +353,38 @@ def test_generic_settings_and_inventory(monkeypatch, tmp_path):
     assert manager.save_settings([edit])
     assert target.read_text(encoding="utf-8") == source.replace("1.5", "2.5")
     assert not manager.save_settings([dict(edit, expected=2.5)])
+
+
+def test_generic_metadata_only_changes_discovered_settings(monkeypatch, tmp_path):
+    monkeypatch.setattr(manager, "ROOT", tmp_path)
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    data = tmp_path / "group_data"
+    data.mkdir()
+    target = data / "all.py"
+    target.write_text("mode = 'safe'\npassword = 'synthetic-secret-471'\n", encoding="utf-8")
+    (tmp_path / "pyinfra-manager.json").write_text(
+        '{"group_data/all.py:mode": {"label": "Mode", "choices": ["safe", "fast"]},'
+        '"group_data/all.py:password": {"label": "Password"}}', encoding="utf-8",
+    )
+    row, = manager.setting_catalog()
+    assert row["kind"] == "choice"
+    assert row["label"] == "Mode"
+    assert row["choices"] == ["safe", "fast"]
+    assert "synthetic-secret-471" not in repr(row)
+    edit = {"id": row["id"], "expected": "safe", "present": True, "value": "invalid"}
+    with pytest.raises(manager.ManagerError):
+        manager.save_settings([edit])
+    assert manager.save_settings([dict(edit, value="fast")])
+    assert target.read_text(encoding="utf-8").startswith("mode = 'fast'")
+
+
+def test_generic_task_discovery_does_not_import_project_helpers(monkeypatch, tmp_path):
+    monkeypatch.setattr(manager, "ROOT", tmp_path)
+    (tmp_path / "deploy.py").write_text("local.include('setup.py')\n", encoding="utf-8")
+    (tmp_path / "setup.py").write_text('"""Setup."""\nraise RuntimeError("never execute")\n', encoding="utf-8")
+    helper = tmp_path / "helpers"
+    helper.mkdir()
+    (helper / "task_selection.py").write_text("raise RuntimeError('never import')\n", encoding="utf-8")
+    task, = manager.discover_tasks()
+    assert task["path"] == "setup.py"
+    assert not task["selectable"]

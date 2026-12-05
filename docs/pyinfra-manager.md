@@ -40,6 +40,20 @@ and group filtering, selected-only view and selecting all matching hosts across
 pages. Confirmation shows the exact selected names in a bounded scroll area.
 The backend validates these explicit names again before deployment.
 
+## Optional project metadata
+
+A project may provide `pyinfra-manager.json` in its root. Keys are discovered setting
+IDs (for example `group_data/all.py:mode`), and values may provide `label`,
+`group`, `description` and a string array `choices` for text settings.
+Metadata cannot expose excluded credential settings or enable computed settings.
+Choices are checked before saving. No metadata file is required.
+
+The manager discovers literal task includes without importing project modules.
+Projects without the toolkit's partial-deployment protocol run their complete
+deployment entrypoint. This preserves project initialization and dependencies.
+The vault controls are available only when the project provides the existing
+vault helper.
+
 ## Local backend
 
 The Python backend is also usable independently:

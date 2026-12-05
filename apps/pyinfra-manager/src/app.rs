@@ -87,7 +87,7 @@ impl Page {
             Self::Overview => &["overview"],
             Self::Deploy => &["catalog", "targets"],
             Self::Settings => &["settings-catalog", "config-files"],
-            Self::Secrets => &["vault-status"],
+            Self::Secrets => &["vault-capabilities"],
         }
     }
 }
@@ -1031,12 +1031,13 @@ impl cosmic::Application for AppModel {
             }
             Page::Secrets => {
                 body = body.push(widget::text::title2("Encrypted secrets"));
+                let supported = self.vault["supported"].as_bool() == Some(true);
                 let encrypted = self.vault["encrypted"].as_bool();
                 let plaintext = self.vault["plaintext"].as_bool();
-                body = body.push(widget::text(if plaintext == Some(true) { "Plaintext secrets detected. Resolve this before editing." } else if encrypted == Some(true) { "Encrypted vault available" } else if encrypted == Some(false) { "No encrypted vault found" } else { "Vault status unavailable" }))
+                body = body.push(widget::text(if !supported { "This project does not provide a vault integration." } else if plaintext == Some(true) { "Plaintext secrets detected. Resolve this before editing." } else if encrypted == Some(true) { "Encrypted vault available" } else if encrypted == Some(false) { "No encrypted vault found" } else { "Vault status unavailable" }))
                     .push(widget::text("Editing uses GPG in a separate terminal. Opening this page never decrypts secrets."))
-                    .push(widget::button::suggested("Edit vault").on_press_maybe((!busy && encrypted == Some(true) && plaintext == Some(false)).then_some(Message::VaultEdit)))
-                    .push(widget::button::standard("Create vault").on_press_maybe((!busy && encrypted == Some(false) && plaintext == Some(false)).then_some(Message::VaultCreate)));
+                    .push(widget::button::suggested("Edit vault").on_press_maybe((!busy && supported && encrypted == Some(true) && plaintext == Some(false)).then_some(Message::VaultEdit)))
+                    .push(widget::button::standard("Create vault").on_press_maybe((!busy && supported && encrypted == Some(false) && plaintext == Some(false)).then_some(Message::VaultCreate)));
             }
         }
         if busy {

@@ -20,8 +20,6 @@ import time
 from zoneinfo import available_timezones
 
 ROOT = Path(os.environ["PYINFRA_MANAGER_PROJECT"]).resolve() if "PYINFRA_MANAGER_PROJECT" in os.environ else Path(__file__).resolve().parents[3]
-if "__file__" in globals() and str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
 CONFIG_FILES = {
     "local": ("group_data/@local.py.example", "group_data/@local.py"),
     "workstation": ("group_data/workstation.py.example", "group_data/workstation.py"),
@@ -282,9 +280,43 @@ def discover_literal_settings(source, scope):
     return result
 
 
+def settings_metadata():
+    """Optional data-only presentation hints; never authorize additional settings."""
+    path = ROOT / "pyinfra-manager.json"
+    if not path.is_file():
+        return {}
+    if path.is_symlink():
+        raise ManagerError("Refusing symlinked Manager metadata")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ManagerError("Manager metadata must be an object keyed by setting ID")
+    return data
+
+
+def apply_setting_metadata(spec, metadata):
+    """Apply validated display hints and literal choices to discovered settings."""
+    hints = metadata.get(spec["id"], {})
+    if not isinstance(hints, dict):
+        raise ManagerError("Invalid metadata for discovered setting")
+    for field in ("label", "group", "description"):
+        if field in hints:
+            if not isinstance(hints[field], str):
+                raise ManagerError("Setting metadata labels must be strings")
+            spec[field] = hints[field]
+    if "choices" in hints:
+        choices = hints["choices"]
+        if spec["kind"] != "text" or not isinstance(choices, list) or not choices or not all(
+            isinstance(value, str) and literal_kind(value) == "text" for value in choices
+        ):
+            raise ManagerError("Metadata choices must be a nonempty string list for a text setting")
+        spec["choices"] = choices
+    return spec
+
+
 def settings_schema():
     """Infer settings from actual data and example files; examples supply defaults."""
     result = []
+    metadata = settings_metadata()
     for scope, (example, _) in config_files().items():
         path = _safe_config_path(scope)
         template = ROOT / example
@@ -296,7 +328,7 @@ def settings_schema():
                 spec["description"] = spec["description"] or defaults[name]["description"]
         # Do not infer missing settings inside existing files: adding them could enable
         # features or override inherited data. Examples remain visible for absent files.
-        result.extend((current if path.is_file() else defaults).values())
+        result.extend(apply_setting_metadata(spec, metadata) for spec in (current if path.is_file() else defaults).values())
     return result
 
 
@@ -321,7 +353,7 @@ def system_choices(spec):
         return sorted(available_timezones())
     if spec["path"] == "locale":
         return supported_locales()
-    return None
+    return spec.get("choices") or None
 
 
 def setting_node(tree, path):
@@ -506,8 +538,8 @@ def edit_vault(create: bool = False) -> dict[str, bool]:
     if terminal is None:
         raise ManagerError("COSMIC Terminal is required for interactive vault editing")
     helper = ROOT / "files/scripts/gpg-vault"
-    if not helper.is_file():
-        raise ManagerError("Vault helper is missing")
+    if not helper.is_file() or not helper.resolve().is_relative_to(ROOT):
+        raise ManagerError("Vault helper is missing or outside the project")
     # Do not capture terminal output or pass decrypted values through the manager.
     # The terminal is intentionally detached; the manager must not wait for it.
     subprocess.Popen(  # pylint: disable=consider-using-with
@@ -526,14 +558,23 @@ def _is_include(call: ast.Call) -> bool:
     )
 
 
+def toolkit_task_support():
+    """Recognize the toolkit's explicit task-selection protocol without importing it."""
+    tree = ast.parse((ROOT / "deploy.py").read_text(encoding="utf-8"))
+    return any(isinstance(node, ast.Name) and node.id == "include_selected" for node in ast.walk(tree))
+
+
 def selectable_tasks() -> set[str]:
-    """Use the same static entrypoint discovery as deploy.py."""
-    if (ROOT / "helpers/task_selection.py").is_file() and (ROOT / "apps/pyinfra-manager/backend/manager.py").is_file():
-        if str(ROOT) not in sys.path:
-            sys.path.insert(0, str(ROOT))
-        from helpers.task_selection import selectable_tasks as discover  # pylint: disable=import-outside-toplevel
-        return discover(ROOT)
-    return _literal_includes(ast.parse((ROOT / "deploy.py").read_text(encoding="utf-8")))
+    """Inspect literal entrypoints and known toolkit dispatchers without running code."""
+    tree = ast.parse((ROOT / "deploy.py").read_text(encoding="utf-8"))
+    paths = _literal_includes(tree)
+    if toolkit_task_support():
+        paths.update(_workstation_task_paths(tree))
+        for relative in ("tasks/docker_container.py", "tasks/workstation/cosmic/deploy.py"):
+            path = ROOT / relative
+            if path.is_file() and path.resolve().is_relative_to(ROOT):
+                paths.update(_literal_includes(ast.parse(path.read_text(encoding="utf-8"))))
+    return paths
 
 
 def _literal_includes(tree: ast.AST) -> set[str]:
@@ -595,7 +636,7 @@ def discover_tasks() -> list[dict[str, object]]:
         if not relative.endswith(".py") or Path(relative).is_absolute() or ".." in Path(relative).parts:
             continue
         path = ROOT / relative
-        if not path.is_file():
+        if not path.is_file() or not path.resolve().is_relative_to(ROOT):
             continue
         if relative in core:
             group = "Core"
@@ -611,7 +652,7 @@ def discover_tasks() -> list[dict[str, object]]:
             "group": group,
             "included_by_default": relative in default_includes,
             "entrypoint": True,
-            "selectable": (ROOT / "helpers/task_selection.py").is_file(),
+            "selectable": toolkit_task_support(),
             "description": (ast.get_docstring(ast.parse(path.read_text(encoding="utf-8"))) or "").split("\n\n", 1)[0].replace("\n", " "),
         })
     return tasks
@@ -719,7 +760,7 @@ def run_deployment(host: str | list[str], apply: bool = False, tasks: list[str] 
     if tasks is not None:
         if not tasks or not set(tasks) <= selectable_tasks():
             raise ManagerError("Unsupported partial deployment task")
-        if not (ROOT / "helpers/task_selection.py").is_file():
+        if not toolkit_task_support():
             raise ManagerError("This project does not support independent task execution; choose all configured tasks")
         env["PYINFRA_TOOLKIT_TASKS"] = ",".join(sorted(set(tasks)))
     if apply:
@@ -760,6 +801,7 @@ def main() -> int:
     sub.add_parser("hosts")
     sub.add_parser("targets")
     sub.add_parser("vault-status")
+    sub.add_parser("vault-capabilities")
     sub.add_parser("vault-edit")
     sub.add_parser("vault-create")
     sub.add_parser("scalar-settings")
@@ -808,6 +850,9 @@ def main() -> int:
             result = {"changed": edit_scalar_setting(args.name, args.value)}
         elif args.action == "vault-status":
             result = vault_status()
+        elif args.action == "vault-capabilities":
+            helper = ROOT / "files/scripts/gpg-vault"
+            result = dict(vault_status(), supported=helper.is_file() and helper.resolve().is_relative_to(ROOT))
         elif args.action in ("vault-edit", "vault-create"):
             result = edit_vault(create=args.action == "vault-create")
         elif args.action == "targets":
