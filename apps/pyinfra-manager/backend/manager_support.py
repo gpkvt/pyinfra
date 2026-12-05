@@ -8,7 +8,6 @@ import os
 from pathlib import Path
 import re
 import shutil
-import subprocess
 import tempfile
 import time
 import urllib.request
@@ -333,6 +332,7 @@ def save_ai_preferences(model):
         if path.stat().st_uid != os.getuid() or path.stat().st_mode & 0o077:
             raise ValueError("Unsafe AI preference permissions")
         if path.read_text(encoding="utf-8") == source:
+            stop_server(unless_model=model or None)
             return {"changed": False}
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     fd, temporary = tempfile.mkstemp(prefix=".ai-", dir=path.parent)
@@ -344,7 +344,7 @@ def save_ai_preferences(model):
         os.replace(temporary, path)
     finally:
         Path(temporary).unlink(missing_ok=True)
-    stop_server()
+    stop_server(unless_model=model or None)
     return {"changed": True}
 
 

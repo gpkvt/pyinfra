@@ -88,6 +88,9 @@ impl Worker {
     }
 
     async fn stop(mut self) {
+        if self.child.try_wait().ok().flatten().is_some() {
+            return;
+        }
         if let Some(pid) = self.child.id() {
             let group = format!("-{pid}");
             let _ = Command::new("/bin/kill")
@@ -126,7 +129,10 @@ pub async fn request(
         *slot = Some(Worker::start()?);
     }
     let outcome = {
-        let running = slot.as_mut().unwrap().exchange(&payload);
+        let running = slot
+            .as_mut()
+            .ok_or("Local AI worker unavailable")?
+            .exchange(&payload);
         tokio::pin!(running);
         if let Some(mut cancel) = cancel {
             tokio::select! {
@@ -164,5 +170,29 @@ pub async fn request(
                 _ => Err("Local AI operation cancelled. Completed descriptions remain cached.".into()),
             }
         }
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_explicit_ai_actions_use_the_persistent_worker() {
+        for action in [
+            "ai-setup-test",
+            "ai-setup-save",
+            "generate-description",
+            "project-advice",
+            "explain-deployment",
+            "describe-task",
+        ] {
+            assert!(handles(&[action.into()]));
+        }
+        for action in ["settings-catalog", "catalog", "model-status", "run", "vault-edit"] {
+            assert!(!handles(&[action.into()]));
+        }
+        assert!(!handles(&[]));
     }
 }

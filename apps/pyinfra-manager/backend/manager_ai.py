@@ -138,7 +138,7 @@ class LocalServer:
         while time.monotonic() < deadline:
             self.check_process()
             try:
-                status, value = self.request("GET", "/health", None, min(1, deadline - time.monotonic()))
+                status, value = self.request("GET", "/health", None, max(0.001, min(1, deadline - time.monotonic())))
             except (OSError, http.client.HTTPException):
                 pass
             else:
@@ -167,7 +167,7 @@ class LocalServer:
                 raise ServerError("engine-error", f"Local inference returned HTTP {status}. "
                                   "Check the selected model and llama.cpp server compatibility.")
             return completion_content(value)
-        except (TimeoutError, socket.timeout):
+        except TimeoutError:
             self.close()
             raise ServerError("timeout", "Local inference exceeded 90 seconds.") from None
         except (OSError, http.client.HTTPException):
@@ -205,9 +205,10 @@ def request_completion(executable, model, prompt, tokens, identity):
     return SERVER.complete(executable, model, prompt, tokens, identity)
 
 
-def stop_server():
-    """Unload the current model, if one is active."""
-    SERVER.close()
+def stop_server(unless_model=None):
+    """Unload the current model, except when saving the already tested model."""
+    if unless_model is None or SERVER.identity is None or SERVER.identity[0] != unless_model:
+        SERVER.close()
 
 
 def ai_worker(parent, handler):

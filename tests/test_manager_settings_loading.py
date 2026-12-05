@@ -1,6 +1,4 @@
 """Regression coverage for independent and resilient settings discovery."""
-import ast
-
 import pytest
 
 import manager
@@ -28,7 +26,6 @@ def test_ai_catalog_accepts_keyword_dictionary_keys(monkeypatch, data_directory)
     calls = []
 
     def describe(expression, subject, cache_only):
-        ast.parse(expression)
         assert subject == "configuration setting"
         assert cache_only
         calls.append(expression)
@@ -39,7 +36,8 @@ def test_ai_catalog_accepts_keyword_dictionary_keys(monkeypatch, data_directory)
     assert rows["proton.pass"]["value"] is True
     assert rows["proton.class"]["value"] == "test"
     assert rows["proton.vpn"]["description"] == "AI suggestion: Optional feature"
-    assert calls == ["proton.vpn"]
+    assert calls == ["proton.pass", "proton.vpn", "proton.class"]
+    assert all(row["description"] == "AI suggestion: Optional feature" for row in rows.values())
     assert path.read_text(encoding="utf-8") == source
 
 
@@ -98,7 +96,7 @@ def test_keyword_regression_with_real_ai_context(monkeypatch, data_directory):
 
     def advice(prompt, cache_only=False):
         assert cache_only
-        assert "vpn" in prompt
+        assert '"proton.pass"' in prompt or '"proton.vpn"' in prompt
         return {"status": "not-cached", "description": ""}
 
     monkeypatch.setattr(manager_support, "local_advice", advice)
@@ -138,5 +136,71 @@ def test_description_generation_propagates_safe_failure_detail(monkeypatch, data
     monkeypatch.setattr(manager, "local_description", describe)
     assert manager.description_catalog("settings", cache_only=False, report_status=True) == {
         "description_catalog": True, "status": "invalid-output",
+        "generated": 0, "cached": 0, "failed": 1, "skipped": 0,
         "detail": "Generated answer has 501 characters; limit is 500",
     }
+
+
+def test_generate_all_missing_descriptions_resumes_and_preserves_documentation(monkeypatch, data_directory):
+    """One explicit action attempts every eligible item, not just the first."""
+    target = data_directory / "node.py"
+    source = "documented = True  # Real documentation\nservice = {'pass': True, 'test-key': False, 'retry': 3}\n"
+    target.write_text(source, encoding="utf-8")
+    cache = {}
+    attempted = []
+    failures = {"service.retry"}
+
+    def describe(path, subject, cache_only=False):
+        assert subject == "configuration setting"
+        if path in cache:
+            return {"status": "cached", "description": cache[path]}
+        if cache_only:
+            return {"status": "not-cached", "description": ""}
+        attempted.append(path)
+        if path in failures:
+            return {"status": "invalid-output", "description": "", "detail": "No generated answer"}
+        cache[path] = "Generated description"
+        return {"status": "generated", "description": cache[path]}
+
+    monkeypatch.setattr(manager, "local_description", describe)
+    assert manager.description_catalog("settings", cache_only=False, report_status=True) == {
+        "description_catalog": True, "status": "partial", "generated": 2,
+        "cached": 0, "failed": 1, "skipped": 0, "detail": "No generated answer",
+    }
+    assert attempted == ["service.pass", "service.test-key", "service.retry"]
+    failures.clear()
+    result = manager.description_catalog("settings", cache_only=False, report_status=True)
+    assert result["generated"] == 1 and result["cached"] == 2 and result["failed"] == 0
+    assert attempted[-1] == "service.retry" and len(attempted) == 4
+    rows = {row["path"]: row for row in manager.description_catalog("settings")}
+    assert rows["documented"]["description"] == "Real documentation"
+    assert all(rows[name]["description"].startswith("AI suggestion:") for name in cache)
+    assert target.read_text(encoding="utf-8") == source
+    result = manager.description_catalog("settings", cache_only=False, report_status=True)
+    assert result["status"] == "complete" and result["cached"] == 3
+    assert len(attempted) == 4
+
+
+def test_batch_continues_after_bad_answer_but_stops_after_engine_failure(monkeypatch, data_directory):
+    """Do not restart a broken engine for every remaining setting."""
+    (data_directory / "node.py").write_text("one = True\ntwo = True\nthree = True\nfour = True\n", encoding="utf-8")
+    attempted = []
+
+    def describe(path, subject, cache_only=False):
+        assert subject == "configuration setting"
+        if cache_only:
+            return {"status": "not-cached", "description": ""}
+        attempted.append(path)
+        if path == "one":
+            return {"status": "invalid-output", "description": ""}
+        if path == "two":
+            return {"status": "generated", "description": "Good answer"}
+        if path == "three":
+            return {"status": "engine-error", "description": ""}
+        pytest.fail("unexpected generation after engine failure")
+
+    monkeypatch.setattr(manager, "local_description", describe)
+    result = manager.description_catalog("settings", cache_only=False, report_status=True)
+    assert result["status"] == "partial"
+    assert result["generated"] == 1 and result["failed"] == 3
+    assert attempted == ["one", "two", "three"]
