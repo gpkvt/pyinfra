@@ -613,6 +613,18 @@ fn advice_result(value: &Value) -> String {
     }
 }
 
+fn save_feedback(
+    value: &Value,
+    changed: &'static str,
+    unchanged: &'static str,
+) -> Result<&'static str, &'static str> {
+    match value["changed"].as_bool() {
+        Some(true) => Ok(changed),
+        Some(false) => Ok(unchanged),
+        None => Err("Missing save change status; reload before retrying."),
+    }
+}
+
 fn deployment_result(value: &Value) -> Result<String, String> {
     let returncode = value["returncode"]
         .as_i64()
@@ -2126,11 +2138,19 @@ impl cosmic::Application for AppModel {
                             self.ai_setup_feedback.push_str(detail);
                         }
                     }
-                    Ok(_) => {
-                        self.ai_setup_step = None;
-                        self.feedback
-                            .set(Page::Overview, "AI preferences saved.".into());
-                        return self.reload();
+                    Ok(value) => {
+                        match save_feedback(
+                            &value,
+                            "AI preferences saved.",
+                            "AI preferences unchanged.",
+                        ) {
+                            Ok(message) => {
+                                self.ai_setup_step = None;
+                                self.feedback.set(Page::Overview, message.into());
+                                return self.reload();
+                            }
+                            Err(error) => self.ai_setup_feedback = error.into(),
+                        }
                     }
                     Err(error) => self.ai_setup_feedback = error,
                 }
@@ -2412,11 +2432,25 @@ impl cosmic::Application for AppModel {
                 }
                 match result {
                     Ok(value) if save => {
-                        self.vault_session.revision =
-                            value.0["revision"].as_str().unwrap_or("").into();
+                        let message =
+                            match save_feedback(&value.0, "Vault saved.", "Vault unchanged.") {
+                                Ok(message) => message,
+                                Err(error) => {
+                                    self.feedback.set(Page::Secrets, error.into());
+                                    return Task::none();
+                                }
+                            };
+                        let Some(revision) = value.0["revision"].as_str() else {
+                            self.feedback.set(
+                                Page::Secrets,
+                                "Missing vault revision; lock and unlock again.".into(),
+                            );
+                            return Task::none();
+                        };
+                        self.vault_session.revision = revision.into();
                         self.vault_session.dirty = false;
                         self.vault_session.mark_saved();
-                        self.feedback.set(Page::Secrets, "Vault saved.".into());
+                        self.feedback.set(Page::Secrets, message.into());
                     }
                     Ok(value) => {
                         if let Err(error) = self.vault_session.accept_unlock(value.0) {
@@ -2663,6 +2697,33 @@ mod tests {
         );
         assert!(!marker.exists());
         std::fs::remove_dir_all(directory).expect("remove test directory");
+    }
+
+    #[test]
+    fn save_feedback_distinguishes_changes_from_noops_and_invalid_results() {
+        let changed = serde_json::json!({"changed": true});
+        let unchanged = serde_json::json!({"changed": false});
+        assert_eq!(
+            save_feedback(&changed, "Vault saved.", "Vault unchanged."),
+            Ok("Vault saved.")
+        );
+        assert_eq!(
+            save_feedback(
+                &unchanged,
+                "AI preferences saved.",
+                "AI preferences unchanged."
+            ),
+            Ok("AI preferences unchanged.")
+        );
+        assert!(save_feedback(&Value::Null, "Saved", "Unchanged").is_err());
+        assert!(
+            save_feedback(
+                &serde_json::json!({"changed": "true"}),
+                "Saved",
+                "Unchanged"
+            )
+            .is_err()
+        );
     }
 
     #[test]
