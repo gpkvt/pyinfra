@@ -14,7 +14,7 @@ Pyinfra Manager is a native COSMIC desktop front end for pyinfra projects. It de
    the executable's parent directories. You can also enter a project directory
    directly in the path field. A project must have supported inventory and deployment entrypoints (see below). The backend is embedded in the executable. Enter optional inventory and deployment Python paths relative to the project root (or absolute paths within it). Leave them empty for conventional discovery. The last project and each project's entrypoint preferences are remembered; the old plain-text preference is migrated when saved.
 2. Open **Deploy**; the catalog loads automatically. It includes literal includes from
-   the selected deployment file. Projects opt in to task selection by declaring a literal PYINFRA_MANAGER_TASKS list or tuple of relative Python paths in the deployment entrypoint. The project must honor the comma-separated PYINFRA_TOOLKIT_TASKS environment variable and validate selections at runtime. Internal helpers and manual utilities are excluded.
+   the selected deployment file. Projects opt in to task selection by declaring a literal PYINFRA_MANAGER_TASKS list or tuple of relative Python paths in the deployment entrypoint. The project must honor a comma-separated selection environment variable and validate selections at runtime. New projects should declare `PYINFRA_MANAGER_TASK_ENV = "PYINFRA_MANAGER_SELECTED_TASKS"`; omitting the declaration retains the existing `PYINFRA_TOOLKIT_TASKS` interface. Internal helpers and manual utilities are excluded.
 3. Open **Settings** to edit discovered host and group data files. The app can
    open a selected file with the desktop's configured editor.
 4. Use **Validate configuration** after editing. Validation parses Python
@@ -22,7 +22,7 @@ Pyinfra Manager is a native COSMIC desktop front end for pyinfra projects. It de
 5. Select one or more enabled hosts under **Deploy** and review **Preview (dry-run)** output.
    Applying changes is a separate two-step action.
 
-The Deploy page supports selecting one or more independently supported tasks from a grouped popup picker with an integrated search and immediately visible results. Preview passes pyinfra's `--dry` flag and apply requires confirmation on Deploy. Arbitrary project Python can run during pyinfra preparation, so only preview trusted projects; Manager cannot guarantee that third-party Python has no side effects. All configured tasks is the default for a newly opened project; choosing individual tasks switches to partial deployment. Configuration gates and initialization remain in effect. Docker services use the existing dispatcher and configured Docker/Sablier prerequisites. Partial runs exclude cleanup unless explicitly selected, and exclude manual bookmark synchronization; unconfigured services remain gated. The catalog marks supported paths with `selectable`.
+The Deploy page supports selecting one or more independently supported tasks from a grouped popup picker with an integrated search and immediately visible results. Preview passes pyinfra's `--dry` flag and apply requires confirmation on Deploy. Arbitrary project Python can run during pyinfra preparation, so only preview trusted projects; Manager cannot guarantee that third-party Python has no side effects. All configured tasks is the default for a newly opened project; choosing individual tasks switches to partial deployment. The project owns configuration gates, initialization and prerequisite handling. In pyinfra-toolkit, Docker services use the existing dispatcher and configured Docker/Sablier prerequisites. Partial runs exclude cleanup unless explicitly selected and exclude manual bookmark synchronization; unconfigured services remain gated. The catalog marks supported paths with `selectable`.
 
 Inventory groups are discovered from literal host lists (including host/options
 tuples) and simple dictionary-items comprehensions with an optional literal disabled-host exclusion without executing
@@ -58,6 +58,31 @@ Use repeated `--task tasks/system.py` arguments to select supported entrypoints.
 The deployment command is a dry-run by default. The `--apply` flag is required
 to make changes.
 
+For an independent project that wants partial deployment, its entrypoint can
+expose the following explicit contract. The listed files must exist inside the
+project. The project remains responsible for prerequisites and configuration gates.
+
+```python
+import os
+from pyinfra import local
+
+PYINFRA_MANAGER_TASKS = ("tasks/setup.py", "tasks/services.py")
+PYINFRA_MANAGER_TASK_ENV = "PYINFRA_MANAGER_SELECTED_TASKS"
+raw = os.environ.get(PYINFRA_MANAGER_TASK_ENV)
+selected = set(raw.split(",")) if raw is not None else set(PYINFRA_MANAGER_TASKS)
+if not selected or not selected <= set(PYINFRA_MANAGER_TASKS):
+    raise ValueError("Unsupported task selection")
+
+# Perform shared initialization here, before dispatching selected tasks.
+for task in PYINFRA_MANAGER_TASKS:
+    if task in selected:
+        local.include(task)
+```
+
+Without a task declaration, the manager supports full deployments and shows
+statically discovered includes as informational entries. Full deployments clear
+inherited manager task-selection variables.
+
 ## Settings and backups
 
 Settings discovers literal values in Python files under `group_data/` and `host_data/` in the project root and selected inventory's directory. Separate files are shown independently. Examples provide defaults; missing or computed settings are not automatically inserted into existing files. Computed, conditional, ambiguous and unsupported settings are shown as read-only names with no values, and ordinary annotated literal assignments can be edited. The backend rejects write requests for read-only entries. Obvious credential names and values are excluded, but heuristic detection cannot identify every possible secret.
@@ -87,7 +112,7 @@ Git. Deployment output may contain sensitive host details and is kept local.
 ## Safety model
 
 - Dry-run is the default; applying changes requires an explicit second action. Static discovery does not execute project Python, but pyinfra preview does; only run trusted projects.
-- Only hosts discovered from supported literal inventory groups or the toolkit enabled-host mapping are accepted.
+- Only hosts discovered from supported literal inventory groups or supported dictionary comprehensions are accepted.
   Select individual hosts, inventory groups or All enabled hosts; an empty selection cannot run.
   All requested hosts are validated again before execution.
 - Configuration file paths are allowlisted; symlinked config files and a
@@ -174,9 +199,9 @@ The Secrets page supports integrated editing of an existing symmetric GPG vault 
 
 - Choose **Never cache**, **Lock after inactivity** (15 minutes by default; selectable 5, 15, 30 or 60 minutes), or **Until exit**. Never cache requires the passphrase again for each save and locks when leaving the Secrets page.
 - Enter the passphrase and select **Unlock** to edit the complete native JSON document in a multiline editor. All values are visible while unlocked. Edit nested objects, lists and values directly.
-- **Save encrypted vault** validates JSON and the original encrypted revision before replacing the ciphertext. Integrated saves and the bundled external helper coordinate with a nonblocking directory lock; independent tools that ignore it are only checked by ciphertext revision. No plaintext file is written by the integrated editor. Unchanged saves do not rewrite the vault.
+- **Save encrypted vault** validates JSON and the original encrypted revision before replacing the ciphertext. Integrated saves and the bundled external helper coordinate with a nonblocking directory lock; independent tools that ignore it are only checked by ciphertext revision. No plaintext file is written by the integrated editor. External editing temporarily writes a private file in the user's runtime directory and removes it when the editor returns. Unchanged saves do not rewrite the vault.
 - **Lock** asks before discarding unsaved edits and releases decrypted state and the passphrase. Automatic locking discards unsaved edits too. Switching projects and opening an external editor ask before discarding edits and lock the vault.
-- At the bottom of the page, **Edit externally** or **Create vault externally** uses the existing gpg-vault helper in COSMIC Terminal, independently of Manager's cache. External editing clears integrated state first. Reopen the Secrets page after the terminal closes; opening a terminal is not proof of a save.
+- At the bottom of the page, **Edit externally** or **Create vault externally** uses the embedded vault helper in COSMIC Terminal, independently of Manager's cache. External editing clears integrated state first. Reopen the Secrets page after the terminal closes; opening a terminal is not proof of a save.
 
 The integrated editor requires GnuPG with loopback pinentry support. Its passphrase is sent through a private pipe, never command-line arguments, logs, preferences or AI prompts. GPG symmetric-key caching is disabled for this workflow. Manager overwrites owned passphrase and value buffers before release on a best-effort basis. Copies in the operating system, Python, GPG and GUI toolkit are not guaranteed to be securely erased; use the external workflow if process-memory exposure is unacceptable. Existing plaintext and symlinked vault files are refused.
 
@@ -366,11 +391,13 @@ Alternative conventional entrypoints are supported: `hosts.py` for inventory,
 ambiguous alternatives are rejected unless explicitly selected. For standalone backend use, set `PYINFRA_MANAGER_PROJECT` to the project root and `PYINFRA_MANAGER_INVENTORY` / `PYINFRA_MANAGER_DEPLOYMENT` to the chosen Python paths. Paths escaping the project (including symlinks) are rejected. Discovery never imports project Python. Projects without `group_data/`, `host_data/` or `tasks/` can use full deployment; the corresponding settings and task lists remain empty. Dynamic inventories that cannot be discovered statically require the pyinfra CLI. Literal disabled-host declarations are respected; an unresolved disabled-host declaration blocks deployment selection. Independent task selection requires the explicit project task selection contract. The bundled vault editor does not require toolkit scripts.
 
 The read-only `project-analysis` command starts at the selected deployment
-entrypoint, follows literal Python includes recursively (including file-relative
-`./` paths), and avoids cycles and external files. It reports direct literal
+entrypoint and any explicitly declared selectable tasks. It follows literal Python
+includes recursively (including file-relative `./` paths), and avoids cycles and
+external files. Explicit task declarations are shown separately from observed include edges.
+The toolkit test suite checks that its task declaration exactly matches its orchestration. It reports direct literal
 `host.data` references separately from conservative module-level alias
 inferences. Unresolved computed keys, dynamic or missing includes, and source
-parse failures are reported without executing code. Overview displays the
+parse failures are reported without executing code. Diagnostics displays the
 analysis, Settings shows matching configuration references, and the task picker
 shows literal includes. Missing references do not prove that a setting is unused;
 runtime dependencies and arbitrary aliases are not resolved. Results never

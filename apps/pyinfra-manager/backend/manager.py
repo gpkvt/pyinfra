@@ -451,13 +451,27 @@ def selection_paths(deployment, tree):
         if not isinstance(name, str) or not name or "," in name or not name.isprintable():
             raise ManagerError("Invalid project task selection path")
         path = Path(name)
-        if path.is_absolute() or ".." in path.parts or path.suffix != ".py" or name == deployment:
+        if path.is_absolute() or ".." in path.parts or path.suffix != ".py" or path == Path(deployment):
             raise ManagerError("Invalid project task selection path")
         target = ROOT / path
         if not target.is_file() or target.resolve() != target.absolute():
             raise ManagerError("Missing or redirected project task selection path")
         result.add(path.as_posix())
     return result
+
+
+def selection_environment(tree):
+    """Support the generic selection variable and the documented legacy contract."""
+    declarations = assignment_index(tree)
+    if "PYINFRA_MANAGER_TASK_ENV" not in declarations:
+        return "PYINFRA_TOOLKIT_TASKS"
+    try:
+        name = ast.literal_eval(single_assignment_value(declarations["PYINFRA_MANAGER_TASK_ENV"]))
+    except (ValueError, TypeError) as error:
+        raise ManagerError("Invalid project task selection environment") from error
+    if name not in ("PYINFRA_MANAGER_SELECTED_TASKS", "PYINFRA_TOOLKIT_TASKS"):
+        raise ManagerError("Unsupported project task selection environment")
+    return name
 
 
 def discover_tasks() -> list[dict[str, object]]:
@@ -469,6 +483,8 @@ def discover_tasks() -> list[dict[str, object]]:
     default_includes, _ = literal_dependencies(ROOT, deployment, top_level)
     graph = project_dependencies(ROOT, {deployment})["includes"]
     selectable = selection_paths(deployment, tree)
+    if selectable:
+        selection_environment(tree)
     task_paths = ({child for children in graph.values() for child in children} | selectable) - {deployment}
     for node in top_level.body:
         if isinstance(node.value, ast.Call) and node.value.args:
@@ -648,11 +664,14 @@ def run_deployment(host: str | list[str], apply: bool = False, tasks: list[str] 
         command.append("--dry")
     env = os.environ.copy()
     env.pop("PYINFRA_TOOLKIT_TASKS", None)
+    env.pop("PYINFRA_MANAGER_SELECTED_TASKS", None)
     if tasks is not None:
-        allowed = {task["path"] for task in discover_tasks() if task["selectable"]}
+        deployment = entrypoints["deployment"]
+        tree = ast.parse((ROOT / deployment).read_text(encoding="utf-8"), filename=deployment)
+        allowed = selection_paths(deployment, tree)
         if not tasks or any(not isinstance(task, str) or task not in allowed for task in tasks):
             raise ManagerError("Unsupported partial deployment task; choose supported tasks")
-        env["PYINFRA_TOOLKIT_TASKS"] = ",".join(dict.fromkeys(tasks))
+        env[selection_environment(tree)] = ",".join(dict.fromkeys(tasks))
     if apply:
         command.append("-y")
     completed = subprocess.run(
@@ -695,9 +714,28 @@ def describe_task(relative):
 
 
 def project_analysis():
-    """Report entrypoint and recursively reachable static references."""
+    """Analyze the entrypoint, explicit task declarations and literal dependencies."""
     entrypoint = project_entrypoints(("deployment",))["deployment"]
-    return project_dependencies(ROOT, {entrypoint})
+    try:
+        tree = ast.parse((ROOT / entrypoint).read_text(encoding="utf-8"), filename=entrypoint)
+    except (OSError, UnicodeError, SyntaxError):
+        # The graph analyzer reports parse failures as diagnostics.
+        analysis = project_dependencies(ROOT, {entrypoint})
+        analysis["declared_tasks"] = {}
+        return analysis
+    warning = ""
+    try:
+        declared = selection_paths(entrypoint, tree)
+        if declared:
+            selection_environment(tree)
+    except ManagerError as error:
+        declared = set()
+        warning = str(error)
+    analysis = project_dependencies(ROOT, {entrypoint, *declared})
+    analysis["declared_tasks"] = {entrypoint: sorted(declared)} if declared else {}
+    if warning:
+        analysis["warnings"].setdefault(entrypoint, []).append(warning)
+    return analysis
 
 
 def description_catalog(kind, cache_only=True, report_status=False):
