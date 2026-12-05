@@ -1307,9 +1307,10 @@ impl cosmic::Application for AppModel {
             }
             Message::OpenConfig(key, relative) => {
                 self.running = true;
-                return Task::perform(open_settings(self.checkout.clone(), key, relative), |result| {
-                    Message::Finished(Page::Settings, result)
-                })
+                return Task::perform(
+                    open_settings(self.checkout.clone(), key, relative),
+                    |result| Message::Finished(Page::Settings, result),
+                )
                 .map(cosmic::Action::App);
             }
             Message::ValidateSettings => {
