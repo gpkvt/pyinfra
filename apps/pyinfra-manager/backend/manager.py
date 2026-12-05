@@ -496,6 +496,13 @@ def project_entrypoints(roles=("inventory", "deployment")):
                         ("deployment", ("deploy.py", "deployment.py", "site.py"))):
         if role not in roles:
             continue
+        override = os.environ.get(f"PYINFRA_MANAGER_{role.upper()}")
+        if override:
+            path = ROOT / override
+            if path.suffix != ".py" or not path.is_file() or not path.resolve().is_relative_to(ROOT):
+                raise ManagerError(f"Invalid {role} entrypoint: choose a Python file inside the project")
+            result[role] = path.resolve().relative_to(ROOT).as_posix()
+            continue
         candidates = [name for name in names if (ROOT / name).is_file()
                       and (ROOT / name).resolve().is_relative_to(ROOT)]
         if names[0] in candidates:
