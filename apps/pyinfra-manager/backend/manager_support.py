@@ -1,9 +1,11 @@
-"""Local advisory description generation."""
+"""Local advisory description generation and literal configuration helpers."""
 import ast
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -64,3 +66,42 @@ def local_description(source, subject="task", cache_only=False):
         return {"status": "generated", "description": value}
     except (OSError, ValueError, subprocess.TimeoutExpired):
         return {"status": "unavailable", "description": ""}
+
+
+def sensitive_setting(path):
+    """Exclude obvious credentials and private settings from automatic editing."""
+    return any(part.startswith("_") or re.search(
+        r"password|passwd|passphrase|secret|token|credential|private.?key|api.?key|auth|cookie",
+        part, re.IGNORECASE,
+    ) for part in path.split("."))
+
+
+def literal_kind(value):
+    """Infer an editor type from a supported literal, never from executable code."""
+    if isinstance(value, bool):
+        return "boolean"
+    if isinstance(value, int):
+        return "integer"
+    if isinstance(value, float) and math.isfinite(value):
+        return "number"
+    if isinstance(value, str):
+        if re.search(r"-----BEGIN |://[^/\\s]+:[^/\\s]+@", value):
+            return None
+        return "text"
+    if isinstance(value, list) and all(isinstance(item, str) and literal_kind(item) == "text" for item in value):
+        return "list"
+    return None
+
+
+def supported_locales(path=Path("/usr/share/i18n/SUPPORTED")):
+    """Read the distribution's generatable UTF-8 locales, not just installed ones."""
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except FileNotFoundError:
+        return ["C.UTF-8"]
+    return sorted({"C.UTF-8"} | {
+        fields[0] for line in lines if len(fields := line.split()) == 2
+        and fields[1] == "UTF-8"
+        and re.fullmatch(r"[a-zA-Z0-9_@.-]+", fields[0])
+        and fields[0].upper().endswith("UTF-8")
+    })
