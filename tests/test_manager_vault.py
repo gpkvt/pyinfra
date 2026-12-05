@@ -1,7 +1,9 @@
 """Isolated tests for the integrated encrypted vault."""
 # pylint: disable=E1101
+import fcntl
 import importlib.util
 import json
+import os
 from pathlib import Path
 import shutil
 
@@ -87,3 +89,17 @@ def test_refuse_plaintext_and_symlinks(tmp_path):
     target.symlink_to(tmp_path / "missing")
     with pytest.raises(vault.VaultError):
         vault.ciphertext(tmp_path)
+
+
+def test_save_refuses_concurrent_writer(tmp_path):
+    """A competing writer must not change the vault."""
+    target = tmp_path / "secrets.json.gpg"
+    target.write_bytes(b"unchanged")
+    fd = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        with pytest.raises(vault.VaultError, match="Another vault writer"):
+            vault.save(tmp_path, "synthetic", "revision", "{}")
+        assert target.read_bytes() == b"unchanged"
+    finally:
+        os.close(fd)
