@@ -490,3 +490,33 @@ def test_deployment_analysis_does_not_invent_change_counts():
     assert result["successful"] is True
     assert result["reported_change_counts"] == []
     assert result["failure_signals"] == []
+
+
+def test_explicit_entrypoints_allow_nested_files_without_executing(monkeypatch, tmp_path):
+    monkeypatch.setattr(manager, "ROOT", tmp_path)
+    folder = tmp_path / "custom"
+    folder.mkdir()
+    (folder / "machines.py").write_text("web = ['node']\n", encoding="utf-8")
+    (folder / "operations.py").write_text("raise RuntimeError('never execute')\n", encoding="utf-8")
+    monkeypatch.setenv("PYINFRA_MANAGER_INVENTORY", "custom/machines.py")
+    monkeypatch.setenv("PYINFRA_MANAGER_DEPLOYMENT", str(folder / "operations.py"))
+    assert manager.project_entrypoints() == {
+        "inventory": "custom/machines.py", "deployment": "custom/operations.py",
+    }
+    assert manager.configured_hosts() == ["node"]
+    assert manager.discover_tasks() == []
+    monkeypatch.setenv("PYINFRA_MANAGER_DEPLOYMENT", "../outside.py")
+    with pytest.raises(manager.ManagerError, match="Invalid deployment entrypoint"):
+        manager.project_entrypoints()
+
+
+def test_explicit_entrypoints_reject_external_symlinks(monkeypatch, tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    outside = tmp_path / "outside.py"
+    outside.write_text("pass\n", encoding="utf-8")
+    (project / "link.py").symlink_to(outside)
+    monkeypatch.setattr(manager, "ROOT", project)
+    monkeypatch.setenv("PYINFRA_MANAGER_INVENTORY", "link.py")
+    with pytest.raises(manager.ManagerError, match="Invalid inventory entrypoint"):
+        manager.project_entrypoints(("inventory",))
