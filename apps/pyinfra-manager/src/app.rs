@@ -588,7 +588,7 @@ fn model_label(status: &str) -> &'static str {
     match status {
         "ready" => "Local AI model available",
         "disabled" => "Local AI disabled (optional)",
-        "unavailable" => "Configured local AI model or llama-cli unavailable",
+        "unavailable" => "Configured local AI model or llama.cpp CLI unavailable",
         _ => "Local AI availability unknown",
     }
 }
@@ -1429,9 +1429,9 @@ impl cosmic::Application for AppModel {
                     match step {
                         0 => {
                             wizard = wizard.push(widget::text(if self.ai_setup_engine {
-                                "llama-cli found on PATH."
+                                "llama cli or llama-cli found on PATH."
                             } else {
-                                "Install llama.cpp with llama-cli on PATH, then check again."
+                                "Install llama.cpp with llama or llama-cli on PATH, then check again."
                             }));
                             wizard = wizard.push(widget::text("Use a trusted distribution package or official release: https://github.com/ggml-org/llama.cpp/releases"));
                             wizard = wizard.push(widget::button::standard("Check engine again").on_press_maybe((!busy).then_some(Message::AiSetupOpen)));

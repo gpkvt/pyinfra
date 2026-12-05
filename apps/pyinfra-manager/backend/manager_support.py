@@ -41,6 +41,18 @@ def configured_model():
         return ""
 
 
+def llama_command():
+    """Resolve the current unified CLI or the older standalone executable."""
+    for name, arguments in (("llama", ("cli",)), ("llama-cli", ())):
+        executable = shutil.which(name)
+        if executable:
+            # Keep the invoked basename: multicall binaries can dispatch by argv[0].
+            path = Path(executable).absolute()
+            if path.is_file():
+                return (str(path), *arguments)
+    return ()
+
+
 def model_configuration(model_name=None):
     """Resolve the opt-in local model without touching the inference cache."""
     if model_name is None:
@@ -49,13 +61,10 @@ def model_configuration(model_name=None):
         return "disabled", None, None
     try:
         model = Path(model_name).expanduser()
-        executable = shutil.which("llama-cli")
+        executable = llama_command()
         if not model.is_absolute() or not model.is_file() or model.suffix.lower() != ".gguf" or not executable:
             return "unavailable", None, None
         model = model.resolve(strict=True)
-        executable = Path(executable).resolve(strict=True)
-        if not executable.is_file():
-            return "unavailable", None, None
     except (OSError, RuntimeError):
         return "unavailable", None, None
     return "ready", model, executable
@@ -85,10 +94,10 @@ def local_advice(prompt, cache_only=False, refresh=False, tokens=96, max_chars=5
     directory = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "pyinfra-manager" / "descriptions"
     try:
         info = model.stat()
-        executable_info = executable.stat()
+        executable_info = Path(executable[0]).stat()
         key = hashlib.sha256(json.dumps([
             prompt, tokens, max_chars, str(model), info.st_size, info.st_mtime_ns,
-            str(executable), executable_info.st_size, executable_info.st_mtime_ns,
+            executable, executable_info.st_size, executable_info.st_mtime_ns,
         ]).encode()).hexdigest()
         if directory.is_symlink():
             return {"status": "unsafe-cache", "description": ""}
@@ -108,7 +117,7 @@ def local_advice(prompt, cache_only=False, refresh=False, tokens=96, max_chars=5
         if cache_only:
             return {"status": "not-cached", "description": ""}
         completed = subprocess.run(
-            [str(executable), "-m", str(model), "-p", prompt, "-n", str(tokens), "-c", "8192",
+            [*executable, "-m", str(model), "-p", prompt, "-n", str(tokens), "-c", "8192",
              "--no-display-prompt", "--simple-io", "--no-conversation"],
             cwd=directory, env={"PATH": os.defpath, "HOME": str(directory)},
             stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=90, check=False,
@@ -133,7 +142,7 @@ def local_advice(prompt, cache_only=False, refresh=False, tokens=96, max_chars=5
 def ai_setup_status():
     """Inspect prerequisites without downloading or executing anything."""
     return {
-        "engine": bool(shutil.which("llama-cli")),
+        "engine": bool(llama_command()),
         "model": configured_model(),
         "override": "PYINFRA_MANAGER_MODEL" in os.environ,
         "status": model_status()["status"],
@@ -153,7 +162,7 @@ def save_ai_preferences(model):
     if model:
         status, resolved, _engine = model_configuration(model)
         if status != "ready":
-            raise ValueError("Select an existing absolute GGUF file and install llama-cli")
+            raise ValueError("Select an existing absolute GGUF file and install llama.cpp CLI")
         model = str(resolved)
     path = ai_preferences_path()
     if path.is_symlink():
