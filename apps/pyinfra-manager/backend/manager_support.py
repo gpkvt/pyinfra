@@ -112,6 +112,25 @@ def run_inference(executable, model, prompt, tokens, directory):
     return result, "unsupported-cli"
 
 
+def inference_setup_error(stderr, returncode):
+    """Classify a synthetic engine failure without returning arbitrary engine output."""
+    patterns = (
+        (r"out of memory|cannot allocate memory|failed to allocate|allocation failed",
+         "insufficient memory for the selected model or context; try a smaller model"),
+        (r"error while loading shared libraries|cannot open shared object file",
+         "required engine library could not be loaded; check the llama.cpp installation"),
+        (r"permission denied|access denied",
+         "permission denied; check access to the selected model and engine"),
+        (r"unable to load model|failed to load model|error loading model|invalid gguf|unknown model architecture",
+         "unable to load model; check GGUF integrity and engine compatibility"),
+        (r"(?:invalid|unknown|unrecognized) argument:",
+         "unsupported CLI argument; check llama.cpp compatibility"),
+    )
+    reason = next((message for pattern, message in patterns if re.search(pattern, stderr, re.IGNORECASE)),
+                  "check model compatibility, memory and engine libraries")
+    return f"llama.cpp exited with code {returncode}: {reason}."
+
+
 def local_advice(prompt, cache_only=False, refresh=False, tokens=96, max_chars=500, model_name=None):
     """Run bounded local inference; an absent character limit bypasses caching."""
     status, model, executable = model_configuration(model_name)
@@ -144,8 +163,16 @@ def local_advice(prompt, cache_only=False, refresh=False, tokens=96, max_chars=5
             return {"status": "not-cached", "description": ""}
         completed, failure = run_inference(executable, model, prompt, tokens, directory)
         if failure:
-            return {"status": failure, "description": "", "exit_code": completed.returncode}
-        value = " ".join(completed.stdout.split())
+            result = {"status": failure, "description": "", "exit_code": completed.returncode}
+            if max_chars is None and failure == "engine-error":
+                result["detail"] = inference_setup_error(completed.stderr, completed.returncode)
+            return result
+        output = completed.stdout
+        if max_chars is None:
+            # Some engines emit color formatting around startup or answer text.
+            # Only discard SGR color sequences in the synthetic, uncached test.
+            output = re.sub(r"\x1b\[[0-9;]*m", "", output)
+        value = " ".join(output.split())
         if not value or not value.isprintable() or (max_chars is not None and len(value) > max_chars):
             return {"status": "invalid-output", "description": ""}
         if max_chars is None:
@@ -333,7 +360,7 @@ def ai_setup_test(model):
         "disabled": "Select a local GGUF model first.",
     }
     if result["status"] in messages:
-        result["detail"] = messages[result["status"]]
+        result.setdefault("detail", messages[result["status"]])
     return result
 
 
