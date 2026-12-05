@@ -106,8 +106,8 @@ def run_inference(executable, model, prompt, tokens, directory):
         if not result.returncode:
             return result, ""
         # Never forward arbitrary engine output: it may contain prompt or path data.
-        if not re.search(r"(?im)^\\s*(?:error:\\s*)?(?:invalid|unknown|unrecognized) argument:\\s*"
-                         + re.escape(option) + r"\\s*$", result.stderr):
+        if not re.search(r"(?im)^\s*(?:error:\s*)?(?:invalid|unknown|unrecognized) argument:\s*"
+                         + re.escape(option) + r"\s*$", result.stderr):
             return result, "engine-error"
     return result, "unsupported-cli"
 
@@ -472,7 +472,7 @@ def literal_kind(value):
     if isinstance(value, float) and math.isfinite(value):
         return "number"
     if isinstance(value, str):
-        if re.search(r"-----BEGIN |://[^/\\s]+:[^/\\s]+@", value):
+        if re.search(r"-----BEGIN |://[^/\s]+:[^/\s]+@", value):
             return None
         if any(not char.isprintable() for char in value) or value.lstrip().startswith(("(", "{", "[")):
             return None

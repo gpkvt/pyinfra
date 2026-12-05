@@ -14,7 +14,7 @@ Pyinfra Manager is a native COSMIC desktop front end for pyinfra projects. It de
    the executable's parent directories. You can also enter a project directory
    directly in the path field. A project must have supported inventory and deployment entrypoints (see below). The backend is embedded in the executable. Enter optional inventory and deployment Python paths relative to the project root (or absolute paths within it). Leave them empty for conventional discovery. The last project and each project's entrypoint preferences are remembered; the old plain-text preference is migrated when saved.
 2. Open **Deploy**; the catalog loads automatically. It includes literal includes from
-   the selected deployment file. Toolkit-specific dispatchers are recognized only for projects implementing the toolkit selection protocol. Internal helpers and manual utilities are excluded.
+   the selected deployment file. Projects opt in to task selection by declaring a literal PYINFRA_MANAGER_TASKS list or tuple of relative Python paths in the deployment entrypoint. The project must honor the comma-separated PYINFRA_TOOLKIT_TASKS environment variable and validate selections at runtime. Internal helpers and manual utilities are excluded.
 3. Open **Settings** to edit discovered host and group data files. The app can
    open a selected file with the desktop's configured editor.
 4. Use **Validate configuration** after editing. Validation parses Python
@@ -363,7 +363,7 @@ Real-model quality and hardware performance have not yet been benchmarked.
 
 Alternative conventional entrypoints are supported: `hosts.py` for inventory,
 `deployment.py` or `site.py` for deployment. Standard filenames take precedence;
-ambiguous alternatives are rejected unless explicitly selected. For standalone backend use, set `PYINFRA_MANAGER_PROJECT` to the project root and `PYINFRA_MANAGER_INVENTORY` / `PYINFRA_MANAGER_DEPLOYMENT` to the chosen Python paths. Paths escaping the project (including symlinks) are rejected. Discovery never imports project Python. Projects without `group_data/`, `host_data/` or `tasks/` can use full deployment; the corresponding settings and task lists remain empty. Dynamic inventories that cannot be discovered statically require the pyinfra CLI. Literal disabled-host declarations are respected; an unresolved disabled-host declaration blocks deployment selection. Independent task selection and vault editing require the respective supported toolkit protocols.
+ambiguous alternatives are rejected unless explicitly selected. For standalone backend use, set `PYINFRA_MANAGER_PROJECT` to the project root and `PYINFRA_MANAGER_INVENTORY` / `PYINFRA_MANAGER_DEPLOYMENT` to the chosen Python paths. Paths escaping the project (including symlinks) are rejected. Discovery never imports project Python. Projects without `group_data/`, `host_data/` or `tasks/` can use full deployment; the corresponding settings and task lists remain empty. Dynamic inventories that cannot be discovered statically require the pyinfra CLI. Literal disabled-host declarations are respected; an unresolved disabled-host declaration blocks deployment selection. Independent task selection requires the explicit project task selection contract. The bundled vault editor does not require toolkit scripts.
 
 The read-only `project-analysis` command starts at the selected deployment
 entrypoint, follows literal Python includes recursively (including file-relative
