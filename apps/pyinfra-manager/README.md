@@ -19,7 +19,9 @@ preview.
 ## Local application builds
 
 GitHub Actions runs a cached formatting and type check on manager changes,
-without building or publishing a desktop executable. Install Rust/Cargo and the required COSMIC development libraries,
+without building or publishing a desktop executable. The separate Manager full
+validation workflow can be run manually to execute Clippy, Rust tests and a
+release build; it does not publish an artifact. Install Rust/Cargo and the required COSMIC development libraries,
 then run from the repository root:
 
 ```bash
