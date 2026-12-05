@@ -101,7 +101,7 @@ A selected missing file is initialized from its `.example` template without
 overwriting existing files or initializing unrelated templates. Before opening
 a file in an external editor, the backend creates a timestamped mode-`0600` backup under
 `$XDG_STATE_HOME/pyinfra-manager/backups` (or
-`~/.local/state/pyinfra-manager/backups`). Python syntax validation is
+`~/.local/state/pyinfra-manager/backups`). Backups are created with private permissions before any bytes are copied; the dedicated backup directory is mode `0700`. Redirected or unsafe backup directories are refused, and a failed copy does not leave a partial backup. Python syntax validation is
 available from the settings page. Configuration is never evaluated by the
 editor backend.
 

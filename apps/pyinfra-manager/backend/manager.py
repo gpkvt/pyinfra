@@ -13,6 +13,7 @@ import os
 import re
 from pathlib import Path
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -98,18 +99,49 @@ def ensure_config_files(only=None) -> dict[str, str]:
     return result
 
 
+def backup_directory():
+    """Use only the controller's owned, nonredirected Manager backup directory."""
+    state_home = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+    if not state_home.is_absolute():
+        raise ManagerError("XDG_STATE_HOME must be absolute")
+    manager_dir = state_home / "pyinfra-manager"
+    backup_dir = manager_dir / "backups"
+    for folder in (manager_dir, backup_dir):
+        if folder.is_symlink():
+            raise ManagerError("Refusing symlinked Manager backup directory")
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        info = folder.stat()
+        if folder.is_symlink() or info.st_uid != os.getuid() or info.st_mode & 0o022:
+            raise ManagerError("Unsafe Manager backup directory")
+    # Earlier versions created this dedicated directory with the process umask.
+    # Migrate its permissions without changing the state root or unrelated files.
+    if backup_dir.stat().st_mode & 0o077:
+        backup_dir.chmod(0o700)
+    return backup_dir
+
+
 def backup_config(key: str) -> str:
-    """Create a private, timestamped backup before an external editor is opened."""
+    """Copy configuration into a uniquely created private file, never copy its mode."""
     path = _safe_config_path(key)
     if not path.is_file():
         raise ManagerError("Initialize local configuration before editing it")
-    state_home = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))
-    backup_dir = state_home / "pyinfra-manager" / "backups"
-    backup_dir.mkdir(parents=True, exist_ok=True)
-    backup = backup_dir / f"{path.name}.{time.time_ns()}.bak"
-    shutil.copy2(path, backup)
-    backup.chmod(0o600)
-    return str(backup)
+    backup_dir = backup_directory()
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as source:
+        if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+            raise ManagerError("Refusing nonregular configuration file")
+        fd, temporary = tempfile.mkstemp(prefix=f"{path.name}.{time.time_ns()}.", suffix=".bak", dir=backup_dir)
+        complete = False
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                os.fchmod(stream.fileno(), 0o600)
+                shutil.copyfileobj(source, stream)
+                stream.flush()
+                os.fsync(stream.fileno())
+            complete = True
+        finally:
+            if not complete:
+                Path(temporary).unlink(missing_ok=True)
+    return temporary
 
 
 def read_config(key: str) -> str:
