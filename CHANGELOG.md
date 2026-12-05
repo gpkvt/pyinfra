@@ -8,6 +8,8 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ### Added
 
+- Discover nested inventory data and annotated settings, show unsupported and ambiguous settings as read-only, initialize only the selected config file, and report actual description-generation status.
+
 - Add optional local AI project summaries and classified deployment-failure explanations, model readiness, cache refresh, and cancellable local operations without forwarding raw logs or configuration values.
 
 - Analyze the selected deployment file and recursive literal includes, distinguish direct configuration references from inferred aliases, and show project analysis in Manager.

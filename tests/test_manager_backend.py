@@ -735,3 +735,31 @@ def test_generic_catalog_follows_relative_and_nested_includes_without_selectabil
     assert tasks["operations/child.py"]["included_by_default"] is True
     assert tasks["operations/leaf.py"]["included_by_default"] is False
     assert not any(row["selectable"] for row in tasks.values())
+
+
+def test_description_generation_reports_timeout_without_claiming_success(monkeypatch):
+    rows = [{"path": "service.enabled", "description": "", "editable": False}]
+    monkeypatch.setattr(manager, "setting_catalog", lambda: rows)
+
+    def fake_description(_source, subject="task", cache_only=False):
+        assert subject == "configuration setting"
+        return {"status": "not-cached" if cache_only else "timeout", "description": ""}
+
+    monkeypatch.setattr(manager, "local_description", fake_description)
+    assert manager.description_catalog("settings", cache_only=False, report_status=True) == {
+        "description_catalog": True, "status": "timeout",
+    }
+    assert rows[0]["description"] == ""
+
+
+def test_generic_inventory_excludes_literal_disabled_hosts(monkeypatch, tmp_path):
+    monkeypatch.setattr(manager, "ROOT", tmp_path)
+    monkeypatch.delenv("PYINFRA_MANAGER_INVENTORY", raising=False)
+    inventory = tmp_path / "inventory.py"
+    inventory.write_text("web = ['one', 'two']\ndisabled_hosts = {'two'}\n", encoding="utf-8")
+    assert manager.inventory_targets()["hosts"] == ["one"]
+    assert manager.inventory_targets()["groups"] == {"web": ["one"]}
+    inventory.write_text("web = ['one']\ndisabled_hosts = lookup()\n", encoding="utf-8")
+    targets = manager.inventory_targets()
+    assert targets["hosts"] == []
+    assert any("Cannot verify disabled hosts" in warning for warning in targets["warnings"])

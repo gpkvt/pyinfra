@@ -662,6 +662,15 @@ def inventory_targets() -> dict[str, object]:
                 members.append(item.value)
             else:
                 groups[name] = list(dict.fromkeys(members))
+        if "disabled_hosts" in declarations:
+            try:
+                disabled = ast.literal_eval(declarations["disabled_hosts"])
+            except (ValueError, TypeError):
+                disabled = None
+            if not isinstance(disabled, (set, list, tuple)) or not all(isinstance(item, str) for item in disabled):
+                warnings.append("Cannot verify disabled hosts; deployment selection unavailable.")
+                return {"hosts": [], "groups": {}, "warnings": warnings}
+            groups = {name: [host for host in members if host not in disabled] for name, members in groups.items()}
         enabled = list(dict.fromkeys(host for members in groups.values() for host in members))
         if not enabled:
             warnings.append("No statically discoverable hosts; dynamic inventory requires the pyinfra CLI.")
@@ -818,7 +827,7 @@ def project_analysis():
     return project_dependencies(ROOT, seeds, toolkit)
 
 
-def description_catalog(kind, cache_only=True):
+def description_catalog(kind, cache_only=True, report_status=False):
     """Enrich presentation fields only; never use inference for validation."""
     if kind == "tasks":
         rows = discover_tasks()
@@ -827,6 +836,7 @@ def description_catalog(kind, cache_only=True):
     else:
         raise ManagerError("Unknown description catalog")
     remaining = 1 if not cache_only else 0
+    status = "complete"
     for row in rows:
         if row["description"]:
             continue
@@ -843,9 +853,14 @@ def description_catalog(kind, cache_only=True):
         if result["status"] == "not-cached" and remaining:
             remaining -= 1
             result = local_description(source, subject=subject)
+            if report_status:
+                return {"description_catalog": True, "status": result["status"]}
         if result["description"]:
             row["description"] = "AI suggestion: " + result["description"]
-    return rows
+            status = "cached"
+        elif report_status and result["status"] != "not-cached":
+            return {"description_catalog": True, "status": result["status"]}
+    return {"description_catalog": True, "status": status} if report_status else rows
 
 
 def main() -> int:
@@ -855,6 +870,8 @@ def main() -> int:
     enrich = sub.add_parser("description-catalog")
     enrich.add_argument("kind", choices=("tasks", "settings"))
     enrich.add_argument("--generate", action="store_true")
+    generate = sub.add_parser("generate-description")
+    generate.add_argument("kind", choices=("tasks", "settings"))
     describe = sub.add_parser("describe-task")
     describe.add_argument("path")
     sub.add_parser("overview")
@@ -900,6 +917,8 @@ def main() -> int:
             result = description_catalog("tasks")
         elif args.action == "description-catalog":
             result = description_catalog(args.kind, cache_only=not args.generate)
+        elif args.action == "generate-description":
+            result = description_catalog(args.kind, cache_only=False, report_status=True)
         elif args.action == "describe-task":
             result = describe_task(args.path)
         elif args.action == "project-analysis":
