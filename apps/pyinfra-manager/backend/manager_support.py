@@ -113,7 +113,7 @@ def run_inference(executable, model, prompt, tokens, directory):
 
 
 def local_advice(prompt, cache_only=False, refresh=False, tokens=96, max_chars=500, model_name=None, diagnostics=False):
-    """Run bounded, explicitly requested local inference with a private cache."""
+    """Run bounded local inference; max_chars=None is an uncached smoke test."""
     status, model, executable = model_configuration(model_name)
     if status != "ready":
         return {"status": status, "description": ""}
@@ -138,13 +138,13 @@ def local_advice(prompt, cache_only=False, refresh=False, tokens=96, max_chars=5
                 value = json.loads(cache.read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 value = None
-            if isinstance(value, str) and 0 < len(value) <= max_chars and value.isprintable():
+            if isinstance(value, str) and value and (max_chars is None or len(value) <= max_chars) and value.isprintable():
                 return {"status": "cached", "description": value}
         if cache_only:
             return {"status": "not-cached", "description": ""}
         completed, failure = run_inference(executable, model, prompt, tokens, directory)
         value = " ".join(completed.stdout.split())
-        if completed.returncode or not value or len(value) > max_chars or not value.isprintable():
+        if completed.returncode or not value or (max_chars is not None and len(value) > max_chars) or not value.isprintable():
             result = {"status": failure or "invalid-output", "description": ""}
             if completed.returncode:
                 result["exit_code"] = completed.returncode
@@ -159,11 +159,13 @@ def local_advice(prompt, cache_only=False, refresh=False, tokens=96, max_chars=5
                     result["detail"] = reason + (f": {detail}" if detail else "")
                 elif not value:
                     result["detail"] = "No generated text received"
-                elif len(value) > max_chars:
+                elif max_chars is not None and len(value) > max_chars:
                     result["detail"] = f"Output exceeds {max_chars} characters ({len(value)} received)"
                 else:
                     result["detail"] = "Output contains non-printable characters"
             return result
+        if max_chars is None:
+            return {"status": "generated", "description": ""}
         fd, temporary = tempfile.mkstemp(dir=directory)
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as stream:
@@ -333,7 +335,7 @@ def ai_setup_status():
 def ai_setup_test(model):
     """Run a bounded synthetic prompt, without project or secret context."""
     return local_advice("Reply with one short sentence confirming local inference.",
-                        refresh=True, tokens=24, max_chars=240, model_name=model, diagnostics=True)
+                        refresh=True, tokens=24, max_chars=None, model_name=model, diagnostics=True)
 
 
 def save_ai_preferences(model):

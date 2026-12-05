@@ -59,3 +59,29 @@ def test_inference_retries_only_rejected_mode_options(monkeypatch, tmp_path):
     monkeypatch.setattr(support.subprocess, "run", run)
     assert support.ai_setup_test(str(model))["status"] == "generated"
     assert calls == ["--single-turn", "-st"]
+
+
+def test_setup_accepts_long_output_without_relaxing_description_limits(monkeypatch, tmp_path):
+    """CLI banners and longer answers must not trigger the description length limit."""
+    import subprocess  # pylint: disable=import-outside-toplevel
+    import manager_support as support  # pylint: disable=import-outside-toplevel
+    model = tmp_path / "model.gguf"
+    model.touch()
+    executable = tmp_path / "llama-cli"
+    executable.touch()
+    cache = tmp_path / "cache"
+    monkeypatch.setenv("XDG_CACHE_HOME", str(cache))
+    monkeypatch.setattr(support, "llama_command", lambda: (str(executable),))
+    output = "Model information. " * 40 + "Local inference works."
+
+    def run(command, **kwargs):
+        assert kwargs["timeout"] <= 90
+        return subprocess.CompletedProcess(command, 0, output, "")
+
+    monkeypatch.setattr(support.subprocess, "run", run)
+    assert support.ai_setup_test(str(model)) == {"status": "generated", "description": ""}
+    assert not list(cache.rglob("*.json"))
+    assert support.local_advice("Describe a task.", model_name=str(model))["status"] == "invalid-output"
+
+    for output in ("", "   ", "invalid\x00text"):
+        assert support.ai_setup_test(str(model))["status"] == "invalid-output"
