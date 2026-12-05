@@ -6,6 +6,8 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ## [05.12.2026]
 
+- Group Manager settings into independently collapsible dotted-path subsections within each configuration file.
+
 - Simplify the Manager Secrets page to a native multiline JSON editor, remove search and discovery controls, and move external editing to the bottom.
 
 - Keep complex and multiline Manager settings read-only rather than displaying truncated text; retain editable tags for simple string lists.

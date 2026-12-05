@@ -349,6 +349,20 @@ fn matching_settings<'a>(
     scopes
 }
 
+fn settings_subgroups<'a>(settings: &[&'a Value]) -> std::collections::BTreeMap<&'a str, Vec<&'a Value>> {
+    let mut groups = std::collections::BTreeMap::<&str, Vec<&Value>>::new();
+    for &setting in settings {
+        let path = setting["path"].as_str().unwrap_or("");
+        let group = path.rsplit_once('.').map_or("", |(parent, _)| parent);
+        groups.entry(group).or_default().push(setting);
+    }
+    groups
+}
+
+fn settings_subgroup_key(scope: &str, group: &str) -> String {
+    format!("{scope}\0{group}")
+}
+
 fn toggle_settings_scope(open: &mut Vec<String>, scope: String) {
     if open.contains(&scope) {
         open.retain(|item| item != &scope);
@@ -1476,27 +1490,55 @@ impl cosmic::Application for AppModel {
                         ),
                     );
                     if open {
-                        for setting in matches {
-                            let path = setting["path"].as_str().unwrap_or("");
-                            let observed =
-                                analysis_paths(&self.project_analysis, "references", path);
-                            let inferred =
-                                analysis_paths(&self.project_analysis, "inferred_references", path);
-                            let mut control = widget::column::with_capacity(3)
-                                .push(self.setting_control(setting));
-                            if !observed.is_empty() {
-                                control = control.push(widget::text::caption(format!(
-                                    "Observed in: {}",
-                                    observed.join(", ")
-                                )));
+                        for (group, settings) in settings_subgroups(&matches) {
+                            let key = settings_subgroup_key(scope, group);
+                            let expanded = group.is_empty()
+                                || searching
+                                || self.settings_open.contains(&key);
+                            let mut subsection = widget::column::with_capacity(settings.len() + 1)
+                                .spacing(spacing.space_s);
+                            if !group.is_empty() {
+                                let pending = settings.iter().filter(|setting| {
+                                    setting["id"].as_str().is_some_and(|id| self.setting_edits.contains_key(id))
+                                }).count();
+                                let title = format!(
+                                    "{} {} ({} settings, {} changed)",
+                                    if expanded { "▾" } else { "▸" },
+                                    group,
+                                    settings.len(),
+                                    pending
+                                );
+                                subsection = subsection.push(
+                                    widget::button::standard(title).on_press_maybe(
+                                        (!searching).then_some(Message::ToggleSettingsGroup(key)),
+                                    ),
+                                );
                             }
-                            if !inferred.is_empty() {
-                                control = control.push(widget::text::caption(format!(
-                                    "Inferred alias reference: {}",
-                                    inferred.join(", ")
-                                )));
+                            if expanded {
+                                for setting in settings {
+                                    let path = setting["path"].as_str().unwrap_or("");
+                                    let observed =
+                                        analysis_paths(&self.project_analysis, "references", path);
+                                    let inferred =
+                                        analysis_paths(&self.project_analysis, "inferred_references", path);
+                                    let mut control = widget::column::with_capacity(3)
+                                        .push(self.setting_control(setting));
+                                    if !observed.is_empty() {
+                                        control = control.push(widget::text::caption(format!(
+                                            "Observed in: {}",
+                                            observed.join(", ")
+                                        )));
+                                    }
+                                    if !inferred.is_empty() {
+                                        control = control.push(widget::text::caption(format!(
+                                            "Inferred alias reference: {}",
+                                            inferred.join(", ")
+                                        )));
+                                    }
+                                    subsection = subsection.push(control);
+                                }
                             }
-                            section = section.add(control);
+                            section = section.add(subsection);
                         }
                     }
                     body = body.push(section);
@@ -2580,4 +2622,28 @@ mod tests {
         assert_eq!(result, path.canonicalize().expect("canonical test path"));
         std::fs::remove_dir_all(path).expect("remove test checkout");
     }
+
+    #[test]
+    fn settings_subgroups_separate_services_and_scopes() {
+        let settings = [
+            serde_json::json!({"path":"docker.miniflux.image"}),
+            serde_json::json!({"path":"docker.miniflux.port"}),
+            serde_json::json!({"path":"docker.forgejo.port"}),
+            serde_json::json!({"path":"hostname"}),
+        ];
+        let refs: Vec<_> = settings.iter().collect();
+        let groups = settings_subgroups(&refs);
+        assert_eq!(groups["docker.miniflux"].len(), 2);
+        assert_eq!(groups["docker.forgejo"].len(), 1);
+        assert_eq!(groups[""].len(), 1);
+        let mut open = Vec::new();
+        let local = settings_subgroup_key("local", "docker.miniflux");
+        let remote = settings_subgroup_key("remote", "docker.miniflux");
+        toggle_settings_scope(&mut open, local.clone());
+        assert!(open.contains(&local));
+        assert!(!open.contains(&remote));
+        toggle_settings_scope(&mut open, local);
+        assert!(open.is_empty());
+    }
+
 }
