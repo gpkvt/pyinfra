@@ -157,6 +157,7 @@ fn discover_project() -> Option<(PathBuf, [String; 2])> {
 use tokio::process::Command;
 use tokio::sync::oneshot;
 
+use crate::vault::{self, CacheMode, Private, SecretText, VaultSession};
 use cosmic::widget::nav_bar;
 use serde_json::Value;
 
@@ -255,6 +256,27 @@ pub enum Message {
     ValidateSettings,
     VaultEdit,
     VaultCreate,
+    VaultPassword(SecretText),
+    VaultCache(usize),
+    VaultTimeout(usize),
+    VaultDiscard,
+    VaultCancelDiscard,
+    VaultUnlock,
+    VaultSave,
+    VaultLock,
+    VaultSearch(String),
+    VaultDiscovery,
+    VaultSelect(String),
+    VaultToggle(String),
+    VaultReveal,
+    VaultHide,
+    VaultInput(SecretText),
+    VaultStage,
+    VaultNewKey(String),
+    VaultAdd(u8),
+    VaultRemove,
+    VaultTick(u64),
+    VaultFinished(bool, u64, Result<Private<Value>, String>),
     Loaded(u64, Page, Result<Vec<Value>, String>),
     Finished(Page, Result<String, String>),
     AdviceFinished(Page, Result<Value, String>),
@@ -305,6 +327,9 @@ pub struct AppModel {
     deployment_output: String,
     last_deployment_analysis: Value,
     vault: Value,
+    vault_session: VaultSession,
+    vault_discovery: bool,
+    vault_discard: Option<u8>,
 }
 
 fn matching_settings<'a>(
@@ -702,6 +727,16 @@ impl AppModel {
         self.running = false;
         self.running_label.clear();
         self.cancel_operation = None;
+    }
+
+    fn vault_timer(epoch: u64) -> Task<cosmic::Action<Message>> {
+        Task::perform(
+            async {
+                tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+            },
+            move |_| Message::VaultTick(epoch),
+        )
+        .map(cosmic::Action::App)
     }
 
     fn execute(&mut self, page: Page, args: Vec<String>) -> Task<cosmic::Action<Message>> {
@@ -1239,6 +1274,9 @@ impl cosmic::Application for AppModel {
             deployment_output: String::new(),
             last_deployment_analysis: Value::Null,
             vault: Value::Null,
+            vault_session: VaultSession::default(),
+            vault_discovery: false,
+            vault_discard: None,
         };
         let task = app.reload();
         (app, task)
@@ -1251,6 +1289,20 @@ impl cosmic::Application for AppModel {
     fn on_nav_select(&mut self, id: nav_bar::Id) -> Task<cosmic::Action<Message>> {
         self.nav.activate(id);
         if let Some(page) = self.nav.active_data::<Page>().copied() {
+            if page != Page::Secrets && self.vault_session.mode == CacheMode::Never {
+                if self.vault_session.has_unsaved() {
+                    self.feedback.set(
+                        Page::Secrets,
+                        "Save or explicitly lock the vault before leaving in Never cache mode."
+                            .into(),
+                    );
+                    return Task::none();
+                }
+                self.vault_session.lock();
+            }
+            if page != Page::Secrets {
+                self.vault_session.hide();
+            }
             self.page = page;
             self.picker_open = false;
             self.search.clear();
@@ -1503,13 +1555,231 @@ impl cosmic::Application for AppModel {
             Page::Secrets => {
                 body = body.push(widget::text::title2("Encrypted secrets"));
                 let supported = self.vault["supported"].as_bool() == Some(true);
-                let encrypted = self.vault["encrypted"].as_bool();
-                let plaintext = self.vault["plaintext"].as_bool();
-                body = body.push(widget::text(if !supported { "This project does not provide a vault integration." } else if plaintext == Some(true) { "Plaintext secrets detected. Resolve this before editing." } else if encrypted == Some(true) { "Encrypted vault available" } else if encrypted == Some(false) { "No encrypted vault found" } else { "Vault status unavailable" }))
-                    .push(widget::text("Editing uses GPG in a separate terminal. Opening this page never decrypts secrets."))
-                    .push(widget::button::suggested("Edit vault").on_press_maybe((!busy && supported && encrypted == Some(true) && plaintext == Some(false)).then_some(Message::VaultEdit)))
-                    .push(widget::button::standard("Create vault").on_press_maybe((!busy && supported && encrypted == Some(false) && plaintext == Some(false)).then_some(Message::VaultCreate)));
+                let exists = self.vault["encrypted"].as_bool() == Some(true);
+                let safe = self.vault["plaintext"].as_bool() == Some(false);
+                body = body
+                    .push(widget::text(
+                        "External editing does not use Manager's passphrase cache.",
+                    ))
+                    .push(widget::button::standard("Edit externally").on_press_maybe(
+                        (!busy && supported && exists && safe).then_some(Message::VaultEdit),
+                    ))
+                    .push(
+                        widget::button::standard("Create vault externally").on_press_maybe(
+                            (!busy && supported && !exists && safe).then_some(Message::VaultCreate),
+                        ),
+                    );
+                body = body.push(
+                    widget::text_input(
+                        "Search secret names and references",
+                        &self.vault_session.search,
+                    )
+                    .on_input(Message::VaultSearch),
+                );
+                body = body.push(
+                    widget::button::standard(if self.vault_discovery {
+                        "Hide secret reference discovery"
+                    } else {
+                        "Show secret reference discovery"
+                    })
+                    .on_press(Message::VaultDiscovery),
+                );
+                if self.vault_discovery {
+                    body = body.push(widget::text::caption("Static references are advisory; aliases, dynamic keys and inheritance may be unresolved."));
+                    let query = self.vault_session.search.to_lowercase();
+                    if let Some(paths) = self.vault["discovery"]["example"].as_array() {
+                        for path in paths
+                            .iter()
+                            .filter_map(Value::as_str)
+                            .filter(|path| path.to_lowercase().contains(&query))
+                        {
+                            let status = self
+                                .vault_session
+                                .document
+                                .as_ref()
+                                .map(|doc| vault::reference_status(doc, path))
+                                .unwrap_or("locked");
+                            body = body
+                                .push(widget::text::caption(format!("Example: {path} — {status}")));
+                        }
+                    }
+                    if let Some(paths) = self.vault["discovery"]["tasks"].as_object() {
+                        for (path, sources) in paths
+                            .iter()
+                            .filter(|(path, _)| path.to_lowercase().contains(&query))
+                        {
+                            let sources = sources
+                                .as_array()
+                                .into_iter()
+                                .flatten()
+                                .filter_map(Value::as_str)
+                                .collect::<Vec<_>>()
+                                .join(", ");
+                            body = body
+                                .push(widget::text::caption(format!("Secret: {path}: {sources}")));
+                        }
+                    }
+                }
+                if self.vault_discovery {
+                    let query = self.vault_session.search.to_lowercase();
+                    if let Some(paths) = self.vault["discovery"]["settings"].as_object() {
+                        for (path, sources) in paths
+                            .iter()
+                            .filter(|(path, _)| path.to_lowercase().contains(&query))
+                        {
+                            let sources = sources
+                                .as_array()
+                                .into_iter()
+                                .flatten()
+                                .filter_map(Value::as_str)
+                                .collect::<Vec<_>>()
+                                .join(", ");
+                            body = body.push(widget::text::caption(format!(
+                                "Host setting: {path}: {sources}"
+                            )));
+                        }
+                    }
+                }
+                if exists && safe {
+                    let session = &self.vault_session;
+                    body = body
+                        .push(widget::text::heading("Integrated editor"))
+                        .push(widget::dropdown(
+                            vec!["Never cache", "Lock after inactivity", "Until exit"],
+                            Some(session.mode.index()),
+                            Message::VaultCache,
+                        ))
+                        .push(
+                            widget::text_input("GPG passphrase", &session.password.0)
+                                .password()
+                                .on_input(|value| Message::VaultPassword(SecretText(value))),
+                        );
+                    if session.mode != CacheMode::Session {
+                        body = body.push(widget::dropdown(
+                            vec!["15 minutes", "5 minutes", "30 minutes", "60 minutes"],
+                            Some(session.timeout_index),
+                            Message::VaultTimeout,
+                        ));
+                    }
+                    if let Some(document) = &session.document {
+                        body = body
+                            .push(
+                                widget::button::standard("Lock (discard unsaved edits)")
+                                    .on_press_maybe((!busy).then_some(Message::VaultLock)),
+                            )
+                            .push(
+                                widget::button::suggested("Save encrypted vault").on_press_maybe(
+                                    (!busy && session.dirty && !session.password.0.is_empty())
+                                        .then_some(Message::VaultSave),
+                                ),
+                            )
+                            .push(
+                                widget::text_input("Search secret names", &session.search)
+                                    .on_input(Message::VaultSearch),
+                            );
+                        for (path, label, container) in
+                            vault::entries(document, &session.search, &session.expanded)
+                        {
+                            let name = if path.is_empty() { label } else { path.clone() };
+                            let mut row = widget::row::with_capacity(2);
+                            if container {
+                                row = row.push(
+                                    widget::button::standard(if session.expanded.contains(&path) {
+                                        "▾"
+                                    } else {
+                                        "▸"
+                                    })
+                                    .on_press_maybe(
+                                        (!busy).then_some(Message::VaultToggle(path.clone())),
+                                    ),
+                                );
+                            }
+                            row = row.push(
+                                widget::button::standard(name)
+                                    .on_press_maybe((!busy).then_some(Message::VaultSelect(path))),
+                            );
+                            body = body.push(row);
+                        }
+                        if let Some(path) = session.selected.as_ref() {
+                            if let Some(value) = document.pointer(path) {
+                                body = body.push(widget::text::heading(if path.is_empty() {
+                                    "Vault root"
+                                } else {
+                                    path
+                                }));
+                                if value.is_object() || value.is_array() {
+                                    if value.is_object() {
+                                        body = body.push(
+                                            widget::text_input("New key", &session.new_key)
+                                                .on_input(Message::VaultNewKey),
+                                        );
+                                    }
+                                    for (label, kind) in
+                                        [("Add value", 0), ("Add object", 1), ("Add list", 2)]
+                                    {
+                                        body = body.push(
+                                            widget::button::standard(label).on_press_maybe(
+                                                (!busy).then_some(Message::VaultAdd(kind)),
+                                            ),
+                                        );
+                                    }
+                                } else if session.revealed {
+                                    body = body
+                                        .push(
+                                            widget::text_input("JSON value", &session.input.0)
+                                                .on_input(|value| {
+                                                    Message::VaultInput(SecretText(value))
+                                                }),
+                                        )
+                                        .push(
+                                            widget::button::standard("Stage value").on_press_maybe(
+                                                (!busy).then_some(Message::VaultStage),
+                                            ),
+                                        )
+                                        .push(
+                                            widget::button::standard("Hide value")
+                                                .on_press(Message::VaultHide),
+                                        );
+                                } else {
+                                    body = body.push(
+                                        widget::button::standard("Reveal and edit value")
+                                            .on_press_maybe(
+                                                (!busy).then_some(Message::VaultReveal),
+                                            ),
+                                    );
+                                }
+                                if !path.is_empty() {
+                                    body = body.push(
+                                        widget::button::standard("Stage removal").on_press_maybe(
+                                            (!busy).then_some(Message::VaultRemove),
+                                        ),
+                                    );
+                                }
+                            }
+                        }
+                    } else {
+                        body = body.push(
+                            widget::button::suggested("Unlock").on_press_maybe(
+                                (!busy && !session.password.0.is_empty())
+                                    .then_some(Message::VaultUnlock),
+                            ),
+                        );
+                    }
+                } else if !safe {
+                    body = body.push(widget::text(
+                        "Resolve plaintext or unsafe vault files first.",
+                    ));
+                }
             }
+        }
+        if self.vault_discard.is_some() {
+            body = body
+                .push(widget::text("Unsaved vault edits will be discarded."))
+                .push(widget::button::standard("Cancel").on_press(Message::VaultCancelDiscard))
+                .push(
+                    widget::button::suggested("Discard and continue")
+                        .on_press(Message::VaultDiscard),
+                );
         }
         if self.running {
             body = body.push(widget::text(&self.running_label));
@@ -1573,6 +1843,8 @@ impl cosmic::Application for AppModel {
                     | Message::AdviceFinished(..)
                     | Message::DeploymentFinished(..)
                     | Message::CancelOperation
+                    | Message::VaultFinished(..)
+                    | Message::VaultTick(..)
             )
         {
             return Task::none();
@@ -1592,6 +1864,10 @@ impl cosmic::Application for AppModel {
             Message::InventoryPathChanged(path) => self.entry_paths[0] = path,
             Message::DeploymentPathChanged(path) => self.entry_paths[1] = path,
             Message::OpenCheckout => {
+                if self.vault_session.has_unsaved() {
+                    self.vault_discard = Some(2);
+                    return Task::none();
+                }
                 match repository_root(&PathBuf::from(&self.project_path), &self.entry_paths) {
                     Ok(root) => {
                         let persistence = remember_project(&root, &self.entry_paths);
@@ -1625,6 +1901,7 @@ impl cosmic::Application for AppModel {
                         self.deployment_advice.clear();
                         self.deployment_output.clear();
                         self.last_deployment_analysis = Value::Null;
+                        self.vault_session.lock();
                         self.vault = Value::Null;
                         self.confirm_apply = false;
                         let task = self.reload();
@@ -1911,7 +2188,136 @@ impl cosmic::Application for AppModel {
             Message::ValidateSettings => {
                 return self.execute(Page::Settings, vec!["validate-all-config".into()]);
             }
-            Message::VaultEdit => return self.execute(Page::Secrets, vec!["vault-edit".into()]),
+            Message::VaultEdit => {
+                if self.vault_session.has_unsaved() {
+                    self.vault_discard = Some(1);
+                    return Task::none();
+                }
+                self.vault_session.lock();
+                return self.execute(Page::Secrets, vec!["vault-edit".into()]);
+            }
+            Message::VaultPassword(value) => {
+                self.vault_session.password = value;
+                self.vault_session.touch();
+            }
+            Message::VaultCache(index) => {
+                self.vault_session.set_mode(CacheMode::from_index(index));
+            }
+            Message::VaultTimeout(index) => self.vault_session.set_timeout(index),
+            Message::VaultLock => {
+                if self.vault_session.has_unsaved() {
+                    self.vault_discard = Some(0);
+                } else {
+                    self.vault_session.lock();
+                }
+            }
+            Message::VaultCancelDiscard => self.vault_discard = None,
+            Message::VaultDiscard => {
+                let action = self.vault_discard.take();
+                self.vault_session.lock();
+                match action {
+                    Some(1) => return self.execute(Page::Secrets, vec!["vault-edit".into()]),
+                    Some(2) => return self.update(Message::OpenCheckout),
+                    _ => {}
+                }
+            }
+            Message::VaultDiscovery => self.vault_discovery = !self.vault_discovery,
+            Message::VaultSearch(query) => {
+                self.vault_session.search = query;
+                self.vault_session.touch();
+            }
+            Message::VaultSelect(path) => self.vault_session.select(path),
+            Message::VaultToggle(path) => self.vault_session.toggle(path),
+            Message::VaultReveal => self.vault_session.reveal(),
+            Message::VaultHide => self.vault_session.hide(),
+            Message::VaultInput(value) => {
+                self.vault_session.input = value;
+                self.vault_session.touch();
+            }
+            Message::VaultNewKey(key) => {
+                self.vault_session.new_key = key;
+                self.vault_session.touch();
+            }
+            Message::VaultStage | Message::VaultAdd(_) | Message::VaultRemove => {
+                let result = match message {
+                    Message::VaultStage => self.vault_session.stage(),
+                    Message::VaultAdd(kind) => self.vault_session.add(match kind {
+                        1 => serde_json::json!({}),
+                        2 => serde_json::json!([]),
+                        _ => Value::Null,
+                    }),
+                    _ => self.vault_session.remove(),
+                };
+                self.feedback.set(
+                    Page::Secrets,
+                    result
+                        .map(|_| "Edit staged.".into())
+                        .unwrap_or_else(|error| error),
+                );
+            }
+            Message::VaultUnlock | Message::VaultSave => {
+                let save = matches!(message, Message::VaultSave);
+                let session = &mut self.vault_session;
+                if session.password.0.is_empty()
+                    || (save && (!session.dirty || session.document.is_none()))
+                {
+                    return Task::none();
+                }
+                let request = session.request(save);
+                let epoch = session.epoch;
+                self.begin_operation("Working with encrypted vault…", false);
+                return Task::perform(
+                    vault::exchange(self.checkout.clone(), request),
+                    move |result| Message::VaultFinished(save, epoch, result),
+                )
+                .map(cosmic::Action::App);
+            }
+            Message::VaultFinished(save, epoch, result) => {
+                self.finish_operation();
+                if epoch != self.vault_session.epoch {
+                    return Task::none();
+                }
+                match result {
+                    Ok(value) if save => {
+                        self.vault_session.revision =
+                            value.0["revision"].as_str().unwrap_or("").into();
+                        self.vault_session.dirty = false;
+                        self.vault_session.hide();
+                        self.feedback.set(Page::Secrets, "Vault saved.".into());
+                    }
+                    Ok(value) => {
+                        if let Err(error) = self.vault_session.accept_unlock(value.0) {
+                            self.vault_session.lock();
+                            self.feedback.set(Page::Secrets, error);
+                        } else {
+                            self.feedback.set(Page::Secrets, "Vault unlocked.".into());
+                            return Self::vault_timer(epoch);
+                        }
+                    }
+                    Err(error) => {
+                        self.vault_session.password.clear();
+                        self.feedback.set(Page::Secrets, error);
+                    }
+                }
+            }
+            Message::VaultTick(epoch) => {
+                if epoch == self.vault_session.epoch && self.vault_session.document.is_some() {
+                    if self
+                        .vault_session
+                        .remaining()
+                        .is_some_and(|remaining| remaining.is_zero())
+                        && !self.running
+                    {
+                        self.vault_session.lock();
+                        self.feedback.set(
+                            Page::Secrets,
+                            "Vault automatically locked; unsaved edits discarded.".into(),
+                        );
+                    } else {
+                        return Self::vault_timer(epoch);
+                    }
+                }
+            }
             Message::VaultCreate => {
                 return self.execute(Page::Secrets, vec!["vault-create".into()]);
             }
