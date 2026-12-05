@@ -706,7 +706,7 @@ def test_nested_inventory_data_and_readonly_settings(monkeypatch, tmp_path):
     assert target.read_text(encoding="utf-8") == source
     edit = {"id": f"{scope}:feature", "value": False, "expected": True, "present": True}
     assert manager.save_settings([edit])
-    assert target.read_text(encoding="utf-8") == source.replace("True", "False")
+    assert target.read_text(encoding="utf-8") == source.replace("feature: bool = True", "feature: bool = False")
     assert not manager.save_settings([dict(edit, expected=False)])
 
 

@@ -315,6 +315,9 @@ fn setting_text(setting: &Value) -> String {
 }
 
 fn setting_edit_value(setting: &Value, raw: &str) -> Result<Value, String> {
+    if setting["editable"].as_bool() != Some(true) {
+        return Err("Read-only setting; use the external editor".into());
+    }
     let kind = setting["kind"].as_str().unwrap_or("");
     if raw.is_empty() && setting["default"].is_null() {
         return Ok(Value::Null);
@@ -836,7 +839,11 @@ impl AppModel {
         if let Some(setting) = self
             .settings
             .iter()
-            .find(|setting| setting["id"].as_str() == Some(&id))
+            .find(|setting| {
+                setting["id"].as_str() == Some(&id)
+                    && setting["editable"].as_bool() == Some(true)
+                    && setting["kind"] == "list"
+            })
         {
             if serde_json::json!(items) == setting["value"] {
                 self.setting_edits.remove(&id);
@@ -1729,7 +1736,10 @@ impl cosmic::Application for AppModel {
                 if let Some(setting) = self
                     .settings
                     .iter()
-                    .find(|item| item["id"].as_str() == Some(&name))
+                    .find(|item| {
+                        item["id"].as_str() == Some(&name)
+                            && item["editable"].as_bool() == Some(true)
+                    })
                 {
                     if value == setting_text(setting) {
                         self.setting_edits.remove(&name);
@@ -2047,6 +2057,17 @@ mod tests {
         assert_eq!(
             advice_result(&serde_json::json!({"status": "cached", "description": "Check connection."})),
             "AI suggestion (cached): Check connection."
+        );
+    }
+
+    #[test]
+    fn read_only_setting_cannot_be_converted_to_an_edit() {
+        let readonly = serde_json::json!({"editable": false, "kind": "readonly", "default": null});
+        assert!(setting_edit_value(&readonly, "value").is_err());
+        let ordinary = serde_json::json!({"editable": true, "kind": "text", "default": "old"});
+        assert_eq!(
+            setting_edit_value(&ordinary, "new").expect("ordinary edit"),
+            serde_json::json!("new")
         );
     }
 
