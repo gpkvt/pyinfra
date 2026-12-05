@@ -18,6 +18,8 @@ uv run python apps/pyinfra-manager/backend/manager.py run @local
 Deployments are dry-run by default. Pass `--apply` only after reviewing the
 preview.
 
+The local AI setup wizard discovers installed GGUF files in the XDG data model directory and supports manually selected paths. Discovery does not activate AI.
+
 ## Local application builds
 
 GitHub Actions runs a cached formatting and type check on manager changes,
