@@ -10,6 +10,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 import urllib.request
 
 
@@ -88,6 +89,29 @@ def local_description(source, subject="task", cache_only=False):
     return local_advice(prompt, cache_only=cache_only)
 
 
+def run_inference(executable, model, prompt, tokens, directory):
+    """Retry only explicit option-parser failures, within one inference deadline."""
+    command = [*executable, "-m", str(model), "-p", prompt, "-n", str(tokens), "-c", "8192",
+               "--no-display-prompt", "--simple-io"]
+    deadline = time.monotonic() + 90
+    for option in ("--no-conversation", "-no-cnv", "--single-turn", "-st"):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise subprocess.TimeoutExpired(command, 90)
+        result = subprocess.run(
+            [*command, option], cwd=directory, env={"PATH": os.defpath, "HOME": str(directory)},
+            stdin=subprocess.DEVNULL, capture_output=True, text=True,
+            timeout=min(90, math.ceil(remaining)), check=False,
+        )
+        if not result.returncode:
+            return result, ""
+        # Never forward arbitrary engine output: it may contain prompt or path data.
+        if not re.search(r"(?im)^\\s*(?:error:\\s*)?(?:invalid|unknown|unrecognized) argument:\\s*"
+                         + re.escape(option) + r"\\s*$", result.stderr):
+            return result, "engine-error"
+    return result, "unsupported-cli"
+
+
 def local_advice(prompt, cache_only=False, refresh=False, tokens=96, max_chars=500, model_name=None):
     """Run bounded, explicitly requested local inference with a private cache."""
     status, model, executable = model_configuration(model_name)
@@ -118,14 +142,11 @@ def local_advice(prompt, cache_only=False, refresh=False, tokens=96, max_chars=5
                 return {"status": "cached", "description": value}
         if cache_only:
             return {"status": "not-cached", "description": ""}
-        completed = subprocess.run(
-            [*executable, "-m", str(model), "-p", prompt, "-n", str(tokens), "-c", "8192",
-             "--no-display-prompt", "--simple-io", "--no-conversation"],
-            cwd=directory, env={"PATH": os.defpath, "HOME": str(directory)},
-            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=90, check=False,
-        )
+        completed, failure = run_inference(executable, model, prompt, tokens, directory)
+        if failure:
+            return {"status": failure, "description": "", "exit_code": completed.returncode}
         value = " ".join(completed.stdout.split())
-        if completed.returncode or not value or len(value) > max_chars or not value.isprintable():
+        if not value or len(value) > max_chars or not value.isprintable():
             return {"status": "invalid-output", "description": ""}
         fd, temporary = tempfile.mkstemp(dir=directory)
         try:
@@ -289,8 +310,20 @@ def ai_setup_status():
 
 def ai_setup_test(model):
     """Run a bounded synthetic prompt, without project or secret context."""
-    return local_advice("Reply with one short sentence confirming local inference.",
-                        refresh=True, tokens=24, max_chars=240, model_name=model)
+    result = local_advice("Reply with one short sentence confirming local inference.",
+                          refresh=True, tokens=24, max_chars=240, model_name=model)
+    messages = {
+        "unsupported-cli": "Installed llama.cpp rejects all supported noninteractive mode options.",
+        "engine-error": "llama.cpp exited unsuccessfully. Check model compatibility, memory and engine libraries.",
+        "invalid-output": "Engine returned empty, excessively long or nonprintable text.",
+        "timeout": "Inference exceeded 90 seconds. Try a smaller model or faster engine.",
+        "unavailable": "Check the selected model path, llama.cpp installation and cache access.",
+        "unsafe-cache": "Check private cache directory ownership and permissions.",
+        "disabled": "Select a local GGUF model first.",
+    }
+    if result["status"] in messages:
+        result["detail"] = messages[result["status"]]
+    return result
 
 
 def save_ai_preferences(model):

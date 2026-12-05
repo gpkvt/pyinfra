@@ -2116,6 +2116,13 @@ impl cosmic::Application for AppModel {
                             "Inference test: {}",
                             value["status"].as_str().unwrap_or("failed")
                         );
+                        if let Some(code) = value["exit_code"].as_i64() {
+                            self.ai_setup_feedback.push_str(&format!(" (exit code {code})"));
+                        }
+                        if let Some(detail) = value["detail"].as_str() {
+                            self.ai_setup_feedback.push_str(": ");
+                            self.ai_setup_feedback.push_str(detail);
+                        }
                     }
                     Ok(_) => {
                         self.ai_setup_step = None;

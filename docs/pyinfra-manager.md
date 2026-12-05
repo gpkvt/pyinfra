@@ -210,8 +210,7 @@ llama-cli --help
 ```
 
 Manager accepts `llama cli` or `llama-cli` as a real executable on PATH, not a shell alias, Ollama server or
-OpenAI-compatible endpoint. The build must support `--no-display-prompt`,
-`--simple-io`, `--no-conversation` and an 8192-token context.
+OpenAI-compatible endpoint. The build must support `--no-display-prompt`, `--simple-io`, an 8192-token context and a noninteractive mode option. Manager tries the legacy conversation-disable options and newer single-turn options only when the engine explicitly rejects the preceding option. The total inference deadline remains 90 seconds.
 
 Download a compatible single-file GGUF instruction-tuned model from a trusted
 publisher, for example through the
@@ -343,6 +342,8 @@ new descriptions automatically.
 | `unavailable` | Check model path, PATH, permissions and required libraries. |
 | `ready` but inference fails | Test the model and engine directly. Readiness is not a model-load test. |
 | `timeout` | Try a smaller model or faster compatible build. |
+| `unsupported-cli` | Install a compatible llama.cpp build with a supported noninteractive option. |
+| `engine-error` | Check the reported exit code, model compatibility, memory and engine libraries. |
 | `invalid-output` | Check CLI compatibility and whether the model produces short nonempty output. |
 | `unsafe-cache` | Inspect ownership and permissions; do not follow unexpected symlinks or weaken permissions. |
 | `not-cached` | Request generation explicitly. |
