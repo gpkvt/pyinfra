@@ -285,7 +285,13 @@ fn deployment_args(hosts: &[String], selection: &str, apply: bool) -> Vec<String
 async fn backend(project: String, args: Vec<String>) -> Result<Value, String> {
     let root = repository_root(&PathBuf::from(&project))?;
     let output = Command::new("python3")
-        .args(["-I", "-c", include_str!("../backend/manager.py")])
+        .args([
+            "-I",
+            "-c",
+            "import sys, types; support = types.ModuleType('manager_support'); sys.modules['manager_support'] = support; exec(sys.argv.pop(1), support.__dict__); exec(sys.argv.pop(1))",
+            include_str!("../backend/manager_support.py"),
+            include_str!("../backend/manager.py"),
+        ])
         .env("PYINFRA_MANAGER_PROJECT", &root)
         .args(args)
         .current_dir(root)
