@@ -1,10 +1,14 @@
 """Private stdin/stdout protocol for the integrated symmetric GPG vault editor."""
+from contextlib import contextmanager
 import fcntl
+import getpass
 import hashlib
 import json
 import os
 from pathlib import Path
 import subprocess
+import shlex
+import stat
 import sys
 import tempfile
 
@@ -88,7 +92,8 @@ def unlock(root, password):
     return {"document": document, "revision": revision(data)}
 
 
-def save(root, password, expected, document):
+@contextmanager
+def vault_writer(root):
     """Serialize cooperating writers using the project directory inode."""
     fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
@@ -97,11 +102,17 @@ def save(root, password, expected, document):
         except BlockingIOError:
             raise VaultError("Another vault writer is active; retry after it closes") from None
         try:
-            return save_locked(root, password, expected, document)
+            yield
         finally:
             fcntl.flock(fd, fcntl.LOCK_UN)
     finally:
         os.close(fd)
+
+
+def save(root, password, expected, document):
+    """Validate and save under the shared writer lock."""
+    with vault_writer(root):
+        return save_locked(root, password, expected, document)
 
 
 def save_locked(root, password, expected, document):
@@ -131,10 +142,97 @@ def save_locked(root, password, expected, document):
     return {"changed": True, "revision": revision(encrypted)}
 
 
+def create_vault(root, password, document):
+    """Publish a new verified encrypted file under the shared writer lock."""
+    with vault_writer(root):
+        return create_vault_locked(root, password, document)
+
+
+def create_vault_locked(root, password, document):
+    """Never replace an existing vault or coexist with a plaintext vault."""
+    target = root / "secrets.json.gpg"
+    plain = root / "secrets.json"
+    if plain.exists() or plain.is_symlink() or target.exists() or target.is_symlink():
+        raise VaultError("Vault or plaintext file already exists")
+    desired = parse_document(document)
+    raw = json.dumps(desired, indent=2, allow_nan=False).encode("utf-8") + b"\n"
+    encrypted = crypt(raw, password, encrypt=True)
+    if crypt(encrypted, password) != raw:
+        raise VaultError("Encrypted vault verification failed")
+    fd, temporary = tempfile.mkstemp(prefix=".vault-", dir=root)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(encrypted)
+            stream.flush()
+            os.fsync(stream.fileno())
+        if plain.exists() or plain.is_symlink():
+            raise VaultError("Plaintext file already exists")
+        try:
+            os.link(temporary, target)
+        except FileExistsError:
+            raise VaultError("Vault already exists") from None
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+    return {"changed": True, "revision": revision(encrypted)}
+
+
+def private_runtime():
+    """Never place temporary plaintext in a relative, shared or redirected path."""
+    runtime = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
+    if not runtime.is_absolute() or not runtime.is_dir() or runtime.resolve() != runtime:
+        raise VaultError("A private user runtime directory is required for external editing")
+    info = runtime.stat()
+    if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) & 0o077:
+        raise VaultError("A private user runtime directory is required for external editing")
+    return runtime
+
+
+def external_editor(root, create=False):
+    """Run an explicitly requested terminal edit without project helper scripts."""
+    runtime = private_runtime()
+    editor = shlex.split(os.environ.get("VISUAL") or os.environ.get("EDITOR") or "nano")
+    if not editor:
+        raise VaultError("No external editor configured")
+    password = getpass.getpass("GPG passphrase: ")
+    if create:
+        if password != getpass.getpass("Confirm GPG passphrase: "):
+            raise VaultError("Passphrases do not match")
+        document = {}
+        expected = None
+    else:
+        opened = unlock(root, password)
+        document = opened["document"]
+        expected = opened["revision"]
+    with tempfile.TemporaryDirectory(prefix="pyinfra-vault-", dir=runtime) as directory:
+        path = Path(directory) / "secrets.json"
+        with os.fdopen(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600),
+                       "w", encoding="utf-8") as stream:
+            json.dump(document, stream, indent=2)
+            stream.write("\n")
+        if subprocess.run([*editor, str(path)], check=False).returncode:
+            raise VaultError("External editor failed; vault unchanged")
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "r", encoding="utf-8") as stream:
+            info = os.fstat(stream.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1:
+                raise VaultError("External editor returned an unsafe file")
+            edited = stream.read()
+        if create:
+            result = create_vault(root, password, edited)
+        else:
+            result = save(root, password, expected, edited)
+    print("Encrypted vault saved." if result["changed"] else "Encrypted vault unchanged.")
+    return result
+
+
 def main():
     """Only explicit private protocol calls decrypt; never echo exceptions."""
+    external = len(sys.argv) > 2 and sys.argv[2] in ("edit", "create")
     try:
         root = Path(sys.argv[1]).resolve(strict=True)
+        if external:
+            external_editor(root, create=sys.argv[2] == "create")
+            return 0
         request = json.load(sys.stdin)
         if request["action"] == "unlock":
             result = unlock(root, request["password"])
@@ -144,10 +242,17 @@ def main():
             raise VaultError("Unsupported vault action")
         print(json.dumps(result, allow_nan=False))
     except VaultError as error:
+        if external:
+            print(str(error), file=sys.stderr)
+            return 1
         print(json.dumps({"error": str(error)}))
     except (OSError, ValueError, TypeError, KeyError, IndexError, RecursionError):
+        if external:
+            print("Vault request failed", file=sys.stderr)
+            return 1
         print(json.dumps({"error": "Vault request failed"}))
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

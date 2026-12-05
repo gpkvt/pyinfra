@@ -14,7 +14,7 @@ Pyinfra Manager is a native COSMIC desktop front end for pyinfra projects. It de
    the executable's parent directories. You can also enter a project directory
    directly in the path field. A project must have supported inventory and deployment entrypoints (see below). The backend is embedded in the executable. Enter optional inventory and deployment Python paths relative to the project root (or absolute paths within it). Leave them empty for conventional discovery. The last project and each project's entrypoint preferences are remembered; the old plain-text preference is migrated when saved.
 2. Open **Deploy**; the catalog loads automatically. It includes literal includes from
-   the selected deployment file. Toolkit-specific dispatchers are recognized only for projects implementing the toolkit selection protocol. Internal helpers and manual utilities are excluded.
+   the selected deployment file. Projects opt in to task selection by declaring a literal PYINFRA_MANAGER_TASKS list or tuple of relative Python paths in the deployment entrypoint. The project must honor a comma-separated selection environment variable and validate selections at runtime. New projects should declare `PYINFRA_MANAGER_TASK_ENV = "PYINFRA_MANAGER_SELECTED_TASKS"`; omitting the declaration retains the existing `PYINFRA_TOOLKIT_TASKS` interface. Internal helpers and manual utilities are excluded.
 3. Open **Settings** to edit discovered host and group data files. The app can
    open a selected file with the desktop's configured editor.
 4. Use **Validate configuration** after editing. Validation parses Python
@@ -22,10 +22,10 @@ Pyinfra Manager is a native COSMIC desktop front end for pyinfra projects. It de
 5. Select one or more enabled hosts under **Deploy** and review **Preview (dry-run)** output.
    Applying changes is a separate two-step action.
 
-The Deploy page supports selecting one or more independently supported tasks from a grouped popup picker with an integrated search and immediately visible results. Preview passes pyinfra's `--dry` flag and apply requires confirmation on Deploy. Arbitrary project Python can run during pyinfra preparation, so only preview trusted projects; Manager cannot guarantee that third-party Python has no side effects. All configured tasks is the default for a newly opened project; choosing individual tasks switches to partial deployment. Configuration gates and initialization remain in effect. Docker services use the existing dispatcher and configured Docker/Sablier prerequisites. Partial runs exclude cleanup unless explicitly selected, and exclude manual bookmark synchronization; unconfigured services remain gated. The catalog marks supported paths with `selectable`.
+The Deploy page supports selecting one or more independently supported tasks from a grouped popup picker with an integrated search and immediately visible results. Preview passes pyinfra's `--dry` flag and apply requires confirmation on Deploy. Arbitrary project Python can run during pyinfra preparation, so only preview trusted projects; Manager cannot guarantee that third-party Python has no side effects. All configured tasks is the default for a newly opened project; choosing individual tasks switches to partial deployment. The project owns configuration gates, initialization and prerequisite handling. In pyinfra-toolkit, Docker services use the existing dispatcher and configured Docker/Sablier prerequisites. Partial runs exclude cleanup unless explicitly selected and exclude manual bookmark synchronization; unconfigured services remain gated. The catalog marks supported paths with `selectable`.
 
 Inventory groups are discovered from literal host lists (including host/options
-tuples) and the repository's standard production comprehension without executing
+tuples) and simple dictionary-items comprehensions with an optional literal disabled-host exclusion without executing
 inventory Python. Unsupported dynamic declarations are reported. Group selection
 updates the same deduplicated enabled-host selection as individual checkboxes.
 The responsive host grid renders at most 96 hosts per page, supports hostname
@@ -48,8 +48,8 @@ The Python backend is also usable independently:
 uv run python apps/pyinfra-manager/backend/manager.py catalog
 uv run python apps/pyinfra-manager/backend/manager.py hosts
 uv run python apps/pyinfra-manager/backend/manager.py init-config
-uv run python apps/pyinfra-manager/backend/manager.py read-config local
-uv run python apps/pyinfra-manager/backend/manager.py validate-config local group_data/@local.py
+uv run python apps/pyinfra-manager/backend/manager.py read-config group_data/@local.py
+uv run python apps/pyinfra-manager/backend/manager.py validate-config group_data/@local.py group_data/@local.py
 uv run python apps/pyinfra-manager/backend/manager.py run @local
 uv run python apps/pyinfra-manager/backend/manager.py run @local --apply
 ```
@@ -58,15 +58,40 @@ Use repeated `--task tasks/system.py` arguments to select supported entrypoints.
 The deployment command is a dry-run by default. The `--apply` flag is required
 to make changes.
 
+For an independent project that wants partial deployment, its entrypoint can
+expose the following explicit contract. The listed files must exist inside the
+project. The project remains responsible for prerequisites and configuration gates.
+
+```python
+import os
+from pyinfra import local
+
+PYINFRA_MANAGER_TASKS = ("tasks/setup.py", "tasks/services.py")
+PYINFRA_MANAGER_TASK_ENV = "PYINFRA_MANAGER_SELECTED_TASKS"
+raw = os.environ.get(PYINFRA_MANAGER_TASK_ENV)
+selected = set(raw.split(",")) if raw is not None else set(PYINFRA_MANAGER_TASKS)
+if not selected or not selected <= set(PYINFRA_MANAGER_TASKS):
+    raise ValueError("Unsupported task selection")
+
+# Perform shared initialization here, before dispatching selected tasks.
+for task in PYINFRA_MANAGER_TASKS:
+    if task in selected:
+        local.include(task)
+```
+
+Without a task declaration, the manager supports full deployments and shows
+statically discovered includes as informational entries. Full deployments clear
+inherited manager task-selection variables.
+
 ## Settings and backups
 
 Settings discovers literal values in Python files under `group_data/` and `host_data/` in the project root and selected inventory's directory. Separate files are shown independently. Examples provide defaults; missing or computed settings are not automatically inserted into existing files. Computed, conditional, ambiguous and unsupported settings are shown as read-only names with no values, and ordinary annotated literal assignments can be edited. The backend rejects write requests for read-only entries. Obvious credential names and values are excluded, but heuristic detection cannot identify every possible secret.
 
-Settings groups all settings by host or group configuration file. Sections start collapsed; expand a file and then a dotted-path subgroup (such as `docker.miniflux`) to edit its settings, or use Collapse all to return to the compact overview. Search matches scope names, setting paths and descriptions and temporarily expands matching sections and subgroups without changing their saved open state. Pending edits remain staged when sections collapse; each header shows the number of matching settings and staged changes. Individual controls omit the redundant scope prefix. For the legacy toolkit local/workstation scopes, timezone choices
+Settings groups all settings by host or group configuration file. Sections start collapsed; expand a file and then a dotted-path subgroup (such as `docker.miniflux`) to edit its settings, or use Collapse all to return to the compact overview. Search matches scope names, setting paths and descriptions and temporarily expands matching sections and subgroups without changing their saved open state. Pending edits remain staged when sections collapse; each header shows the number of matching settings and staged changes. Individual controls omit the redundant scope prefix. For conventional top-level string settings named `timezone` and `locale` with a recognized current or example value in any discovered host or group data file, timezone choices
 come from the local IANA timezone database; locale choices come from the
 distribution's supported UTF-8 locale list (not just already-generated locales).
 If the locale list is unavailable, only C.UTF-8 is offered. Existing values
-outside the local catalog are preserved unless explicitly changed. Simple lists of distinct, nonempty single-line strings (including packages, VSCodium extensions, Zplug plugins and COSMIC applet IDs) use wrapping editable tags. Raw RON, multiline strings, structured string literals and lists that cannot be represented losslessly in the tag editor are read-only and require the external editor.
+outside the local catalog are preserved unless explicitly changed. Application-specific values that do not resemble system timezones or locales remain ordinary editable text. Simple lists of distinct, nonempty single-line strings (including packages, VSCodium extensions, Zplug plugins and COSMIC applet IDs) use wrapping editable tags. Raw RON, multiline strings, structured string literals and lists that cannot be represented losslessly in the tag editor are read-only and require the external editor.
 Click an entry to edit it or remove it with ×. Add entries with the multiline
 input, one entry per line; commas and quotes are literal characters. Changes
 are staged until Save changes. Computed or commented lists require the external
@@ -76,7 +101,7 @@ A selected missing file is initialized from its `.example` template without
 overwriting existing files or initializing unrelated templates. Before opening
 a file in an external editor, the backend creates a timestamped mode-`0600` backup under
 `$XDG_STATE_HOME/pyinfra-manager/backups` (or
-`~/.local/state/pyinfra-manager/backups`). Python syntax validation is
+`~/.local/state/pyinfra-manager/backups`). Backups are created with private permissions before any bytes are copied; the dedicated backup directory is mode `0700`. Redirected or unsafe backup directories are refused, and a failed copy does not leave a partial backup. Python syntax validation is
 available from the settings page. Configuration is never evaluated by the
 editor backend.
 
@@ -87,7 +112,7 @@ Git. Deployment output may contain sensitive host details and is kept local.
 ## Safety model
 
 - Dry-run is the default; applying changes requires an explicit second action. Static discovery does not execute project Python, but pyinfra preview does; only run trusted projects.
-- Only hosts discovered from supported literal inventory groups or the toolkit enabled-host mapping are accepted.
+- Only hosts discovered from supported literal inventory groups or supported dictionary comprehensions are accepted.
   Select individual hosts, inventory groups or All enabled hosts; an empty selection cannot run.
   All requested hosts are validated again before execution.
 - Configuration file paths are allowlisted; symlinked config files and a
@@ -166,7 +191,7 @@ Navigation uses the native COSMIC navigation model. Pages automatically load rea
 
 ## Basic settings editor
 
-Settings exposes a grouped searchable schema for local and workstation settings, including nested booleans, choices, text, numbers and editable string tags. Defaults are shown separately from explicitly configured values; computed settings and commented lists require the external editor. Save changes validates the complete batch before writing changed files with private timestamped backups. Each file is replaced atomically; the two files do not form a single filesystem transaction. External changes to edited values are rejected. Credentials are excluded from the schema.
+Settings exposes a grouped searchable schema for discovered host and group settings, including nested booleans, choices, text, numbers and editable string tags. Defaults are shown separately from explicitly configured values; computed settings and commented lists require the external editor. Save changes validates the complete batch before writing changed files with private timestamped backups. Each file is replaced atomically; a batch spanning several files does not form a single filesystem transaction. External changes to edited values are rejected. Credentials are excluded from the schema.
 
 ## Secrets
 
@@ -174,9 +199,9 @@ The Secrets page supports integrated editing of an existing symmetric GPG vault 
 
 - Choose **Never cache**, **Lock after inactivity** (15 minutes by default; selectable 5, 15, 30 or 60 minutes), or **Until exit**. Never cache requires the passphrase again for each save and locks when leaving the Secrets page.
 - Enter the passphrase and select **Unlock** to edit the complete native JSON document in a multiline editor. All values are visible while unlocked. Edit nested objects, lists and values directly.
-- **Save encrypted vault** validates JSON and the original encrypted revision before replacing the ciphertext. Integrated saves and the bundled external helper coordinate with a nonblocking directory lock; independent tools that ignore it are only checked by ciphertext revision. No plaintext file is written by the integrated editor. Unchanged saves do not rewrite the vault.
+- **Save encrypted vault** validates JSON and the original encrypted revision before replacing the ciphertext. Integrated saves and the bundled external helper coordinate with a nonblocking directory lock; independent tools that ignore it are only checked by ciphertext revision. No plaintext file is written by the integrated editor. External editing temporarily writes a private file in the user's runtime directory and removes it when the editor returns. Unchanged saves do not rewrite the vault and are reported as unchanged.
 - **Lock** asks before discarding unsaved edits and releases decrypted state and the passphrase. Automatic locking discards unsaved edits too. Switching projects and opening an external editor ask before discarding edits and lock the vault.
-- At the bottom of the page, **Edit externally** or **Create vault externally** uses the existing gpg-vault helper in COSMIC Terminal, independently of Manager's cache. External editing clears integrated state first. Reopen the Secrets page after the terminal closes; opening a terminal is not proof of a save.
+- At the bottom of the page, **Edit externally** or **Create vault externally** uses the embedded vault helper in COSMIC Terminal, independently of Manager's cache. External editing clears integrated state first. Reopen the Secrets page after the terminal closes; opening a terminal is not proof of a save.
 
 The integrated editor requires GnuPG with loopback pinentry support. Its passphrase is sent through a private pipe, never command-line arguments, logs, preferences or AI prompts. GPG symmetric-key caching is disabled for this workflow. Manager overwrites owned passphrase and value buffers before release on a best-effort basis. Copies in the operating system, Python, GPG and GUI toolkit are not guaranteed to be securely erased; use the external workflow if process-memory exposure is unacceptable. Existing plaintext and symlinked vault files are refused.
 
@@ -190,7 +215,7 @@ targets. No account, API key, server or automatic model download is required.
 
 ### Setup wizard
 
-Open **Overview → AI setup wizard**. Check for llama or llama-cli, enter the path of a local GGUF model, run a synthetic inference test, then enable AI. The wizard provides installation guidance and an optional explicit download of Qwen2.5 1.5B Instruct Q4_K_M from the official Qwen Hugging Face repository. It checks available RAM (3 GiB minimum) and disk (2 GiB minimum), validates the published SHA-256 and size, stores the file in the user's XDG data directory, and requires a separate inference test before enabling AI. A cancelled download can be retried; verified existing files are reused. The wizard discovers readable GGUF candidates in the XDG data model directory and the configured model path, lists sizes, and preselects the recommended installed model if no model is configured. Header checks do not establish tensor integrity or inference compatibility. Existing local GGUF paths remain supported. It does not install the inference engine. It stores only the model path in the private XDG configuration file `pyinfra-manager/ai.json`. Disable AI from the wizard at any time. An explicit `PYINFRA_MANAGER_MODEL` environment variable overrides preferences, including an empty value to disable AI for a launch.
+Open **Overview → AI setup wizard**. Check for llama or llama-cli, enter the path of a local GGUF model, run a synthetic inference test, then enable AI. The wizard provides installation guidance and an optional explicit download of Qwen2.5 1.5B Instruct Q4_K_M from the official Qwen Hugging Face repository. It checks available RAM (3 GiB minimum) and disk (2 GiB minimum), validates the published SHA-256 and size, stores the file in the user's XDG data directory, and requires a separate inference test before enabling AI. A cancelled download can be retried; verified existing files are reused. The wizard lists readable single-file GGUF candidates in the XDG data model directory and the configured model path, including file sizes. It preselects the recommended installed model when no model is configured. Discovery reads only the GGUF header; it does not verify tensor integrity or compatibility, which requires the inference test. Existing local GGUF paths remain supported. It does not install the inference engine. It stores only the model path in the private XDG configuration file `pyinfra-manager/ai.json`. Disable AI from the wizard at any time. An explicit `PYINFRA_MANAGER_MODEL` environment variable overrides preferences, including an empty value to disable AI for a launch.
 
 ### Install llama.cpp and choose a model
 
@@ -210,8 +235,7 @@ llama-cli --help
 ```
 
 Manager accepts `llama cli` or `llama-cli` as a real executable on PATH, not a shell alias, Ollama server or
-OpenAI-compatible endpoint. The build must support `--no-display-prompt`,
-`--simple-io`, a supported noninteractive option (prefer `--single-turn`) and an 8192-token context. Manager retries explicitly rejected mode options within the same 90-second deadline.
+OpenAI-compatible endpoint. The build must support `--no-display-prompt`, `--simple-io`, an 8192-token context and a noninteractive mode option. Manager prefers current single-turn options and falls back to legacy conversation-disable options only when the engine explicitly rejects the preceding option. The setup test accepts long responses containing the requested answer (“Inference works”), not just engine startup text, and ignores standard terminal color formatting in this synthetic test. It does not cache or display the generated output. Engine failures report the exit code and recognized categories (model loading, memory, libraries, permissions or unsupported arguments) without returning raw engine logs. Normal descriptions retain their character limits. The total inference deadline remains 90 seconds.
 
 Download a compatible single-file GGUF instruction-tuned model from a trusted
 publisher, for example through the
@@ -343,6 +367,8 @@ new descriptions automatically.
 | `unavailable` | Check model path, PATH, permissions and required libraries. |
 | `ready` but inference fails | Test the model and engine directly. Readiness is not a model-load test. |
 | `timeout` | Try a smaller model or faster compatible build. |
+| `unsupported-cli` | Install a compatible llama.cpp build with a supported noninteractive option. |
+| `engine-error` | Check the reported exit code, model compatibility, memory and engine libraries. |
 | `invalid-output` | Check CLI compatibility and whether the model produces short nonempty output. |
 | `unsafe-cache` | Inspect ownership and permissions; do not follow unexpected symlinks or weaken permissions. |
 | `not-cached` | Request generation explicitly. |
@@ -362,14 +388,16 @@ Real-model quality and hardware performance have not yet been benchmarked.
 
 Alternative conventional entrypoints are supported: `hosts.py` for inventory,
 `deployment.py` or `site.py` for deployment. Standard filenames take precedence;
-ambiguous alternatives are rejected unless explicitly selected. For standalone backend use, set `PYINFRA_MANAGER_PROJECT` to the project root and `PYINFRA_MANAGER_INVENTORY` / `PYINFRA_MANAGER_DEPLOYMENT` to the chosen Python paths. Paths escaping the project (including symlinks) are rejected. Discovery never imports project Python. Projects without `group_data/`, `host_data/` or `tasks/` can use full deployment; the corresponding settings and task lists remain empty. Dynamic inventories that cannot be discovered statically require the pyinfra CLI. Literal disabled-host declarations are respected; an unresolved disabled-host declaration blocks deployment selection. Independent task selection and vault editing require the respective supported toolkit protocols.
+ambiguous alternatives are rejected unless explicitly selected. For standalone backend use, set `PYINFRA_MANAGER_PROJECT` to the project root and `PYINFRA_MANAGER_INVENTORY` / `PYINFRA_MANAGER_DEPLOYMENT` to the chosen Python paths. Paths escaping the project (including symlinks) are rejected. Discovery never imports project Python. Projects without `group_data/`, `host_data/` or `tasks/` can use full deployment; the corresponding settings and task lists remain empty. Dynamic inventories that cannot be discovered statically require the pyinfra CLI. Literal disabled-host declarations are respected; an unresolved disabled-host declaration blocks deployment selection. Independent task selection requires the explicit project task selection contract. The bundled vault editor does not require toolkit scripts.
 
 The read-only `project-analysis` command starts at the selected deployment
-entrypoint, follows literal Python includes recursively (including file-relative
-`./` paths), and avoids cycles and external files. It reports direct literal
+entrypoint and any explicitly declared selectable tasks. It follows literal Python
+includes recursively (including file-relative `./` paths), and avoids cycles and
+external files. Explicit task declarations are shown separately from observed include edges.
+The toolkit test suite checks that its task declaration exactly matches its orchestration. It reports direct literal
 `host.data` references separately from conservative module-level alias
 inferences. Unresolved computed keys, dynamic or missing includes, and source
-parse failures are reported without executing code. Overview displays the
+parse failures are reported without executing code. Diagnostics displays the
 analysis, Settings shows matching configuration references, and the task picker
 shows literal includes. Missing references do not prove that a setting is unused;
 runtime dependencies and arbitrary aliases are not resolved. Results never
@@ -383,5 +411,3 @@ Raw deployment output is not sent to the model by this analyzer.
 The **Diagnostics** sidebar page displays static project analysis, configuration validation and optional AI project analysis. Overview retains project selection, basic project information and AI setup.
 
 The AI setup wizard measures Linux `MemAvailable` (including reclaimable cache), not just completely unused RAM. If `/proc/meminfo` is unavailable, it conservatively falls back to free physical pages.
-
-Inference uses llama.cpp single-turn mode (`--single-turn`), including for the unified `llama cli` executable. The synthetic setup test reports exit codes, bounded local stderr diagnostics, rejected output and timeouts. It accepts nonempty printable output regardless of character count, retains the token and time limits, and does not cache the test response. Normal generated descriptions retain their length limits. Ordinary project inference does not expose raw CLI diagnostics.

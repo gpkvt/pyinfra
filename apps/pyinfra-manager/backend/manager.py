@@ -13,6 +13,7 @@ import os
 import re
 from pathlib import Path
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -23,14 +24,10 @@ from manager_support import (
     assignment_index, exact_host_limits, failure_advice, initialize_data_file, literal_dependencies, literal_kind, local_description,
     ai_setup_status, ai_setup_test, download_model, save_ai_preferences,
     model_status, project_advice, project_dependencies, readonly_settings, safe_data_directory,
-    secret_references, sensitive_setting, single_assignment_value, supported_locales,
+    secret_references, sensitive_setting, single_assignment_value,
 )
 
-ROOT = Path(os.environ["PYINFRA_MANAGER_PROJECT"]).resolve() if "PYINFRA_MANAGER_PROJECT" in os.environ else Path(__file__).resolve().parents[3]
-CONFIG_FILES = {
-    "local": ("group_data/@local.py.example", "group_data/@local.py"),
-    "workstation": ("group_data/workstation.py.example", "group_data/workstation.py"),
-}
+ROOT = Path(os.environ["PYINFRA_MANAGER_PROJECT"]).resolve() if "PYINFRA_MANAGER_PROJECT" in os.environ else Path.cwd().resolve()
 
 
 class ManagerError(Exception):
@@ -40,7 +37,6 @@ class ManagerError(Exception):
 def config_files():
     """Discover existing data files and examples without following symlinks."""
     result = {}
-    aliases = {relative: key for key, (_, relative) in CONFIG_FILES.items()}
     roots = {ROOT}
     try:
         inventory = project_entrypoints(("inventory",))["inventory"]
@@ -63,13 +59,12 @@ def config_files():
             else:
                 continue
             relative = target.relative_to(ROOT).as_posix()
-            key = aliases.get(relative, relative)
-            result[key] = (relative + ".example", relative)
+            result[relative] = (relative + ".example", relative)
     return result
 
 
 def _safe_config_path(key: str) -> Path:
-    entries = config_files() | CONFIG_FILES
+    entries = config_files()
     if key not in entries:
         raise ManagerError(f"Unknown configuration file: {key}")
     _, relative = entries[key]
@@ -104,18 +99,49 @@ def ensure_config_files(only=None) -> dict[str, str]:
     return result
 
 
+def backup_directory():
+    """Use only the controller's owned, nonredirected Manager backup directory."""
+    state_home = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+    if not state_home.is_absolute():
+        raise ManagerError("XDG_STATE_HOME must be absolute")
+    manager_dir = state_home / "pyinfra-manager"
+    backup_dir = manager_dir / "backups"
+    for folder in (manager_dir, backup_dir):
+        if folder.is_symlink():
+            raise ManagerError("Refusing symlinked Manager backup directory")
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        info = folder.stat()
+        if folder.is_symlink() or info.st_uid != os.getuid() or info.st_mode & 0o022:
+            raise ManagerError("Unsafe Manager backup directory")
+    # Earlier versions created this dedicated directory with the process umask.
+    # Migrate its permissions without changing the state root or unrelated files.
+    if backup_dir.stat().st_mode & 0o077:
+        backup_dir.chmod(0o700)
+    return backup_dir
+
+
 def backup_config(key: str) -> str:
-    """Create a private, timestamped backup before an external editor is opened."""
+    """Copy configuration into a uniquely created private file, never copy its mode."""
     path = _safe_config_path(key)
     if not path.is_file():
         raise ManagerError("Initialize local configuration before editing it")
-    state_home = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))
-    backup_dir = state_home / "pyinfra-manager" / "backups"
-    backup_dir.mkdir(parents=True, exist_ok=True)
-    backup = backup_dir / f"{path.name}.{time.time_ns()}.bak"
-    shutil.copy2(path, backup)
-    backup.chmod(0o600)
-    return str(backup)
+    backup_dir = backup_directory()
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as source:
+        if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+            raise ManagerError("Refusing nonregular configuration file")
+        fd, temporary = tempfile.mkstemp(prefix=f"{path.name}.{time.time_ns()}.", suffix=".bak", dir=backup_dir)
+        complete = False
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                os.fchmod(stream.fileno(), 0o600)
+                shutil.copyfileobj(source, stream)
+                stream.flush()
+                os.fsync(stream.fileno())
+            complete = True
+        finally:
+            if not complete:
+                Path(temporary).unlink(missing_ok=True)
+    return temporary
 
 
 def read_config(key: str) -> str:
@@ -160,67 +186,6 @@ def save_config(key: str, source: str) -> bool:
         if os.path.exists(temporary):
             os.unlink(temporary)
     return True
-
-
-# Only ordinary, explicitly supported scalar settings are editable here.
-EDITABLE_SETTINGS = {
-    "hostname": str,
-    "timezone": str,
-    "locale": str,
-    "editor": str,
-    "visual_editor": str,
-    "zsh": bool,
-    "tmux": bool,
-    "powerline": bool,
-}
-
-
-def edit_scalar_setting(name: str, raw: str) -> bool:
-    """Replace one existing literal assignment without rewriting other source."""
-    expected = EDITABLE_SETTINGS.get(name)
-    if expected is None:
-        raise ManagerError("Unsupported structured setting")
-    source = read_config("local")
-    tree = ast.parse(source)
-    matches = [
-        node.value for node in tree.body
-        if isinstance(node, ast.Assign) and len(node.targets) == 1
-        and isinstance(node.targets[0], ast.Name) and node.targets[0].id == name
-    ]
-    if len(matches) != 1 or not isinstance(matches[0], ast.Constant):
-        raise ManagerError("Setting is missing or not a unique literal; use the external editor")
-    node = matches[0]
-    if not isinstance(node.value, expected):
-        raise ManagerError("Setting has an unsupported type; use the external editor")
-    if expected is bool:
-        if raw.lower() not in ("true", "false"):
-            raise ManagerError("Enter true or false")
-        value = raw.lower() == "true"
-    else:
-        value = raw
-    if value == node.value:
-        return False
-    # AST offsets count UTF-8 bytes, not Unicode characters.
-    lines = source.encode("utf-8").splitlines(keepends=True)
-    start = sum(map(len, lines[:node.lineno - 1])) + node.col_offset
-    end = sum(map(len, lines[:node.end_lineno - 1])) + node.end_col_offset
-    encoded = source.encode("utf-8")
-    updated = (encoded[:start] + repr(value).encode("utf-8") + encoded[end:]).decode("utf-8")
-    return save_config("local", updated)
-
-
-def scalar_settings() -> dict[str, object]:
-    """Report only supported literal settings; never execute configuration."""
-    tree = ast.parse(read_config("local"))
-    result = {}
-    for node in tree.body:
-        if isinstance(node, ast.Assign) and len(node.targets) == 1:
-            target = node.targets[0]
-            if (isinstance(target, ast.Name) and isinstance(node.value, ast.Constant)
-                    and isinstance(node.value.value, EDITABLE_SETTINGS.get(target.id, ()))):
-                result[target.id] = node.value.value
-    return result
-
 
 
 def discover_literal_settings(source, scope):
@@ -290,15 +255,6 @@ def settings_schema():
 
 
 
-def system_choices(spec):
-    """Provide local system choices for the two system-backed fields."""
-    if spec["scope"] in CONFIG_FILES and spec["path"] == "timezone":
-        return sorted(available_timezones())
-    if spec["scope"] in CONFIG_FILES and spec["path"] == "locale":
-        return supported_locales()
-    return spec.get("choices") or None
-
-
 def setting_node(tree, path):
     """Locate a unique assignment and literal dictionary path without evaluating code."""
     name, *keys = path.split(".")
@@ -342,6 +298,43 @@ def setting_value(spec, value):
     return value
 
 
+def supported_locales(path=Path("/usr/share/i18n/SUPPORTED")):
+    """Read generatable UTF-8 locales, rather than only installed locales."""
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except FileNotFoundError:
+        return ["C.UTF-8"]
+    return sorted({"C.UTF-8"} | {
+        fields[0] for line in lines if len(fields := line.split()) == 2
+        and fields[1] == "UTF-8"
+        and re.fullmatch(r"[a-zA-Z0-9_@.-]+", fields[0])
+        and fields[0].upper().endswith("UTF-8")
+    })
+
+
+def system_choices(spec, catalogs, value):
+    """Use system catalogs only when a conventional name also has a plausible value."""
+    if spec["kind"] != "text":
+        return None
+    name = spec["path"]
+    if name not in ("timezone", "locale"):
+        return None
+    if name not in catalogs:
+        catalogs[name] = (sorted(available_timezones() | {"UTC"}) if name == "timezone"
+                          else supported_locales())
+    choices = catalogs[name]
+    # A different project can use these names for its own application settings.
+    # Recognize the local catalogs and conventional remote-only names, rather
+    # than imposing system semantics on every string with a matching name.
+    pattern = (r"[A-Za-z0-9_+-]+(?:/[A-Za-z0-9_+-]+)+"
+               if name == "timezone" else
+               r"(?:C|POSIX|[A-Za-z]{2,3}_[A-Za-z0-9]{2,}(?:\.[A-Za-z0-9_-]+)?|[A-Za-z][A-Za-z0-9_-]*\.[A-Za-z0-9_-]+)(?:@[A-Za-z0-9_-]+)?")
+    if any(isinstance(candidate, str) and (candidate in choices or re.fullmatch(pattern, candidate))
+           for candidate in (value, spec["default"])):
+        return choices
+    return None
+
+
 def setting_catalog():
     """Expose typed settings and clearly distinguish absent or computed values."""
     trees = {}
@@ -349,6 +342,7 @@ def setting_catalog():
         path = _safe_config_path(scope)
         trees[scope] = ast.parse(read_config(scope)) if path.is_file() else None
     result = []
+    catalogs = {}
     for spec in settings_schema():
         tree = trees[spec["scope"]]
         row = dict(spec, value=spec["default"], present=False, editable=tree is not None)
@@ -360,11 +354,12 @@ def setting_catalog():
                     row["value"] = setting_value(spec, ast.literal_eval(node))
             except (ManagerError, ValueError, TypeError):
                 row.update(editable=False, value=None, present=True)
-        choices = system_choices(spec)
+        choices = system_choices(spec, catalogs, row["value"])
         if choices is not None:
-            row.update(kind="choice", choices=choices)
+            row.update(kind="choice", choices=list(choices))
             if row["value"] is not None and row["value"] not in choices:
-                row["description"] += " Current value is not in the local catalog."
+                row["choices"].append(row["value"])
+                row["description"] += " Current value is not in the local catalog; it may be retained."
         result.append(row)
     for scope, tree in trees.items():
         if tree is not None:
@@ -432,6 +427,7 @@ def save_settings(changes):
     sources = {}
     originals = {}
     seen = set()
+    catalogs = {}
     for change in changes:
         if not isinstance(change, dict) or set(change) != {"id", "value", "expected", "present"}:
             raise ManagerError("Invalid setting edit")
@@ -448,8 +444,8 @@ def save_settings(changes):
         if actual != change["expected"] or (node is not None) != change["present"]:
             raise ManagerError("Configuration changed externally; reload settings")
         value = setting_value(spec, change["value"])
-        choices = system_choices(spec)
-        if choices is not None and value != actual and value is not None and value not in choices:
+        choices = system_choices(spec, catalogs, actual)
+        if choices is not None and value != actual and value not in choices:
             raise ManagerError(f"Choose a supported {spec['label']} from the local catalog")
         sources[scope] = replace_setting(sources[scope], spec, value)
     for scope, source in sources.items():
@@ -472,7 +468,7 @@ def vault_status() -> dict[str, bool]:
 
 
 def edit_vault(create: bool = False) -> dict[str, bool]:
-    """Launch the existing interactive vault helper in a dedicated terminal."""
+    """Launch the bundled interactive vault backend in a dedicated terminal."""
     status = vault_status()
     if status["plaintext"]:
         raise ManagerError("Plaintext secrets exist; resolve them before editing the vault")
@@ -481,25 +477,18 @@ def edit_vault(create: bool = False) -> dict[str, bool]:
     terminal = shutil.which("cosmic-term")
     if terminal is None:
         raise ManagerError("COSMIC Terminal is required for interactive vault editing")
-    helper = ROOT / "files/scripts/gpg-vault"
-    if not helper.is_file() or not helper.resolve().is_relative_to(ROOT):
-        raise ManagerError("Vault helper is missing or outside the project")
+    source = os.environ.get("PYINFRA_MANAGER_VAULT_SOURCE")
+    if source is None:
+        source = Path(__file__).with_name("vault.py").read_text(encoding="utf-8")
     # Do not capture terminal output or pass decrypted values through the manager.
     # The terminal is intentionally detached; the manager must not wait for it.
     subprocess.Popen(  # pylint: disable=consider-using-with
-        [terminal, "-e", "bash", str(helper), "create" if create else "edit"],
+        [terminal, "-e", sys.executable, "-I", "-c", source, str(ROOT), "create" if create else "edit"],
         cwd=ROOT, stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         start_new_session=True,
     )
     return {"launched": True}
-
-
-def _is_include(call: ast.Call) -> bool:
-    return (
-        isinstance(call.func, ast.Attribute) and call.func.attr == "include"
-        or isinstance(call.func, ast.Name) and call.func.id == "include_selected"
-    )
 
 
 def project_entrypoints(roles=("inventory", "deployment")):
@@ -527,67 +516,43 @@ def project_entrypoints(roles=("inventory", "deployment")):
     return result
 
 
-def toolkit_task_support():
-    """Recognize the toolkit's explicit task-selection protocol without importing it."""
-    tree = ast.parse((ROOT / project_entrypoints(("deployment",))["deployment"]).read_text(encoding="utf-8"))
-    return (any(isinstance(node, ast.FunctionDef) and node.name == "include_selected" for node in tree.body)
-            and any(isinstance(node, ast.Constant) and node.value == "PYINFRA_TOOLKIT_TASKS" for node in ast.walk(tree)))
+def selection_paths(deployment, tree):
+    """Read an explicit project-owned task selection contract, never import helpers."""
+    declarations = assignment_index(tree)
+    if "PYINFRA_MANAGER_TASKS" not in declarations:
+        return set()
+    try:
+        paths = ast.literal_eval(single_assignment_value(declarations["PYINFRA_MANAGER_TASKS"]))
+    except (ValueError, TypeError) as error:
+        raise ManagerError("Invalid project task selection declaration") from error
+    if not isinstance(paths, (tuple, list)):
+        raise ManagerError("Invalid project task selection declaration")
+    result = set()
+    for name in paths:
+        if not isinstance(name, str) or not name or "," in name or not name.isprintable():
+            raise ManagerError("Invalid project task selection path")
+        path = Path(name)
+        if path.is_absolute() or ".." in path.parts or path.suffix != ".py" or path == Path(deployment):
+            raise ManagerError("Invalid project task selection path")
+        target = ROOT / path
+        if not target.is_file() or target.resolve() != target.absolute():
+            raise ManagerError("Missing or redirected project task selection path")
+        result.add(path.as_posix())
+    return result
 
 
-def selectable_tasks() -> set[str]:
-    """Inspect literal entrypoints and known toolkit dispatchers without running code."""
-    tree = ast.parse((ROOT / project_entrypoints(("deployment",))["deployment"]).read_text(encoding="utf-8"))
-    paths = _literal_includes(tree)
-    if toolkit_task_support():
-        paths.update(_workstation_task_paths(tree))
-        for relative in ("tasks/docker_container.py", "tasks/workstation/cosmic/deploy.py"):
-            path = ROOT / relative
-            if path.is_file() and path.resolve().is_relative_to(ROOT):
-                paths.update(_literal_includes(ast.parse(path.read_text(encoding="utf-8"))))
-    return paths
-
-
-def _literal_includes(tree: ast.AST) -> set[str]:
-    found = set()
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.Call) or not _is_include(node) or not node.args:
-            continue
-        value = node.args[0]
-        if isinstance(value, ast.Constant) and isinstance(value.value, str):
-            found.add(value.value)
-    return found
-
-
-def _unconditional_includes(tree: ast.Module) -> set[str]:
-    """Find literal task includes that are direct top-level statements."""
-    found = set()
-    for node in tree.body:
-        if not isinstance(node, ast.Expr) or not isinstance(node.value, ast.Call):
-            continue
-        call = node.value
-        if not _is_include(call):
-            continue
-        if call.args and isinstance(call.args[0], ast.Constant):
-            value = call.args[0].value
-            if isinstance(value, str):
-                found.add(value)
-    return found
-
-
-def _workstation_task_paths(tree: ast.AST) -> set[str]:
-    """Read the dynamic workstation task map directly from deploy.py."""
-    paths = set()
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.For) or not isinstance(node.iter, ast.Tuple):
-            continue
-        for pair in node.iter.elts:
-            if not isinstance(pair, ast.Tuple) or len(pair.elts) != 2:
-                continue
-            feature, task = pair.elts
-            if isinstance(feature, ast.Constant) and isinstance(task, ast.Constant):
-                if isinstance(feature.value, str) and isinstance(task.value, str):
-                    paths.add(f"tasks/workstation/{task.value}")
-    return paths
+def selection_environment(tree):
+    """Support the generic selection variable and the documented legacy contract."""
+    declarations = assignment_index(tree)
+    if "PYINFRA_MANAGER_TASK_ENV" not in declarations:
+        return "PYINFRA_TOOLKIT_TASKS"
+    try:
+        name = ast.literal_eval(single_assignment_value(declarations["PYINFRA_MANAGER_TASK_ENV"]))
+    except (ValueError, TypeError) as error:
+        raise ManagerError("Invalid project task selection environment") from error
+    if name not in ("PYINFRA_MANAGER_SELECTED_TASKS", "PYINFRA_TOOLKIT_TASKS"):
+        raise ManagerError("Unsupported project task selection environment")
+    return name
 
 
 def discover_tasks() -> list[dict[str, object]]:
@@ -595,15 +560,20 @@ def discover_tasks() -> list[dict[str, object]]:
     deployment = project_entrypoints(("deployment",))["deployment"]
     source = (ROOT / deployment).read_text(encoding="utf-8")
     tree = ast.parse(source, filename=deployment)
-    toolkit = toolkit_task_support()
-    if toolkit:
-        default_includes = _unconditional_includes(tree)
-        task_paths = selectable_tasks()
-    else:
-        top_level = ast.Module(body=[node for node in tree.body if isinstance(node, ast.Expr)], type_ignores=[])
-        default_includes, _ = literal_dependencies(ROOT, deployment, top_level, False)
-        graph = project_dependencies(ROOT, {deployment})["includes"]
-        task_paths = {child for children in graph.values() for child in children} - {deployment}
+    top_level = ast.Module(body=[node for node in tree.body if isinstance(node, ast.Expr)], type_ignores=[])
+    default_includes, _ = literal_dependencies(ROOT, deployment, top_level)
+    graph = project_dependencies(ROOT, {deployment})["includes"]
+    selectable = selection_paths(deployment, tree)
+    if selectable:
+        selection_environment(tree)
+    task_paths = ({child for children in graph.values() for child in children} | selectable) - {deployment}
+    for node in top_level.body:
+        if isinstance(node.value, ast.Call) and node.value.args:
+            call = node.value
+            if isinstance(call.func, ast.Name) and call.func.id == "include_selected":
+                argument = call.args[0]
+                if isinstance(argument, ast.Constant) and argument.value in selectable:
+                    default_includes.add(argument.value)
     tasks = []
     for relative in sorted(task_paths):
         if not relative.endswith(".py") or Path(relative).is_absolute() or ".." in Path(relative).parts:
@@ -624,102 +594,103 @@ def discover_tasks() -> list[dict[str, object]]:
             "group": group,
             "included_by_default": relative in default_includes,
             "entrypoint": True,
-            "selectable": toolkit,
+            "selectable": relative in selectable,
             "description": description,
         })
     return tasks
+
+
+def comprehension_hosts(node, declarations):
+    """Recognize a dictionary items comprehension without evaluating Python."""
+    if not isinstance(node, ast.ListComp) or len(node.generators) != 1:
+        return None
+    generator = node.generators[0]
+    target, iterator = generator.target, generator.iter
+    if generator.is_async or not isinstance(target, ast.Tuple) or len(target.elts) != 2:
+        return None
+    if not all(isinstance(item, ast.Name) for item in target.elts):
+        return None
+    if not isinstance(iterator, ast.Call) or iterator.args or iterator.keywords:
+        return None
+    if not isinstance(iterator.func, ast.Attribute) or iterator.func.attr != "items":
+        return None
+    if not isinstance(iterator.func.value, ast.Name):
+        return None
+    names = [item.id for item in target.elts]
+    if len(set(names)) != 2 or not isinstance(node.elt, ast.Tuple):
+        return None
+    if [item.id for item in node.elt.elts if isinstance(item, ast.Name)] != names or len(node.elt.elts) != 2:
+        return None
+    mapping = declarations.get(iterator.func.value.id)
+    if not isinstance(mapping, ast.Dict) or not all(
+            isinstance(key, ast.Constant) and isinstance(key.value, str) for key in mapping.keys):
+        return None
+    if generator.ifs:
+        if len(generator.ifs) != 1:
+            return None
+        condition = generator.ifs[0]
+        if not isinstance(condition, ast.Compare) or not isinstance(condition.left, ast.Name):
+            return None
+        if condition.left.id != names[0] or len(condition.ops) != 1 or len(condition.comparators) != 1:
+            return None
+        if not isinstance(condition.ops[0], ast.NotIn):
+            return None
+        exclusion = condition.comparators[0]
+        if not isinstance(exclusion, ast.Name) or exclusion.id != "disabled_hosts":
+            return None
+        if "disabled_hosts" not in declarations:
+            return None
+    return list(dict.fromkeys(key.value for key in mapping.keys))
 
 
 def inventory_targets() -> dict[str, object]:
     """Discover enabled hosts and supported inventory groups without executing Python."""
     tree = ast.parse((ROOT / project_entrypoints(("inventory",))["inventory"]).read_text(encoding="utf-8"))
     declarations = {}
-    for node in tree.body:
-        if isinstance(node, ast.Assign):
-            for target in node.targets:
-                if isinstance(target, ast.Name):
-                    declarations[target.id] = node.value
-        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.value is not None:
-            declarations[node.target.id] = node.value
-    hosts = declarations.get("_all_hosts")
-    if hosts is None:
-        groups = {}
-        warnings = []
-        for name, node in declarations.items():
-            if name.startswith("_") or name == "disabled_hosts":
-                continue
-            if not isinstance(node, (ast.List, ast.Tuple)):
-                if isinstance(node, (ast.Call, ast.ListComp, ast.BinOp, ast.Name)):
-                    warnings.append(f"Unsupported inventory group or assignment: {name}")
-                continue
-            members = []
-            for item in node.elts:
-                if isinstance(item, ast.Tuple) and len(item.elts) == 2:
-                    item = item.elts[0]
-                if not isinstance(item, ast.Constant) or not isinstance(item.value, str):
-                    warnings.append(f"Unsupported inventory group: {name}")
-                    break
-                members.append(item.value)
-            else:
-                groups[name] = list(dict.fromkeys(members))
-        if "disabled_hosts" in declarations:
-            try:
-                disabled = ast.literal_eval(declarations["disabled_hosts"])
-            except (ValueError, TypeError):
-                disabled = None
-            if not isinstance(disabled, (set, list, tuple)) or not all(isinstance(item, str) for item in disabled):
-                warnings.append("Cannot verify disabled hosts; deployment selection unavailable.")
-                return {"hosts": [], "groups": {}, "warnings": warnings}
-            groups = {name: [host for host in members if host not in disabled] for name, members in groups.items()}
-        enabled = list(dict.fromkeys(host for members in groups.values() for host in members))
-        if not enabled:
-            warnings.append("No statically discoverable hosts; dynamic inventory requires the pyinfra CLI.")
-        return {"hosts": enabled, "groups": groups, "warnings": warnings}
-    if not isinstance(hosts, ast.Dict) or not all(
-        isinstance(key, ast.Constant) and isinstance(key.value, str) for key in hosts.keys
-    ):
-        raise ManagerError("Could not discover literal _all_hosts in inventory.py")
-    try:
-        disabled = ast.literal_eval(declarations["disabled_hosts"])
-    except (KeyError, ValueError, TypeError) as error:
-        raise ManagerError("Could not discover literal disabled_hosts in inventory.py") from error
-    if not isinstance(disabled, (set, list, tuple)) or not all(isinstance(item, str) for item in disabled):
-        raise ManagerError("disabled_hosts must be a literal collection of host names")
-    known = {key.value for key in hosts.keys}
-    enabled = [key.value for key in hosts.keys if key.value not in disabled]
-    enabled_set = set(enabled)
-    groups = {}
     warnings = []
+    for name, statements in assignment_index(tree).items():
+        try:
+            declarations[name] = single_assignment_value(statements)
+        except ValueError:
+            warnings.append(f"Ambiguous inventory declaration: {name}")
+            if name == "disabled_hosts":
+                return {"hosts": [], "groups": {}, "warnings": warnings}
+    groups = {}
     for name, node in declarations.items():
         if name.startswith("_") or name == "disabled_hosts":
             continue
-        if name == "production" and is_production_group(node):
-            groups[name] = enabled
+        if isinstance(node, ast.ListComp):
+            members = comprehension_hosts(node, declarations)
+            if members is not None:
+                groups[name] = members
+                continue
+        if not isinstance(node, (ast.List, ast.Tuple)):
+            if isinstance(node, (ast.Call, ast.ListComp, ast.BinOp, ast.Name)):
+                warnings.append(f"Unsupported inventory group or assignment: {name}")
             continue
-        if isinstance(node, (ast.List, ast.Tuple)):
-            members = []
-            for item in node.elts:
-                if isinstance(item, ast.Tuple) and len(item.elts) == 2:
-                    item = item.elts[0]
-                if not isinstance(item, ast.Constant) or not isinstance(item.value, str):
-                    break
-                members.append(item.value)
-            else:
-                if set(members) <= known:
-                    groups[name] = list(dict.fromkeys(member for member in members if member in enabled_set))
-                    continue
-        if isinstance(node, (ast.List, ast.Tuple, ast.ListComp, ast.Call, ast.BinOp, ast.Name)):
-            warnings.append(f"Unsupported inventory group or assignment: {name}")
+        members = []
+        for item in node.elts:
+            if isinstance(item, ast.Tuple) and len(item.elts) == 2:
+                item = item.elts[0]
+            if not isinstance(item, ast.Constant) or not isinstance(item.value, str):
+                warnings.append(f"Unsupported inventory group: {name}")
+                break
+            members.append(item.value)
+        else:
+            groups[name] = list(dict.fromkeys(members))
+    if "disabled_hosts" in declarations:
+        try:
+            disabled = ast.literal_eval(declarations["disabled_hosts"])
+        except (ValueError, TypeError):
+            disabled = None
+        if not isinstance(disabled, (set, list, tuple)) or not all(isinstance(item, str) for item in disabled):
+            warnings.append("Cannot verify disabled hosts; deployment selection unavailable.")
+            return {"hosts": [], "groups": {}, "warnings": warnings}
+        groups = {name: [host for host in members if host not in disabled] for name, members in groups.items()}
+    enabled = list(dict.fromkeys(host for members in groups.values() for host in members))
+    if not enabled:
+        warnings.append("No statically discoverable hosts; dynamic inventory requires the pyinfra CLI.")
     return {"hosts": enabled, "groups": groups, "warnings": warnings}
-
-
-def is_production_group(node):
-    """Recognize the repository's exact enabled-host comprehension."""
-    expected = ast.parse(
-        "[(hostname, options) for hostname, options in _all_hosts.items() "
-        "if hostname not in disabled_hosts]", mode="eval",
-    ).body
-    return ast.dump(node) == ast.dump(expected)
 
 
 def configured_hosts() -> list[str]:
@@ -774,12 +745,14 @@ def run_deployment(host: str | list[str], apply: bool = False, tasks: list[str] 
         command.append("--dry")
     env = os.environ.copy()
     env.pop("PYINFRA_TOOLKIT_TASKS", None)
+    env.pop("PYINFRA_MANAGER_SELECTED_TASKS", None)
     if tasks is not None:
-        if not tasks or not set(tasks) <= selectable_tasks():
-            raise ManagerError("Unsupported partial deployment task")
-        if not toolkit_task_support():
-            raise ManagerError("This project does not support independent task execution; choose all configured tasks")
-        env["PYINFRA_TOOLKIT_TASKS"] = ",".join(sorted(set(tasks)))
+        deployment = entrypoints["deployment"]
+        tree = ast.parse((ROOT / deployment).read_text(encoding="utf-8"), filename=deployment)
+        allowed = selection_paths(deployment, tree)
+        if not tasks or any(not isinstance(task, str) or task not in allowed for task in tasks):
+            raise ManagerError("Unsupported partial deployment task; choose supported tasks")
+        env[selection_environment(tree)] = ",".join(dict.fromkeys(tasks))
     if apply:
         command.append("-y")
     completed = subprocess.run(
@@ -822,13 +795,28 @@ def describe_task(relative):
 
 
 def project_analysis():
-    """Report entrypoint and recursively reachable static references."""
+    """Analyze the entrypoint, explicit task declarations and literal dependencies."""
     entrypoint = project_entrypoints(("deployment",))["deployment"]
-    toolkit = toolkit_task_support()
-    seeds = {entrypoint}
-    if toolkit:
-        seeds.update(selectable_tasks())
-    return project_dependencies(ROOT, seeds, toolkit)
+    try:
+        tree = ast.parse((ROOT / entrypoint).read_text(encoding="utf-8"), filename=entrypoint)
+    except (OSError, UnicodeError, SyntaxError):
+        # The graph analyzer reports parse failures as diagnostics.
+        analysis = project_dependencies(ROOT, {entrypoint})
+        analysis["declared_tasks"] = {}
+        return analysis
+    warning = ""
+    try:
+        declared = selection_paths(entrypoint, tree)
+        if declared:
+            selection_environment(tree)
+    except ManagerError as error:
+        declared = set()
+        warning = str(error)
+    analysis = project_dependencies(ROOT, {entrypoint, *declared})
+    analysis["declared_tasks"] = {entrypoint: sorted(declared)} if declared else {}
+    if warning:
+        analysis["warnings"].setdefault(entrypoint, []).append(warning)
+    return analysis
 
 
 def description_catalog(kind, cache_only=True, report_status=False):
@@ -897,15 +885,11 @@ def main() -> int:
     sub.add_parser("vault-capabilities")
     sub.add_parser("vault-edit")
     sub.add_parser("vault-create")
-    sub.add_parser("scalar-settings")
     sub.add_parser("settings-catalog")
     sub.add_parser("config-files")
     sub.add_parser("validate-all-config")
     batch = sub.add_parser("save-settings")
     batch.add_argument("changes")
-    edit = sub.add_parser("edit-setting")
-    edit.add_argument("name", choices=EDITABLE_SETTINGS)
-    edit.add_argument("value")
     initialize = sub.add_parser("init-config")
     initialize.add_argument("--key")
     backup = sub.add_parser("backup-config")
@@ -960,16 +944,12 @@ def main() -> int:
             result = description_catalog("settings")
         elif args.action == "save-settings":
             result = {"changed": save_settings(json.loads(args.changes))}
-        elif args.action == "scalar-settings":
-            result = scalar_settings()
-        elif args.action == "edit-setting":
-            result = {"changed": edit_scalar_setting(args.name, args.value)}
         elif args.action == "vault-status":
             result = vault_status()
         elif args.action == "vault-capabilities":
-            helper = ROOT / "files/scripts/gpg-vault"
-            result = dict(vault_status(), supported=helper.is_file() and helper.resolve().is_relative_to(ROOT),
-                          discovery=secret_references(ROOT))
+            analysis = project_analysis()
+            result = dict(vault_status(), supported=bool(shutil.which("cosmic-term") and shutil.which("gpg")),
+                          discovery=secret_references(ROOT, analysis["includes"]))
         elif args.action in ("vault-edit", "vault-create"):
             result = edit_vault(create=args.action == "vault-create")
         elif args.action == "targets":

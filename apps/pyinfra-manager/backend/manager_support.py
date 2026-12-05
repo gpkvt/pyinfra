@@ -112,8 +112,27 @@ def run_inference(executable, model, prompt, tokens, directory):
     return result, "unsupported-cli"
 
 
-def local_advice(prompt, cache_only=False, refresh=False, tokens=96, max_chars=500, model_name=None, diagnostics=False):
-    """Run bounded local inference; max_chars=None is an uncached smoke test."""
+def inference_setup_error(stderr, returncode):
+    """Classify a synthetic engine failure without returning arbitrary engine output."""
+    patterns = (
+        (r"out of memory|cannot allocate memory|failed to allocate|allocation failed",
+         "insufficient memory for the selected model or context; try a smaller model"),
+        (r"error while loading shared libraries|cannot open shared object file",
+         "required engine library could not be loaded; check the llama.cpp installation"),
+        (r"permission denied|access denied",
+         "permission denied; check access to the selected model and engine"),
+        (r"unable to load model|failed to load model|error loading model|invalid gguf|unknown model architecture",
+         "unable to load model; check GGUF integrity and engine compatibility"),
+        (r"(?:invalid|unknown|unrecognized) argument:",
+         "unsupported CLI argument; check llama.cpp compatibility"),
+    )
+    reason = next((message for pattern, message in patterns if re.search(pattern, stderr, re.IGNORECASE)),
+                  "check model compatibility, memory and engine libraries")
+    return f"llama.cpp exited with code {returncode}: {reason}."
+
+
+def local_advice(prompt, cache_only=False, refresh=False, tokens=96, max_chars=500, model_name=None):
+    """Run bounded local inference; an absent character limit bypasses caching."""
     status, model, executable = model_configuration(model_name)
     if status != "ready":
         return {"status": status, "description": ""}
@@ -133,39 +152,31 @@ def local_advice(prompt, cache_only=False, refresh=False, tokens=96, max_chars=5
         if directory.stat().st_uid != os.getuid() or directory.stat().st_mode & 0o077:
             return {"status": "unsafe-cache", "description": ""}
         cache = directory / (key + ".json")
-        if not refresh and cache.is_file() and not cache.is_symlink():
+        if max_chars is not None and not refresh and cache.is_file() and not cache.is_symlink():
             try:
                 value = json.loads(cache.read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 value = None
-            if isinstance(value, str) and value and (max_chars is None or len(value) <= max_chars) and value.isprintable():
+            if isinstance(value, str) and 0 < len(value) <= max_chars and value.isprintable():
                 return {"status": "cached", "description": value}
         if cache_only:
             return {"status": "not-cached", "description": ""}
         completed, failure = run_inference(executable, model, prompt, tokens, directory)
-        value = " ".join(completed.stdout.split())
-        if completed.returncode or not value or (max_chars is not None and len(value) > max_chars) or not value.isprintable():
-            result = {"status": failure or "invalid-output", "description": ""}
-            if completed.returncode:
-                result["exit_code"] = completed.returncode
-            if diagnostics:
-                if completed.returncode:
-                    reason = f"llama.cpp exited with code {completed.returncode}"
-                    # Only the synthetic setup prompt may expose local CLI diagnostics.
-                    detail = " ".join("".join(
-                        char if char.isprintable() or char.isspace() else " "
-                        for char in completed.stderr
-                    ).split())[-1200:]
-                    result["detail"] = reason + (f": {detail}" if detail else "")
-                elif not value:
-                    result["detail"] = "No generated text received"
-                elif max_chars is not None and len(value) > max_chars:
-                    result["detail"] = f"Output exceeds {max_chars} characters ({len(value)} received)"
-                else:
-                    result["detail"] = "Output contains non-printable characters"
+        if failure:
+            result = {"status": failure, "description": "", "exit_code": completed.returncode}
+            if max_chars is None and failure == "engine-error":
+                result["detail"] = inference_setup_error(completed.stderr, completed.returncode)
             return result
+        output = completed.stdout
         if max_chars is None:
-            return {"status": "generated", "description": ""}
+            # Some engines emit color formatting around startup or answer text.
+            # Only discard SGR color sequences in the synthetic, uncached test.
+            output = re.sub(r"\x1b\[[0-9;]*m", "", output)
+        value = " ".join(output.split())
+        if not value or not value.isprintable() or (max_chars is not None and len(value) > max_chars):
+            return {"status": "invalid-output", "description": ""}
+        if max_chars is None:
+            return {"status": "generated", "description": value}
         fd, temporary = tempfile.mkstemp(dir=directory)
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as stream:
@@ -175,15 +186,9 @@ def local_advice(prompt, cache_only=False, refresh=False, tokens=96, max_chars=5
             Path(temporary).unlink(missing_ok=True)
         return {"status": "generated", "description": value}
     except subprocess.TimeoutExpired:
-        result = {"status": "timeout", "description": ""}
-        if diagnostics:
-            result["detail"] = "llama.cpp did not finish within 90 seconds"
-        return result
-    except (OSError, ValueError) as error:
-        result = {"status": "unavailable", "description": ""}
-        if diagnostics:
-            result["detail"] = f"Unable to run inference: {type(error).__name__}"
-        return result
+        return {"status": "timeout", "description": ""}
+    except (OSError, ValueError):
+        return {"status": "unavailable", "description": ""}
 
 
 MODEL_REPOSITORY = "Qwen/Qwen2.5-1.5B-Instruct-GGUF"
@@ -219,8 +224,10 @@ def installed_models(configured=""):
                     or int.from_bytes(header[4:8], "little") not in (2, 3)
                     or not int.from_bytes(header[8:16], "little")):
                 continue
-            models[str(path)] = {"path": str(path), "name": candidate.name, "size": size,
-                                 "recommended": candidate.name == MODEL_FILENAME}
+            entry = {"path": str(path), "name": candidate.name, "size": size,
+                     "recommended": candidate == directory / MODEL_FILENAME}
+            if str(path) not in models or entry["recommended"]:
+                models[str(path)] = entry
         except (OSError, RuntimeError):
             continue
     return list(models.values())
@@ -334,8 +341,27 @@ def ai_setup_status():
 
 def ai_setup_test(model):
     """Run a bounded synthetic prompt, without project or secret context."""
-    return local_advice("Reply with one short sentence confirming local inference.",
-                        refresh=True, tokens=24, max_chars=None, model_name=model, diagnostics=True)
+    # The answer phrase is deliberately absent from the prompt itself, so an
+    # echoed prompt or ordinary startup banner cannot satisfy the smoke test.
+    result = local_advice("Reply with two words: inference followed by works.",
+                          refresh=True, tokens=24, max_chars=None, model_name=model)
+    response = result.get("description", "")
+    result["description"] = ""
+    if result["status"] == "generated" and not re.search(r"(?i)\binference\s+works\b", response):
+        return {"status": "invalid-output", "description": "",
+                "detail": "No expected answer received. The model should reply: Inference works."}
+    messages = {
+        "unsupported-cli": "Installed llama.cpp rejects all supported noninteractive mode options.",
+        "engine-error": "llama.cpp exited unsuccessfully. Check model compatibility, memory and engine libraries.",
+        "invalid-output": "Engine returned empty or nonprintable text.",
+        "timeout": "Inference exceeded 90 seconds. Try a smaller model or faster engine.",
+        "unavailable": "Check the selected model path, llama.cpp installation and cache access.",
+        "unsafe-cache": "Check private cache directory ownership and permissions.",
+        "disabled": "Select a local GGUF model first.",
+    }
+    if result["status"] in messages:
+        result.setdefault("detail", messages[result["status"]])
+    return result
 
 
 def save_ai_preferences(model):
@@ -430,6 +456,7 @@ def project_advice_context(root, analysis):
         })
     return {
         "files_analyzed": len(graph),
+        "declared_task_count": sum(len(paths) for paths in analysis.get("declared_tasks", {}).values()),
         "sampled_nodes": nodes,
         "observed_reference_count": len(analysis["references"]),
         "inferred_reference_count": len(analysis["inferred_references"]),
@@ -484,7 +511,7 @@ def literal_kind(value):
     if isinstance(value, float) and math.isfinite(value):
         return "number"
     if isinstance(value, str):
-        if re.search(r"-----BEGIN |://[^/\\s]+:[^/\\s]+@", value):
+        if re.search(r"-----BEGIN |://[^/\s]+:[^/\s]+@", value):
             return None
         if any(not char.isprintable() for char in value) or value.lstrip().startswith(("(", "{", "[")):
             return None
@@ -495,20 +522,6 @@ def literal_kind(value):
     ) and len(set(value)) == len(value):
         return "list"
     return None
-
-
-def supported_locales(path=Path("/usr/share/i18n/SUPPORTED")):
-    """Read the distribution's generatable UTF-8 locales, not just installed ones."""
-    try:
-        lines = path.read_text(encoding="utf-8").splitlines()
-    except FileNotFoundError:
-        return ["C.UTF-8"]
-    return sorted({"C.UTF-8"} | {
-        fields[0] for line in lines if len(fields := line.split()) == 2
-        and fields[1] == "UTF-8"
-        and re.fullmatch(r"[a-zA-Z0-9_@.-]+", fields[0])
-        and fields[0].upper().endswith("UTF-8")
-    })
 
 
 def secret_reference(node, aliases):
@@ -553,7 +566,7 @@ def aliased_secret_references(tree):
     return observed
 
 
-def secret_references(root):
+def secret_references(root, sources=()):
     """Report example paths and literal task references, never values."""
     result = {"example": [], "tasks": {}, "settings": {}, "warnings": []}
 
@@ -565,13 +578,14 @@ def secret_references(root):
         elif prefix:
             yield ".".join(prefix)
 
-    example = root / "secrets.json.gpg.example"
+    example = root / "secrets.json.example"
     if example.is_file() and not example.is_symlink():
         try:
             result["example"] = sorted(paths(json.loads(example.read_text(encoding="utf-8"))))
         except (ValueError, OSError, RecursionError):
             result["warnings"].append("Unable to read example schema")
-    for path in sorted((root / "tasks").rglob("*.py")):
+    for relative in sorted(set(sources)):
+        path = root / relative
         if path.is_symlink() or not path.resolve().is_relative_to(root):
             continue
         try:
@@ -667,7 +681,7 @@ def observed_configuration(tree):
     return direct, inferred - direct, unresolved
 
 
-def literal_dependencies(root, relative, tree, toolkit):
+def literal_dependencies(root, relative, tree):
     """Resolve supported include calls inside the project; never inspect external files."""
     dependencies = set()
     unresolved = False
@@ -676,8 +690,7 @@ def literal_dependencies(root, relative, tree, toolkit):
             continue
         func = node.func
         if not (isinstance(func, ast.Attribute) and func.attr == "include"
-                and isinstance(func.value, ast.Name) and func.value.id == "local"
-                or toolkit and isinstance(func, ast.Name) and func.id == "include_selected"):
+                and isinstance(func.value, ast.Name) and func.value.id == "local"):
             continue
         argument = node.args[0] if node.args else next(
             (item.value for item in node.keywords if item.arg == "filename"), None)
@@ -702,7 +715,7 @@ def literal_dependencies(root, relative, tree, toolkit):
     return dependencies, unresolved
 
 
-def project_dependencies(root, seeds, toolkit=False):
+def project_dependencies(root, seeds):
     """Analyze the entrypoint and recursively reachable literal Python includes."""
     pending = set(seeds)
     visited = set()
@@ -731,7 +744,7 @@ def project_dependencies(root, seeds, toolkit=False):
             warnings[relative] = ["Source could not be parsed"]
             continue
         direct, aliases, dynamic = observed_configuration(tree)
-        children, unresolved = literal_dependencies(root, relative, tree, toolkit)
+        children, unresolved = literal_dependencies(root, relative, tree)
         includes[relative] = sorted(children)
         pending.update(children - visited)
         for key in direct:

@@ -1,44 +1,30 @@
 # Pyinfra Manager
 
-See [the application guide](../../docs/pyinfra-manager.md) for setup, task
-discovery, settings, deployment safety, and build instructions. See the
-[local AI guide](../../docs/pyinfra-manager.md#optional-local-ai-analysis) for
-engine installation, model selection, configuration and troubleshooting.
+A native COSMIC desktop frontend for trusted pyinfra projects. The Python backend is embedded in the application; no particular deployment repository is required.
 
-The COSMIC front end is in `src/`; its local Python backend is in
-`backend/manager.py`. The backend can also be used directly from the
-repository root:
+## Installation
 
-```bash
-uv run python apps/pyinfra-manager/backend/manager.py catalog
-uv run python apps/pyinfra-manager/backend/manager.py hosts
-uv run python apps/pyinfra-manager/backend/manager.py run @local
+Install GNU Make, Rust/Cargo with Clippy and rustfmt, Python 3, pyinfra (or uv for projects that use it), and the native development libraries required by [libcosmic](https://github.com/pop-os/libcosmic). GnuPG and COSMIC Terminal are optional for vault editing. Local AI requires llama.cpp.
+
+From this application's source directory:
+
+```sh
+make build
+make install
 ```
 
-Deployments are dry-run by default. Pass `--apply` only after reviewing the
-preview.
+The default prefix is ~/.local; ensure ~/.local/bin is on PATH. Use PREFIX and DESTDIR to override installation paths. Cargo builds use the committed lockfile; make upgrade explicitly updates dependencies. make help lists targets.
 
-The local AI setup wizard discovers installed GGUF files in the XDG data model directory and supports manually selected paths. Discovery does not activate AI.
+## Usage
 
-## Local application builds
+Open a project directory in Overview. Choose inventory and deployment Python entrypoints explicitly or use conventional filenames. The Manager discovers literal inventory groups and group_data/host_data files without executing Python. Dynamic inventories may require the pyinfra CLI. Deploy previews the selected hosts with --dry; applying changes requires explicit confirmation. Only run trusted projects, including previews.
 
-GitHub Actions runs a cached formatting and type check on manager changes,
-without building or publishing a desktop executable. The separate Manager full
-validation workflow can be run manually to execute Clippy, Rust tests and a
-release build; it does not publish an artifact. Install Rust/Cargo and the required COSMIC development libraries,
-then run from the repository root:
+Settings supports typed literal edits, nested groups, private backups, and external editing. Diagnostics displays static dependency analysis, validation and optional local AI advice. The AI wizard discovers existing GGUF candidates in the XDG data model directory, offers a verified small model download, and accepts a manually entered local path. Discovery does not enable AI; inference testing is required. The smoke test checks the requested answer without imposing the normal description length limit. Inference is local and advisory.
 
-```bash
-make manager-check
-make manager
-make -C apps/pyinfra-manager install
-```
+Secrets supports an optional symmetric GPG JSON vault named secrets.json.gpg in the selected project. The integrated editor and bundled external editor do not require project scripts. External editing uses a private absolute user runtime directory and a blocking terminal editor; temporary plaintext is removed when the editor returns. Vault creation and updates use the same writer lock. Unchanged external edits preserve the existing ciphertext. The Manager does not assume that a deployment reads this vault.
 
-Installation includes the scalable application icon in the hicolor icon theme.
+The backend can also be run directly from any project directory using the absolute path to this application's backend/manager.py. Run it with --help for commands. Configuration identifiers are relative file paths, and included modules are informational rather than independently executed.
 
-Normal builds and checks use the committed `Cargo.lock` with `--locked`.
-Run `make -C apps/pyinfra-manager upgrade` to intentionally update dependencies.
+## Development
 
-Run `make -C apps/pyinfra-manager help` for all targets and see the
-[application guide](../../docs/pyinfra-manager.md#building-locally) for
-installation paths, overrides and prerequisites.
+Run make check for Rust formatting, Clippy and tests. The app can be built and installed independently of its enclosing repository.

@@ -133,11 +133,6 @@ fn discover_project() -> Option<(PathBuf, [String; 2])> {
     if let Ok(path) = std::env::current_dir() {
         candidates.push(path);
     }
-    if let Ok(executable) = std::env::current_exe()
-        && let Some(parent) = executable.parent()
-    {
-        candidates.push(parent.to_path_buf());
-    }
     for candidate in candidates {
         for ancestor in candidate.ancestors() {
             if let Ok(canonical) = ancestor.canonicalize() {
@@ -373,7 +368,9 @@ fn matching_settings<'a>(
     scopes
 }
 
-fn settings_subgroups<'a>(settings: &[&'a Value]) -> std::collections::BTreeMap<&'a str, Vec<&'a Value>> {
+fn settings_subgroups<'a>(
+    settings: &[&'a Value],
+) -> std::collections::BTreeMap<&'a str, Vec<&'a Value>> {
     let mut groups = std::collections::BTreeMap::<&str, Vec<&Value>>::new();
     for &setting in settings {
         let path = setting["path"].as_str().unwrap_or("");
@@ -505,6 +502,7 @@ async fn backend_with_cancel(
             include_str!("../backend/manager.py"),
         ])
         .env("PYINFRA_MANAGER_PROJECT", &root)
+        .env("PYINFRA_MANAGER_VAULT_SOURCE", include_str!("../backend/vault.py"))
         .env("PYINFRA_MANAGER_INVENTORY", &entries[0])
         .env("PYINFRA_MANAGER_DEPLOYMENT", &entries[1])
         .args(args)
@@ -615,6 +613,18 @@ fn advice_result(value: &Value) -> String {
     }
 }
 
+fn save_feedback(
+    value: &Value,
+    changed: &'static str,
+    unchanged: &'static str,
+) -> Result<&'static str, &'static str> {
+    match value["changed"].as_bool() {
+        Some(true) => Ok(changed),
+        Some(false) => Ok(unchanged),
+        None => Err("Missing save change status; reload before retrying."),
+    }
+}
+
 fn deployment_result(value: &Value) -> Result<String, String> {
     let returncode = value["returncode"]
         .as_i64()
@@ -658,6 +668,7 @@ fn analysis_paths(analysis: &Value, section: &str, key: &str) -> Vec<String> {
 fn analysis_summary(analysis: &Value) -> String {
     let mut lines = Vec::new();
     for (section, heading) in [
+        ("declared_tasks", "Project-declared selectable tasks"),
         ("includes", "Literal includes"),
         ("references", "Observed configuration references"),
         ("inferred_references", "Inferred alias references"),
@@ -739,7 +750,11 @@ impl AppModel {
     }
 
     fn ai_setup_action(&mut self, kind: u8, args: Vec<String>) -> Task<cosmic::Action<Message>> {
-        let label = if kind == 3 { "Downloading local AI model…" } else { "Checking local AI setup…" };
+        let label = if kind == 3 {
+            "Downloading local AI model…"
+        } else {
+            "Checking local AI setup…"
+        };
         let cancel = self.begin_operation(label, kind == 1 || kind == 3);
         let project = self.checkout.clone();
         let entries = self.active_entries.clone();
@@ -1651,15 +1666,19 @@ impl cosmic::Application for AppModel {
                     if open {
                         for (group, settings) in settings_subgroups(&matches) {
                             let key = settings_subgroup_key(scope, group);
-                            let expanded = group.is_empty()
-                                || searching
-                                || self.settings_open.contains(&key);
+                            let expanded =
+                                group.is_empty() || searching || self.settings_open.contains(&key);
                             let mut subsection = widget::column::with_capacity(settings.len() + 1)
                                 .spacing(spacing.space_s);
                             if !group.is_empty() {
-                                let pending = settings.iter().filter(|setting| {
-                                    setting["id"].as_str().is_some_and(|id| self.setting_edits.contains_key(id))
-                                }).count();
+                                let pending = settings
+                                    .iter()
+                                    .filter(|setting| {
+                                        setting["id"]
+                                            .as_str()
+                                            .is_some_and(|id| self.setting_edits.contains_key(id))
+                                    })
+                                    .count();
                                 let title = format!(
                                     "{} {} ({} settings, {} changed)",
                                     if expanded { "▾" } else { "▸" },
@@ -1678,8 +1697,11 @@ impl cosmic::Application for AppModel {
                                     let path = setting["path"].as_str().unwrap_or("");
                                     let observed =
                                         analysis_paths(&self.project_analysis, "references", path);
-                                    let inferred =
-                                        analysis_paths(&self.project_analysis, "inferred_references", path);
+                                    let inferred = analysis_paths(
+                                        &self.project_analysis,
+                                        "inferred_references",
+                                        path,
+                                    );
                                     let mut control = widget::column::with_capacity(3)
                                         .push(self.setting_control(setting));
                                     if !observed.is_empty() {
@@ -2108,18 +2130,27 @@ impl cosmic::Application for AppModel {
                             value["status"].as_str().unwrap_or("failed")
                         );
                         if let Some(code) = value["exit_code"].as_i64() {
-                            self.ai_setup_feedback.push_str(&format!(" (exit code {code})"));
+                            self.ai_setup_feedback
+                                .push_str(&format!(" (exit code {code})"));
                         }
                         if let Some(detail) = value["detail"].as_str() {
                             self.ai_setup_feedback.push_str(": ");
                             self.ai_setup_feedback.push_str(detail);
                         }
                     }
-                    Ok(_) => {
-                        self.ai_setup_step = None;
-                        self.feedback
-                            .set(Page::Overview, "AI preferences saved.".into());
-                        return self.reload();
+                    Ok(value) => {
+                        match save_feedback(
+                            &value,
+                            "AI preferences saved.",
+                            "AI preferences unchanged.",
+                        ) {
+                            Ok(message) => {
+                                self.ai_setup_step = None;
+                                self.feedback.set(Page::Overview, message.into());
+                                return self.reload();
+                            }
+                            Err(error) => self.ai_setup_feedback = error.into(),
+                        }
                     }
                     Err(error) => self.ai_setup_feedback = error,
                 }
@@ -2401,11 +2432,25 @@ impl cosmic::Application for AppModel {
                 }
                 match result {
                     Ok(value) if save => {
-                        self.vault_session.revision =
-                            value.0["revision"].as_str().unwrap_or("").into();
+                        let message =
+                            match save_feedback(&value.0, "Vault saved.", "Vault unchanged.") {
+                                Ok(message) => message,
+                                Err(error) => {
+                                    self.feedback.set(Page::Secrets, error.into());
+                                    return Task::none();
+                                }
+                            };
+                        let Some(revision) = value.0["revision"].as_str() else {
+                            self.feedback.set(
+                                Page::Secrets,
+                                "Missing vault revision; lock and unlock again.".into(),
+                            );
+                            return Task::none();
+                        };
+                        self.vault_session.revision = revision.into();
                         self.vault_session.dirty = false;
                         self.vault_session.mark_saved();
-                        self.feedback.set(Page::Secrets, "Vault saved.".into());
+                        self.feedback.set(Page::Secrets, message.into());
                     }
                     Ok(value) => {
                         if let Err(error) = self.vault_session.accept_unlock(value.0) {
@@ -2652,6 +2697,33 @@ mod tests {
         );
         assert!(!marker.exists());
         std::fs::remove_dir_all(directory).expect("remove test directory");
+    }
+
+    #[test]
+    fn save_feedback_distinguishes_changes_from_noops_and_invalid_results() {
+        let changed = serde_json::json!({"changed": true});
+        let unchanged = serde_json::json!({"changed": false});
+        assert_eq!(
+            save_feedback(&changed, "Vault saved.", "Vault unchanged."),
+            Ok("Vault saved.")
+        );
+        assert_eq!(
+            save_feedback(
+                &unchanged,
+                "AI preferences saved.",
+                "AI preferences unchanged."
+            ),
+            Ok("AI preferences unchanged.")
+        );
+        assert!(save_feedback(&Value::Null, "Saved", "Unchanged").is_err());
+        assert!(
+            save_feedback(
+                &serde_json::json!({"changed": "true"}),
+                "Saved",
+                "Unchanged"
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -2910,5 +2982,4 @@ mod tests {
         assert!(Page::Diagnostics.commands().contains(&"project-analysis"));
         assert!(Page::Diagnostics.commands().contains(&"model-status"));
     }
-
 }

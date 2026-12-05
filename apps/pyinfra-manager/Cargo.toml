@@ -3,8 +3,7 @@ name = "pyinfra-manager"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
-description = "COSMIC desktop manager for the pyinfra-toolkit repository"
-repository = "https://github.com/gpkvt/pyinfra-toolkit"
+description = "COSMIC desktop manager for pyinfra projects"
 
 [dependencies]
 serde_json = "1"

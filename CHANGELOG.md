@@ -6,9 +6,14 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ## [05.12.2026]
 
-- Remove the inappropriate character limit from the local AI setup smoke test while retaining normal description limits.
+- Restore deterministic timezone and locale selectors across standalone Manager data files while retaining application-specific text settings.
+- Create configuration backups with private permissions before copying data and refuse unsafe backup directories.
 
-- Discover existing GGUF models and support compatible llama.cpp noninteractive options in Manager.
+- Restore static discovery of dictionary-based inventory groups in standalone Manager without executing project Python.
+
+- Support alternate llama.cpp noninteractive options and report inference exit codes and actionable setup errors without exposing raw engine logs. Verify a generated smoke-test answer without the ordinary description length limit or response caching; tolerate terminal color formatting and classify engine failures without exposing raw logs.
+
+- Discover installed local GGUF models in the Manager AI wizard without downloading them again.
 
 - Move static and AI project analysis into a dedicated Diagnostics sidebar page.
 - Offer a resource-checked, checksum-verified local model download in the AI setup wizard.
@@ -21,7 +26,7 @@ Changes are tracked in date-based entries in this changelog and published as Git
 - Simplify the Manager Secrets page to a native multiline JSON editor, remove search and discovery controls, and move external editing to the bottom.
 
 - Keep complex and multiline Manager settings read-only rather than displaying truncated text; retain editable tags for simple string lists.
-- Add an integrated Manager vault editor with optional session passphrase caching, masked nested values, static secret reference discovery and independent external editing.
+- Add an integrated Manager vault editor with optional session passphrase caching, static secret reference discovery and independent external editing. Coordinate creation and saves with a shared lock, reject unsafe runtime paths, and preserve ciphertext on unchanged or failed external edits. Report unchanged integrated vault saves and AI preference saves accurately.
 
 - Group Manager settings into collapsible host/group file sections, omit repeated scope labels and preserve staged edits while navigating.
 
@@ -39,7 +44,7 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 - Add optional local AI project summaries and classified deployment-failure explanations, model readiness, cache refresh, and cancellable local operations without forwarding raw logs or configuration values.
 
-- Analyze the selected deployment file and recursive literal includes, distinguish direct configuration references from inferred aliases, and show project analysis in Manager.
+- Analyze the selected deployment file, explicit project-owned task declarations and recursive literal includes, distinguish direct configuration references from inferred aliases, and show project analysis in Manager. Preserve project initialization during partial deployments and test the toolkit task catalog against its orchestration.
 
 - Select custom inventory and deployment entrypoints in Manager and remember them separately for each project. Support minimal independent projects and report unsupported dynamic inventories.
 
