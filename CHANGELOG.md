@@ -10,7 +10,7 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 - Restore static discovery of dictionary-based inventory groups in standalone Manager without executing project Python.
 
-- Support alternate llama.cpp noninteractive options and report inference exit codes and actionable setup errors without exposing raw engine logs. Verify a generated smoke-test answer without the ordinary description length limit or response caching.
+- Support alternate llama.cpp noninteractive options and report inference exit codes and actionable setup errors without exposing raw engine logs. Verify a generated smoke-test answer without the ordinary description length limit or response caching; tolerate terminal color formatting and classify engine failures without exposing raw logs.
 
 - Discover installed local GGUF models in the Manager AI wizard without downloading them again.
 

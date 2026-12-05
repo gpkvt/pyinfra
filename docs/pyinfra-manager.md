@@ -235,7 +235,7 @@ llama-cli --help
 ```
 
 Manager accepts `llama cli` or `llama-cli` as a real executable on PATH, not a shell alias, Ollama server or
-OpenAI-compatible endpoint. The build must support `--no-display-prompt`, `--simple-io`, an 8192-token context and a noninteractive mode option. Manager prefers current single-turn options and falls back to legacy conversation-disable options only when the engine explicitly rejects the preceding option. The setup test accepts long responses containing the requested answer (“Inference works”), not just engine startup text; it does not cache or display the generated output. Normal descriptions retain their character limits. The total inference deadline remains 90 seconds.
+OpenAI-compatible endpoint. The build must support `--no-display-prompt`, `--simple-io`, an 8192-token context and a noninteractive mode option. Manager prefers current single-turn options and falls back to legacy conversation-disable options only when the engine explicitly rejects the preceding option. The setup test accepts long responses containing the requested answer (“Inference works”), not just engine startup text, and ignores standard terminal color formatting in this synthetic test. It does not cache or display the generated output. Engine failures report the exit code and recognized categories (model loading, memory, libraries, permissions or unsupported arguments) without returning raw engine logs. Normal descriptions retain their character limits. The total inference deadline remains 90 seconds.
 
 Download a compatible single-file GGUF instruction-tuned model from a trusted
 publisher, for example through the
