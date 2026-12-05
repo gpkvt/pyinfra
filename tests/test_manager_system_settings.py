@@ -84,7 +84,9 @@ def test_system_example_retains_catalog_for_nonlocal_current_value(monkeypatch, 
     (data / "web.py.example").write_text("timezone = 'UTC'\n", encoding="utf-8")
     target = data / "web.py"
     target.write_text("timezone = 'controller-alias'\n", encoding="utf-8")
-    row, = manager.setting_catalog()
+    rows = manager.setting_catalog()
+    assert len(rows) == 1
+    row = rows[0]
     assert row["kind"] == "choice"
     assert row["value"] == "controller-alias"
     assert "controller-alias" in row["choices"]
