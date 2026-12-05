@@ -6,6 +6,13 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ## [05.12.2026]
 
+- Offer a resource-checked, checksum-verified local model download in the AI setup wizard.
+
+- Support the unified llama.cpp CLI (`llama cli`) alongside the standalone `llama-cli` executable in Manager.
+
+- Add a guided local AI setup wizard with prerequisite checks, GGUF selection, synthetic inference testing and persistent opt-in preferences.
+- Group Manager settings into independently collapsible dotted-path subsections within each configuration file.
+
 - Simplify the Manager Secrets page to a native multiline JSON editor, remove search and discovery controls, and move external editing to the bottom.
 
 - Keep complex and multiline Manager settings read-only rather than displaying truncated text; retain editable tags for simple string lists.

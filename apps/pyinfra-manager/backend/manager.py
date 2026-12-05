@@ -20,6 +20,7 @@ import time
 
 from manager_support import (
     assignment_index, exact_host_limits, failure_advice, initialize_data_file, literal_dependencies, literal_kind, local_description,
+    ai_setup_status, ai_setup_test, download_model, save_ai_preferences,
     model_status, project_advice, project_dependencies, readonly_settings, safe_data_directory,
     sensitive_setting, single_assignment_value,
 )
@@ -664,6 +665,11 @@ def main() -> int:
     sub.add_parser("overview")
     sub.add_parser("project-analysis")
     sub.add_parser("model-status")
+    sub.add_parser("ai-setup-status")
+    sub.add_parser("ai-setup-download")
+    for action in ("ai-setup-test", "ai-setup-save"):
+        setup = sub.add_parser(action)
+        setup.add_argument("model")
     advice = sub.add_parser("project-advice")
     advice.add_argument("--refresh", action="store_true")
     explain = sub.add_parser("explain-deployment")
@@ -708,6 +714,14 @@ def main() -> int:
             result = project_analysis()
         elif args.action == "model-status":
             result = model_status()
+        elif args.action == "ai-setup-status":
+            result = ai_setup_status()
+        elif args.action == "ai-setup-download":
+            result = download_model()
+        elif args.action == "ai-setup-test":
+            result = ai_setup_test(args.model)
+        elif args.action == "ai-setup-save":
+            result = save_ai_preferences(args.model)
         elif args.action == "project-advice":
             result = project_advice(ROOT, project_analysis(), refresh=args.refresh)
         elif args.action == "explain-deployment":

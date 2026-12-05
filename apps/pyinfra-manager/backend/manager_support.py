@@ -1,5 +1,6 @@
 """Local advisory description generation and literal configuration helpers."""
 import ast
+import fcntl
 import hashlib
 import json
 import math
@@ -9,6 +10,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import urllib.request
 
 
 def inference_context(source):
@@ -20,20 +22,51 @@ def inference_context(source):
     return ast.dump(tree, include_attributes=False)[:12000]
 
 
-def model_configuration():
+def ai_preferences_path():
+    """Return the controller-local AI preference file."""
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "pyinfra-manager" / "ai.json"
+
+
+def configured_model():
+    """Honor explicit environment overrides, including an empty override."""
+    if "PYINFRA_MANAGER_MODEL" in os.environ:
+        return os.environ["PYINFRA_MANAGER_MODEL"]
+    path = ai_preferences_path()
+    try:
+        if path.is_symlink() or not path.is_file():
+            return ""
+        if path.stat().st_uid != os.getuid() or path.stat().st_mode & 0o077:
+            return ""
+        value = json.loads(path.read_text(encoding="utf-8"))
+        return value.get("model", "") if isinstance(value, dict) else ""
+    except (OSError, ValueError):
+        return ""
+
+
+def llama_command():
+    """Resolve the current unified CLI or the older standalone executable."""
+    for name, arguments in (("llama", ("cli",)), ("llama-cli", ())):
+        executable = shutil.which(name)
+        if executable:
+            # Keep the invoked basename: multicall binaries can dispatch by argv[0].
+            path = Path(executable).absolute()
+            if path.is_file():
+                return (str(path), *arguments)
+    return ()
+
+
+def model_configuration(model_name=None):
     """Resolve the opt-in local model without touching the inference cache."""
-    model_name = os.environ.get("PYINFRA_MANAGER_MODEL")
-    if not model_name:
+    if model_name is None:
+        model_name = configured_model()
+    if not isinstance(model_name, str) or not model_name:
         return "disabled", None, None
     try:
         model = Path(model_name).expanduser()
-        executable = shutil.which("llama-cli")
+        executable = llama_command()
         if not model.is_absolute() or not model.is_file() or model.suffix.lower() != ".gguf" or not executable:
             return "unavailable", None, None
         model = model.resolve(strict=True)
-        executable = Path(executable).resolve(strict=True)
-        if not executable.is_file():
-            return "unavailable", None, None
     except (OSError, RuntimeError):
         return "unavailable", None, None
     return "ready", model, executable
@@ -55,18 +88,18 @@ def local_description(source, subject="task", cache_only=False):
     return local_advice(prompt, cache_only=cache_only)
 
 
-def local_advice(prompt, cache_only=False, refresh=False, tokens=96, max_chars=500):
+def local_advice(prompt, cache_only=False, refresh=False, tokens=96, max_chars=500, model_name=None):
     """Run bounded, explicitly requested local inference with a private cache."""
-    status, model, executable = model_configuration()
+    status, model, executable = model_configuration(model_name)
     if status != "ready":
         return {"status": status, "description": ""}
     directory = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "pyinfra-manager" / "descriptions"
     try:
         info = model.stat()
-        executable_info = executable.stat()
+        executable_info = Path(executable[0]).stat()
         key = hashlib.sha256(json.dumps([
             prompt, tokens, max_chars, str(model), info.st_size, info.st_mtime_ns,
-            str(executable), executable_info.st_size, executable_info.st_mtime_ns,
+            executable, executable_info.st_size, executable_info.st_mtime_ns,
         ]).encode()).hexdigest()
         if directory.is_symlink():
             return {"status": "unsafe-cache", "description": ""}
@@ -86,7 +119,7 @@ def local_advice(prompt, cache_only=False, refresh=False, tokens=96, max_chars=5
         if cache_only:
             return {"status": "not-cached", "description": ""}
         completed = subprocess.run(
-            [str(executable), "-m", str(model), "-p", prompt, "-n", str(tokens), "-c", "8192",
+            [*executable, "-m", str(model), "-p", prompt, "-n", str(tokens), "-c", "8192",
              "--no-display-prompt", "--simple-io", "--no-conversation"],
             cwd=directory, env={"PATH": os.defpath, "HOME": str(directory)},
             stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=90, check=False,
@@ -106,6 +139,139 @@ def local_advice(prompt, cache_only=False, refresh=False, tokens=96, max_chars=5
         return {"status": "timeout", "description": ""}
     except (OSError, ValueError):
         return {"status": "unavailable", "description": ""}
+
+
+MODEL_REPOSITORY = "Qwen/Qwen2.5-1.5B-Instruct-GGUF"
+MODEL_FILENAME = "qwen2.5-1.5b-instruct-q4_k_m.gguf"
+MODEL_LIMIT = 2 * 1024**3
+
+
+def model_directory():
+    """Keep downloaded models outside managed projects."""
+    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "pyinfra-manager" / "models"
+
+
+def model_download_status():
+    """Check resources without creating files or accessing the network."""
+    directory = model_directory()
+    ancestor = next(path for path in (directory, *directory.parents) if path.is_dir())
+    free = shutil.disk_usage(ancestor).free
+    try:
+        memory = os.sysconf("SC_AVPHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
+    except (OSError, ValueError):
+        memory = 0
+    return {"download_ready": free >= MODEL_LIMIT and memory >= 3 * 1024**3,
+            "download_disk_gib": free // 1024**3,
+            "download_ram_gib": memory // 1024**3}
+
+
+def download_model():
+    """Download only the curated public GGUF and verify its publisher metadata."""
+    if not model_download_status()["download_ready"]:
+        raise ValueError("Not enough available RAM or disk space for the recommended model")
+    directory = model_directory()
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if directory.is_symlink() or directory.stat().st_uid != os.getuid() or directory.stat().st_mode & 0o077:
+        raise ValueError("Unsafe model directory")
+    # Fetch the public file metadata first; no project data or credentials are sent.
+    url = f"https://huggingface.co/api/models/{MODEL_REPOSITORY}/tree/main"
+    with urllib.request.urlopen(url, timeout=30) as response:
+        entries = json.loads(response.read(1024 * 1024))
+    entry = next((item for item in entries if item.get("path") == MODEL_FILENAME), None)
+    if not entry:
+        raise ValueError("Recommended model is unavailable")
+    expected = entry.get("lfs", {}).get("oid", "")
+    size = entry.get("size", 0)
+    if not re.fullmatch(r"[a-f0-9]{64}", expected) or not isinstance(size, int) or not 0 < size <= MODEL_LIMIT:
+        raise ValueError("Invalid publisher model metadata")
+    target = directory / MODEL_FILENAME
+    if target.is_symlink():
+        raise ValueError("Refusing symlinked model file")
+    if target.exists():
+        with target.open("rb") as stream:
+            if target.stat().st_size == size and hashlib.file_digest(stream, "sha256").hexdigest() == expected:
+                return {"model": str(target), "status": "existing"}
+        raise ValueError("Existing model differs from publisher metadata; choose it manually or move it")
+    lock = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return download_model_file(directory, target, size, expected)
+    finally:
+        os.close(lock)
+
+
+def download_model_file(directory, target, size, expected):
+    """Publish verified data under an exclusive directory lock."""
+    partial = directory / (MODEL_FILENAME + ".part")
+    partial.unlink(missing_ok=True)
+    fd = os.open(partial, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+    try:
+        digest = hashlib.sha256()
+        count = 0
+        with os.fdopen(fd, "wb") as stream, urllib.request.urlopen(
+                f"https://huggingface.co/{MODEL_REPOSITORY}/resolve/main/{MODEL_FILENAME}", timeout=30) as response:
+            while chunk := response.read(1024 * 1024):
+                count += len(chunk)
+                if count > size:
+                    raise ValueError("Model exceeds published size")
+                digest.update(chunk)
+                stream.write(chunk)
+            stream.flush()
+            os.fsync(stream.fileno())
+        if count != size or digest.hexdigest() != expected:
+            raise ValueError("Model checksum or size verification failed")
+        os.link(partial, target)
+    finally:
+        partial.unlink(missing_ok=True)
+    return {"model": str(target), "status": "downloaded"}
+
+
+def ai_setup_status():
+    """Inspect prerequisites without downloading or executing anything."""
+    return {
+        **model_download_status(),
+        "engine": bool(llama_command()),
+        "model": configured_model(),
+        "override": "PYINFRA_MANAGER_MODEL" in os.environ,
+        "status": model_status()["status"],
+    }
+
+
+def ai_setup_test(model):
+    """Run a bounded synthetic prompt, without project or secret context."""
+    return local_advice("Reply with one short sentence confirming local inference.",
+                        refresh=True, tokens=24, max_chars=240, model_name=model)
+
+
+def save_ai_preferences(model):
+    """Persist only an explicitly selected local model, atomically."""
+    if "PYINFRA_MANAGER_MODEL" in os.environ:
+        raise ValueError("Remove the environment override and restart Manager first")
+    if model:
+        status, resolved, _engine = model_configuration(model)
+        if status != "ready":
+            raise ValueError("Select an existing absolute GGUF file and install llama.cpp CLI")
+        model = str(resolved)
+    path = ai_preferences_path()
+    if path.is_symlink():
+        raise ValueError("Refusing symlinked AI preferences")
+    source = json.dumps({"model": model}) + "\n"
+    if path.is_file():
+        if path.stat().st_uid != os.getuid() or path.stat().st_mode & 0o077:
+            raise ValueError("Unsafe AI preference permissions")
+        if path.read_text(encoding="utf-8") == source:
+            return {"changed": False}
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(prefix=".ai-", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write(source)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+    return {"changed": True}
 
 
 DOCUMENTATION_TOPICS = (

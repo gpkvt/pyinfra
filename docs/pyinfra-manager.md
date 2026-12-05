@@ -62,7 +62,7 @@ to make changes.
 
 Settings discovers literal values in Python files under `group_data/` and `host_data/` in the project root and selected inventory's directory. Separate files are shown independently. Examples provide defaults; missing or computed settings are not automatically inserted into existing files. Computed, conditional, ambiguous and unsupported settings are shown as read-only names with no values, and ordinary annotated literal assignments can be edited. The backend rejects write requests for read-only entries. Obvious credential names and values are excluded, but heuristic detection cannot identify every possible secret.
 
-Settings groups all settings by host or group configuration file. Sections start collapsed; expand a file to edit its settings, or use Collapse all to return to the compact overview. Search matches scope names, setting paths and descriptions and temporarily expands matching sections without changing their saved open state. Pending edits remain staged when sections collapse; each header shows the number of matching settings and staged changes. Individual controls omit the redundant scope prefix. For the legacy toolkit local/workstation scopes, timezone choices
+Settings groups all settings by host or group configuration file. Sections start collapsed; expand a file and then a dotted-path subgroup (such as `docker.miniflux`) to edit its settings, or use Collapse all to return to the compact overview. Search matches scope names, setting paths and descriptions and temporarily expands matching sections and subgroups without changing their saved open state. Pending edits remain staged when sections collapse; each header shows the number of matching settings and staged changes. Individual controls omit the redundant scope prefix. For the legacy toolkit local/workstation scopes, timezone choices
 come from the local IANA timezone database; locale choices come from the
 distribution's supported UTF-8 locale list (not just already-generated locales).
 If the locale list is unavailable, only C.UTF-8 is offered. Existing values
@@ -188,22 +188,28 @@ Deploy combines inventory host selection, task selection, preview, confirmation 
 AI is disabled by default and runs locally on the controller, not on deployment
 targets. No account, API key, server or automatic model download is required.
 
+### Setup wizard
+
+Open **Overview → AI setup wizard**. Check for llama or llama-cli, enter the path of a local GGUF model, run a synthetic inference test, then enable AI. The wizard provides installation guidance and an optional explicit download of Qwen2.5 1.5B Instruct Q4_K_M from the official Qwen Hugging Face repository. It checks available RAM (3 GiB minimum) and disk (2 GiB minimum), validates the published SHA-256 and size, stores the file in the user's XDG data directory, and requires a separate inference test before enabling AI. A cancelled download can be retried; verified existing files are reused. Existing local GGUF paths remain supported. It does not install the inference engine. It stores only the model path in the private XDG configuration file `pyinfra-manager/ai.json`. Disable AI from the wizard at any time. An explicit `PYINFRA_MANAGER_MODEL` environment variable overrides preferences, including an empty value to disable AI for a launch.
+
 ### Install llama.cpp and choose a model
 
 Install a trusted Linux build of [llama.cpp](https://github.com/ggml-org/llama.cpp)
-that includes the actual `llama-cli` executable. Use a distribution package,
+that includes the unified `llama` executable or the older `llama-cli` executable. Use a distribution package,
 an [official release](https://github.com/ggml-org/llama.cpp/releases), or follow
 the [upstream build guide](https://github.com/ggml-org/llama.cpp/blob/master/docs/build.md).
 Choose the appropriate CPU or GPU backend and retain its required libraries.
 Add its binary directory to PATH if necessary. Do not run Manager as root.
 
 ```bash
-command -v llama-cli
-llama-cli --version
+command -v llama || command -v llama-cli
+# For the unified executable:
+llama cli --help
+# For the older standalone executable:
 llama-cli --help
 ```
 
-Manager needs a real executable on PATH, not a shell alias, Ollama server or
+Manager accepts `llama cli` or `llama-cli` as a real executable on PATH, not a shell alias, Ollama server or
 OpenAI-compatible endpoint. The build must support `--no-display-prompt`,
 `--simple-io`, `--no-conversation` and an 8192-token context.
 
@@ -253,7 +259,7 @@ executing Manager. Restart Manager after changing the environment.
 To disable AI for a launch, use:
 
 ```bash
-env -u PYINFRA_MANAGER_MODEL pyinfra-manager
+PYINFRA_MANAGER_MODEL= pyinfra-manager
 ```
 
 ### Use AI in Manager
