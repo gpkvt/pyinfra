@@ -153,7 +153,8 @@ impl VaultSession {
     pub fn update_json(&mut self, input: SecretText) {
         self.dirty = self.document.as_ref().is_some_and(|document| {
             serde_json::from_str::<Value>(&input.0).map_or(true, |value| value != *document)
-                || serde_json::to_string_pretty(document).is_ok_and(|text| text.trim() != input.0.trim())
+                || serde_json::to_string_pretty(document)
+                    .is_ok_and(|text| text.trim() != input.0.trim())
         });
         self.input = input;
         self.touch();
@@ -270,7 +271,10 @@ mod tests {
         assert!(session.has_unsaved());
         session.mark_saved();
         assert!(!session.has_unsaved());
-        assert_eq!(session.document.as_ref().unwrap()["shared"]["token"], "changed");
+        assert_eq!(
+            session.document.as_ref().unwrap()["shared"]["token"],
+            "changed"
+        );
         session.lock();
         assert!(session.document.is_none());
         assert!(session.input.0.is_empty());
@@ -297,6 +301,8 @@ mod tests {
     fn debug_does_not_expose_values() {
         let data = json!({"shared":{"key":"synthetic-private"}});
         assert!(!format!("{:?}", Private(data)).contains("synthetic-private"));
-        assert!(!format!("{:?}", SecretText("synthetic-private".into())).contains("synthetic-private"));
+        assert!(
+            !format!("{:?}", SecretText("synthetic-private".into())).contains("synthetic-private")
+        );
     }
 }

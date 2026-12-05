@@ -1289,7 +1289,7 @@ impl cosmic::Application for AppModel {
                     return Task::none();
                 }
                 self.vault_session.lock();
-                        self.vault_editor = Default::default();
+                self.vault_editor = Default::default();
             }
             self.page = page;
             self.picker_open = false;
@@ -1567,15 +1567,19 @@ impl cosmic::Application for AppModel {
                     }
                     if session.document.is_some() {
                         body = body
-                            .push(widget::text::caption("Unlocked: all secret values are visible."))
+                            .push(widget::text::caption(
+                                "Unlocked: all secret values are visible.",
+                            ))
                             .push(
                                 widget::row::with_capacity(2)
                                     .spacing(spacing.space_s)
                                     .push(
                                         widget::button::suggested("Save encrypted vault")
                                             .on_press_maybe(
-                                                (!busy && session.dirty && !session.password.0.is_empty())
-                                                    .then_some(Message::VaultSave),
+                                                (!busy
+                                                    && session.dirty
+                                                    && !session.password.0.is_empty())
+                                                .then_some(Message::VaultSave),
                                             ),
                                     )
                                     .push(
@@ -2039,7 +2043,7 @@ impl cosmic::Application for AppModel {
                     return Task::none();
                 }
                 self.vault_session.lock();
-                        self.vault_editor = Default::default();
+                self.vault_editor = Default::default();
                 return self.execute(Page::Secrets, vec!["vault-edit".into()]);
             }
             Message::VaultPassword(value) => {
@@ -2055,7 +2059,7 @@ impl cosmic::Application for AppModel {
                     self.vault_discard = Some(0);
                 } else {
                     self.vault_session.lock();
-                        self.vault_editor = Default::default();
+                    self.vault_editor = Default::default();
                 }
             }
             Message::VaultCancelDiscard => self.vault_discard = None,
@@ -2064,7 +2068,7 @@ impl cosmic::Application for AppModel {
                     return Task::none();
                 };
                 self.vault_session.lock();
-                        self.vault_editor = Default::default();
+                self.vault_editor = Default::default();
                 match action {
                     1 => return self.execute(Page::Secrets, vec!["vault-edit".into()]),
                     2 => return self.update(Message::OpenCheckout),
@@ -2074,7 +2078,8 @@ impl cosmic::Application for AppModel {
             Message::VaultJson(action) => {
                 if self.vault_session.document.is_some() {
                     self.vault_editor.perform(action.0);
-                    self.vault_session.update_json(SecretText(self.vault_editor.text()));
+                    self.vault_session
+                        .update_json(SecretText(self.vault_editor.text()));
                 }
             }
             Message::VaultUnlock | Message::VaultSave => {
@@ -2110,7 +2115,7 @@ impl cosmic::Application for AppModel {
                     Ok(value) => {
                         if let Err(error) = self.vault_session.accept_unlock(value.0) {
                             self.vault_session.lock();
-                        self.vault_editor = Default::default();
+                            self.vault_editor = Default::default();
                             self.feedback.set(Page::Secrets, error);
                         } else {
                             self.vault_editor = cosmic::widget::text_editor::Content::with_text(
