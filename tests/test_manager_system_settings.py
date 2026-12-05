@@ -1,6 +1,7 @@
 """Regression coverage for repository-independent system setting catalogs."""
-import manager
 import pytest
+
+import manager
 
 
 def test_supported_locales_uses_generatable_utf8_names(tmp_path):
