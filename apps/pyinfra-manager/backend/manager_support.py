@@ -225,8 +225,13 @@ def literal_kind(value):
     if isinstance(value, str):
         if re.search(r"-----BEGIN |://[^/\\s]+:[^/\\s]+@", value):
             return None
+        if any(not char.isprintable() for char in value) or value.lstrip().startswith(("(", "{", "[")):
+            return None
         return "text"
-    if isinstance(value, list) and all(isinstance(item, str) and literal_kind(item) == "text" for item in value):
+    if isinstance(value, list) and all(
+        isinstance(item, str) and item.strip() == item and item
+        and literal_kind(item) == "text" for item in value
+    ) and len(set(value)) == len(value):
         return "list"
     return None
 
@@ -563,7 +568,7 @@ def readonly_settings(tree, scope, editable_paths):
         except (ValueError, TypeError):
             add(path, "Computed value; use external editor")
         else:
-            add(path, "Unsupported literal or commented value; use external editor")
+            add(path, "Complex, multiline or unsupported literal; use external editor")
 
     for name, statements in assignment_index(tree).items():
         if sensitive_setting(name):

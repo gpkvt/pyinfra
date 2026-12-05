@@ -66,7 +66,7 @@ Settings groups all settings by host or group configuration file. Sections start
 come from the local IANA timezone database; locale choices come from the
 distribution's supported UTF-8 locale list (not just already-generated locales).
 If the locale list is unavailable, only C.UTF-8 is offered. Existing values
-outside the local catalog are preserved unless explicitly changed. Package lists, VSCodium extensions and Zplug plugins use wrapping editable tags.
+outside the local catalog are preserved unless explicitly changed. Simple lists of distinct, nonempty single-line strings (including packages, VSCodium extensions, Zplug plugins and COSMIC applet IDs) use wrapping editable tags. Raw RON, multiline strings, structured string literals and lists that cannot be represented losslessly in the tag editor are read-only and require the external editor.
 Click an entry to edit it or remove it with ×. Add entries with the multiline
 input, one entry per line; commas and quotes are literal characters. Changes
 are staged until Save changes. Computed or commented lists require the external
