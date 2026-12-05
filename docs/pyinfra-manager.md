@@ -184,3 +184,24 @@ Settings exposes a grouped searchable schema for local and workstation settings,
 The Secrets page reports encrypted/plaintext file presence and opens the existing `gpg-vault` helper in COSMIC Terminal for creating or editing the vault. GPG handles passphrases; the manager never reads decrypted values or captures editor output. A launch is not a successful save: reopen the Secrets page after the terminal closes. Existing plaintext files and symlinked vault files are rejected. This initial integration requires `cosmic-term` and retains the helper's private temporary-file workflow; it is not an embedded masked secret editor.
 
 Deploy combines inventory host selection, task selection, preview, confirmation and deployment output in one page. All configured tasks is selected by default for full deployment; add or remove individual tasks in the open picker and select Done to close it. Only deployment entrypoints are shown; internal helpers and manual utilities are excluded. Task availability depends on the target configuration; the backend preserves configuration gates. A checkout change clears cached data and invalidates earlier asynchronous results.
+
+
+## Experimental local task descriptions
+
+The backend supports an opt-in local inference command. Install a trusted
+llama.cpp `llama-cli` executable and obtain a compatible GGUF model yourself.
+No model is downloaded automatically.
+
+```bash
+PYINFRA_MANAGER_MODEL=/absolute/path/model.gguf \
+  python3 apps/pyinfra-manager/backend/manager.py describe-task tasks/system.py
+```
+
+The command accepts only catalogued tasks. It sends a bounded Python AST with
+literal values and comments removed, not raw source, to the local executable.
+Identifiers can still disclose project information. Generated descriptions are
+advisory and not used to select or execute tasks. The private cache is under
+`$XDG_CACHE_HOME/pyinfra-manager/descriptions` (default `~/.cache`).
+The command times out after 90 seconds and reports unavailable inference without
+changing deployment behavior. Desktop integration and real-model quality testing
+are not yet included.
