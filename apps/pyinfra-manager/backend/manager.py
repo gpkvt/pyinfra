@@ -435,6 +435,31 @@ def project_entrypoints(roles=("inventory", "deployment")):
     return result
 
 
+def selection_paths(deployment, tree):
+    """Read an explicit project-owned task selection contract, never import helpers."""
+    declarations = assignment_index(tree)
+    if "PYINFRA_MANAGER_TASKS" not in declarations:
+        return set()
+    try:
+        paths = ast.literal_eval(single_assignment_value(declarations["PYINFRA_MANAGER_TASKS"]))
+    except (ValueError, TypeError) as error:
+        raise ManagerError("Invalid project task selection declaration") from error
+    if not isinstance(paths, (tuple, list)):
+        raise ManagerError("Invalid project task selection declaration")
+    result = set()
+    for name in paths:
+        if not isinstance(name, str) or not name or "," in name or not name.isprintable():
+            raise ManagerError("Invalid project task selection path")
+        path = Path(name)
+        if path.is_absolute() or ".." in path.parts or path.suffix != ".py" or name == deployment:
+            raise ManagerError("Invalid project task selection path")
+        target = ROOT / path
+        if not target.is_file() or target.resolve() != target.absolute():
+            raise ManagerError("Missing or redirected project task selection path")
+        result.add(path.as_posix())
+    return result
+
+
 def discover_tasks() -> list[dict[str, object]]:
     """Discover task and implementation modules from the repository tree."""
     deployment = project_entrypoints(("deployment",))["deployment"]
@@ -443,7 +468,15 @@ def discover_tasks() -> list[dict[str, object]]:
     top_level = ast.Module(body=[node for node in tree.body if isinstance(node, ast.Expr)], type_ignores=[])
     default_includes, _ = literal_dependencies(ROOT, deployment, top_level)
     graph = project_dependencies(ROOT, {deployment})["includes"]
-    task_paths = {child for children in graph.values() for child in children} - {deployment}
+    selectable = selection_paths(deployment, tree)
+    task_paths = ({child for children in graph.values() for child in children} | selectable) - {deployment}
+    for node in top_level.body:
+        if isinstance(node.value, ast.Call) and node.value.args:
+            call = node.value
+            if isinstance(call.func, ast.Name) and call.func.id == "include_selected":
+                argument = call.args[0]
+                if isinstance(argument, ast.Constant) and argument.value in selectable:
+                    default_includes.add(argument.value)
     tasks = []
     for relative in sorted(task_paths):
         if not relative.endswith(".py") or Path(relative).is_absolute() or ".." in Path(relative).parts:
@@ -464,28 +497,76 @@ def discover_tasks() -> list[dict[str, object]]:
             "group": group,
             "included_by_default": relative in default_includes,
             "entrypoint": True,
-            "selectable": False,
+            "selectable": relative in selectable,
             "description": description,
         })
     return tasks
+
+
+def comprehension_hosts(node, declarations):
+    """Recognize a dictionary items comprehension without evaluating Python."""
+    if not isinstance(node, ast.ListComp) or len(node.generators) != 1:
+        return None
+    generator = node.generators[0]
+    target, iterator = generator.target, generator.iter
+    if generator.is_async or not isinstance(target, ast.Tuple) or len(target.elts) != 2:
+        return None
+    if not all(isinstance(item, ast.Name) for item in target.elts):
+        return None
+    if not isinstance(iterator, ast.Call) or iterator.args or iterator.keywords:
+        return None
+    if not isinstance(iterator.func, ast.Attribute) or iterator.func.attr != "items":
+        return None
+    if not isinstance(iterator.func.value, ast.Name):
+        return None
+    names = [item.id for item in target.elts]
+    if len(set(names)) != 2 or not isinstance(node.elt, ast.Tuple):
+        return None
+    if [item.id for item in node.elt.elts if isinstance(item, ast.Name)] != names or len(node.elt.elts) != 2:
+        return None
+    mapping = declarations.get(iterator.func.value.id)
+    if not isinstance(mapping, ast.Dict) or not all(
+            isinstance(key, ast.Constant) and isinstance(key.value, str) for key in mapping.keys):
+        return None
+    if generator.ifs:
+        if len(generator.ifs) != 1:
+            return None
+        condition = generator.ifs[0]
+        if not isinstance(condition, ast.Compare) or not isinstance(condition.left, ast.Name):
+            return None
+        if condition.left.id != names[0] or len(condition.ops) != 1 or len(condition.comparators) != 1:
+            return None
+        if not isinstance(condition.ops[0], ast.NotIn):
+            return None
+        exclusion = condition.comparators[0]
+        if not isinstance(exclusion, ast.Name) or exclusion.id != "disabled_hosts":
+            return None
+        if "disabled_hosts" not in declarations:
+            return None
+    return list(dict.fromkeys(key.value for key in mapping.keys))
 
 
 def inventory_targets() -> dict[str, object]:
     """Discover enabled hosts and supported inventory groups without executing Python."""
     tree = ast.parse((ROOT / project_entrypoints(("inventory",))["inventory"]).read_text(encoding="utf-8"))
     declarations = {}
-    for node in tree.body:
-        if isinstance(node, ast.Assign):
-            for target in node.targets:
-                if isinstance(target, ast.Name):
-                    declarations[target.id] = node.value
-        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.value is not None:
-            declarations[node.target.id] = node.value
-    groups = {}
     warnings = []
+    for name, statements in assignment_index(tree).items():
+        try:
+            declarations[name] = single_assignment_value(statements)
+        except ValueError:
+            warnings.append(f"Ambiguous inventory declaration: {name}")
+            if name == "disabled_hosts":
+                return {"hosts": [], "groups": {}, "warnings": warnings}
+    groups = {}
     for name, node in declarations.items():
         if name.startswith("_") or name == "disabled_hosts":
             continue
+        if isinstance(node, ast.ListComp):
+            members = comprehension_hosts(node, declarations)
+            if members is not None:
+                groups[name] = members
+                continue
         if not isinstance(node, (ast.List, ast.Tuple)):
             if isinstance(node, (ast.Call, ast.ListComp, ast.BinOp, ast.Name)):
                 warnings.append(f"Unsupported inventory group or assignment: {name}")
@@ -566,8 +647,12 @@ def run_deployment(host: str | list[str], apply: bool = False, tasks: list[str] 
     if not apply:
         command.append("--dry")
     env = os.environ.copy()
+    env.pop("PYINFRA_TOOLKIT_TASKS", None)
     if tasks is not None:
-        raise ManagerError("Independent includes cannot preserve deployment context; choose all configured tasks")
+        allowed = {task["path"] for task in discover_tasks() if task["selectable"]}
+        if not tasks or any(not isinstance(task, str) or task not in allowed for task in tasks):
+            raise ManagerError("Unsupported partial deployment task; choose supported tasks")
+        env["PYINFRA_TOOLKIT_TASKS"] = ",".join(dict.fromkeys(tasks))
     if apply:
         command.append("-y")
     completed = subprocess.run(

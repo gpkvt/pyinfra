@@ -6,6 +6,8 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ## [05.12.2026]
 
+- Restore static discovery of dictionary-based inventory groups in standalone Manager without executing project Python.
+
 - Support alternate llama.cpp noninteractive options and report inference exit codes and actionable setup errors without exposing raw engine logs.
 
 - Discover installed local GGUF models in the Manager AI wizard without downloading them again.

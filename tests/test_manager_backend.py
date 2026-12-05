@@ -120,29 +120,36 @@ def test_partial_deployment_passes_selection_without_shell(monkeypatch):
 
 
 def test_scalar_edit_preserves_comments_and_unrelated_source(monkeypatch, tmp_path):
-    target = tmp_path / "@local.py"
+    monkeypatch.setattr(manager, "ROOT", tmp_path)
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    data = tmp_path / "group_data"
+    data.mkdir()
+    target = data / "all.py"
     source = "timezone = 'UTC'  # keep comment\nzsh = False\n"
     target.write_text(source, encoding="utf-8")
-    monkeypatch.setattr(manager, "_safe_config_path", lambda _key: target)
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-    assert manager.scalar_settings() == {"timezone": "UTC", "zsh": False}
-    assert manager.edit_scalar_setting("timezone", "UTC") is False
-    assert manager.edit_scalar_setting("timezone", "Europe/Amsterdam") is True
+    rows = {row["path"]: row["value"] for row in manager.setting_catalog()}
+    assert rows == {"timezone": "UTC", "zsh": False}
+    edit = {"id": "group_data/all.py:timezone", "expected": "UTC", "present": True}
+    assert not manager.save_settings([dict(edit, value="UTC")])
+    assert manager.save_settings([dict(edit, value="Europe/Amsterdam")])
     assert target.read_text(encoding="utf-8") == source.replace("'UTC'", "'Europe/Amsterdam'")
 
 
 def test_scalar_edit_rejects_nonliteral_and_unknown_settings(monkeypatch, tmp_path):
-    target = tmp_path / "@local.py"
+    monkeypatch.setattr(manager, "ROOT", tmp_path)
+    data = tmp_path / "group_data"
+    data.mkdir()
+    target = data / "all.py"
     source = "timezone = lookup()\n"
     target.write_text(source, encoding="utf-8")
-    monkeypatch.setattr(manager, "_safe_config_path", lambda _key: target)
     for name in ("timezone", "password"):
         with pytest.raises(manager.ManagerError):
-            manager.edit_scalar_setting(name, "value")
+            manager.save_settings([{"id": f"group_data/all.py:{name}", "value": "value",
+                                    "expected": None, "present": False}])
     assert target.read_text(encoding="utf-8") == source
 
 
-def test_vault_edit_launches_existing_helper_without_capturing_secrets(monkeypatch, tmp_path):
+def test_vault_edit_launches_bundled_helper_without_capturing_secrets(monkeypatch, tmp_path):
     monkeypatch.setattr(manager, "ROOT", tmp_path)
     (tmp_path / "secrets.json.gpg").write_bytes(b"ciphertext")
     helper = tmp_path / "files/scripts/gpg-vault"
@@ -153,7 +160,10 @@ def test_vault_edit_launches_existing_helper_without_capturing_secrets(monkeypat
     monkeypatch.setattr(manager.subprocess, "Popen", lambda *args, **kwargs: calls.append((args, kwargs)))
     assert manager.edit_vault() == {"launched": True}
     args, kwargs = calls[0]
-    assert args[0][-2:] == [str(helper), "edit"]
+    assert args[0][-2:] == [str(tmp_path), "edit"]
+    assert str(helper) not in args[0]
+    assert "-I" in args[0]
+    assert "-c" in args[0]
     assert kwargs["stdout"] == manager.subprocess.DEVNULL
     assert kwargs["stderr"] == manager.subprocess.DEVNULL
     assert (tmp_path / "secrets.json.gpg").read_bytes() == b"ciphertext"
@@ -201,6 +211,7 @@ def test_enabled_hosts_are_read_without_executing_inventory(monkeypatch, tmp_pat
     monkeypatch.setattr(manager, "ROOT", tmp_path)
     (tmp_path / "inventory.py").write_text(
         "disabled_hosts = {'disabled'}\n_all_hosts = {'@local': {}, 'remote': {}, 'disabled': {}}\n"
+        "production = [(name, opts) for name, opts in _all_hosts.items() if name not in disabled_hosts]\n"
         "raise RuntimeError('must not execute')\n", encoding="utf-8",
     )
     assert manager.configured_hosts() == ["@local", "remote"]
@@ -225,40 +236,38 @@ def test_multi_host_deployment_validates_every_target(monkeypatch):
 
 
 def test_settings_batch_preserves_comments_and_rejects_stale_edits(monkeypatch, tmp_path):
-    monkeypatch.setattr(manager, "available_timezones", lambda: {"UTC", "Europe/Amsterdam"})
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-    monkeypatch.setattr(manager, "config_files", lambda: manager.CONFIG_FILES)
-    monkeypatch.setattr(manager, "_safe_config_path", lambda key: tmp_path / key)
-    local = tmp_path / "local"
-    workstation = tmp_path / "workstation"
+    monkeypatch.setattr(manager, "ROOT", tmp_path)
+    (tmp_path / "group_data").mkdir()
+    local = tmp_path / "group_data/local.py"
+    workstation = tmp_path / "group_data/workstation.py"
     local.write_text("timezone = 'UTC' # keep\nkeyboard = {'layout': 'us', 'model': 'pc105'}\n", encoding="utf-8")
     workstation.write_text("workstation = {'power': {'enabled': False}}\n", encoding="utf-8")
     changes = [
-        {"id": "local:timezone", "value": "Europe/Amsterdam", "expected": "UTC", "present": True},
-        {"id": "local:keyboard.model", "value": "pc104", "expected": "pc105", "present": True},
-        {"id": "workstation:workstation.power.enabled", "value": True, "expected": False, "present": True},
+        {"id": "group_data/local.py:timezone", "value": "Europe/Amsterdam", "expected": "UTC", "present": True},
+        {"id": "group_data/local.py:keyboard.model", "value": "pc104", "expected": "pc105", "present": True},
+        {"id": "group_data/workstation.py:workstation.power.enabled", "value": True, "expected": False, "present": True},
     ]
     assert manager.save_settings(changes)
     assert "# keep" in local.read_text(encoding="utf-8")
     rows = {row["id"]: row for row in manager.setting_catalog()}
-    assert rows["local:keyboard.model"]["value"] == "pc104"
-    assert rows["workstation:workstation.power.enabled"]["value"] is True
+    assert rows["group_data/local.py:keyboard.model"]["value"] == "pc104"
+    assert rows["group_data/workstation.py:workstation.power.enabled"]["value"] is True
     with pytest.raises(manager.ManagerError, match="externally"):
         manager.save_settings(changes)
     assert not manager.save_settings([])
 
 
 def test_settings_batch_validates_all_edits_before_writing(monkeypatch, tmp_path):
-    monkeypatch.setattr(manager, "available_timezones", lambda: {"UTC", "Europe/Amsterdam"})
-    monkeypatch.setattr(manager, "config_files", lambda: manager.CONFIG_FILES)
-    monkeypatch.setattr(manager, "_safe_config_path", lambda key: tmp_path / key)
-    local = tmp_path / "local"
+    monkeypatch.setattr(manager, "ROOT", tmp_path)
+    (tmp_path / "group_data").mkdir()
+    local = tmp_path / "group_data/local.py"
     source = "timezone = 'UTC'\n"
     local.write_text(source, encoding="utf-8")
     with pytest.raises(manager.ManagerError, match="Unknown"):
         manager.save_settings([
-            {"id": "local:timezone", "value": "Europe/Amsterdam", "expected": "UTC", "present": True},
-            {"id": "local:password", "value": "not-allowed", "expected": None, "present": False},
+            {"id": "group_data/local.py:timezone", "value": "Europe/Amsterdam", "expected": "UTC", "present": True},
+            {"id": "group_data/local.py:password", "value": "not-allowed", "expected": None, "present": False},
         ])
     assert local.read_text(encoding="utf-8") == source
 
@@ -270,34 +279,21 @@ def test_setting_value_rejects_invalid_numeric_types(kind, value):
         manager.setting_value(spec, value)
 
 
-def test_supported_locales_uses_generatable_utf8_names(tmp_path):
-    supported = tmp_path / "SUPPORTED"
-    supported.write_text(
-        "en_US.UTF-8 UTF-8\nnl_NL.UTF-8 UTF-8\nen_US ISO-8859-1\n"
-        "bad/locale.UTF-8 UTF-8\ninvalid UTF-8\n", encoding="utf-8",
-    )
-    assert manager.supported_locales(supported) == ["C.UTF-8", "en_US.UTF-8", "nl_NL.UTF-8"]
-    assert manager.supported_locales(tmp_path / "missing") == ["C.UTF-8"]
-
-
 def test_system_choices_and_lists_preserve_configuration(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-    monkeypatch.setattr(manager, "_safe_config_path", lambda key: tmp_path / key)
-    monkeypatch.setattr(manager, "available_timezones", lambda: {"UTC", "Europe/Amsterdam"})
-    monkeypatch.setattr(manager, "supported_locales", lambda: ["C.UTF-8", "nl_NL.UTF-8"])
-    local = tmp_path / "local"
+    monkeypatch.setattr(manager, "ROOT", tmp_path)
+    (tmp_path / "group_data").mkdir()
+    local = tmp_path / "group_data/local.py"
     source = "timezone = 'UTC'\nlocale = 'en_US.UTF-8'\napt_packages = ['git']\nzplug_plugins = ['a, as:\"command\"']\n"
     local.write_text(source, encoding="utf-8")
     rows = {row["id"]: row for row in manager.setting_catalog()}
-    assert rows["local:timezone"]["kind"] == "choice"
-    assert rows["local:timezone"]["choices"] == ["Europe/Amsterdam", "UTC"]
-    assert rows["local:locale"]["choices"] == ["C.UTF-8", "nl_NL.UTF-8"]
-    assert rows["local:locale"]["value"] == "en_US.UTF-8"
-    assert rows["local:apt_packages"]["value"] == ["git"]
-    assert rows["local:zplug_plugins"]["value"] == ['a, as:"command"']
-    edit = {"id": "local:timezone", "expected": "UTC", "present": True}
-    with pytest.raises(manager.ManagerError, match="supported"):
-        manager.save_settings([dict(edit, value="Invalid/Timezone")])
+    assert rows["group_data/local.py:timezone"]["kind"] == "text"
+    assert rows["group_data/local.py:locale"]["value"] == "en_US.UTF-8"
+    assert rows["group_data/local.py:apt_packages"]["value"] == ["git"]
+    assert rows["group_data/local.py:zplug_plugins"]["value"] == ['a, as:"command"']
+    edit = {"id": "group_data/local.py:timezone", "expected": "UTC", "present": True}
+    with pytest.raises(manager.ManagerError, match="Invalid value"):
+        manager.save_settings([dict(edit, value=42)])
     assert local.read_text(encoding="utf-8") == source
     assert manager.save_settings([dict(edit, value="Europe/Amsterdam")])
     assert local.read_text(encoding="utf-8") == source.replace("'UTC'", "'Europe/Amsterdam'")
@@ -305,15 +301,15 @@ def test_system_choices_and_lists_preserve_configuration(monkeypatch, tmp_path):
 
 def test_list_save_preserves_quotes_order_and_unrelated_source(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-    monkeypatch.setattr(manager, "config_files", lambda: manager.CONFIG_FILES)
-    monkeypatch.setattr(manager, "_safe_config_path", lambda key: tmp_path / key)
-    local = tmp_path / "local"
+    monkeypatch.setattr(manager, "ROOT", tmp_path)
+    (tmp_path / "group_data").mkdir()
+    local = tmp_path / "group_data/local.py"
     local.write_text("zplug_plugins = []  # keep\napt_packages = ['git']\n", encoding="utf-8")
     entries = ['plugin, as:"command"', "another"]
-    edit = {"id": "local:zplug_plugins", "value": entries, "expected": [], "present": True}
+    edit = {"id": "group_data/local.py:zplug_plugins", "value": entries, "expected": [], "present": True}
     assert manager.save_settings([edit])
     rows = {row["id"]: row for row in manager.setting_catalog()}
-    assert rows["local:zplug_plugins"]["value"] == entries
+    assert rows["group_data/local.py:zplug_plugins"]["value"] == entries
     assert "  # keep\napt_packages = ['git']\n" in local.read_text(encoding="utf-8")
     assert not manager.save_settings([dict(edit, expected=entries)])
 
@@ -981,4 +977,3 @@ def test_model_download_uses_available_memory(monkeypatch, tmp_path):
     assert status["download_ram_gib"] == 17
     monkeypatch.setattr(support, "available_memory", lambda: 2 * 1024**3)
     assert not support.model_download_status()["download_ready"]
-

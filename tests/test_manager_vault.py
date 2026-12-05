@@ -26,7 +26,7 @@ def test_invalid_document(source):
 
 def test_discovery_does_not_read_values_or_execute_tasks(tmp_path):
     """Discover names while the encrypted vault is still locked."""
-    (tmp_path / "secrets.json.gpg.example").write_text(
+    (tmp_path / "secrets.json.example").write_text(
         '{"shared":{"api_token":"synthetic-private-821"}}', encoding="utf-8"
     )
     (tmp_path / "secrets.json.gpg").write_bytes(b"not a readable vault")
@@ -39,7 +39,7 @@ def test_discovery_does_not_read_values_or_execute_tasks(tmp_path):
         "ordinary = host.data.get('timezone')\n"
         "raise RuntimeError('must not execute')\n", encoding="utf-8"
     )
-    result = secret_references(tmp_path)
+    result = secret_references(tmp_path, ["tasks/example.py"])
     assert result["example"] == ["shared.api_token"]
     assert result["tasks"]["docker.example.password"] == ["tasks/example.py"]
     assert result["tasks"]["docker.example.token"] == ["tasks/example.py"]
