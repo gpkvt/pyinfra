@@ -812,6 +812,90 @@ def single_assignment_value(statements):
     raise ValueError("Unsupported setting assignment")
 
 
+def discover_literal_settings(source, scope, tree=None):
+    """Walk unique literal assignments and dictionaries, preserving source paths."""
+    if tree is None:
+        tree = ast.parse(source)
+    result = {}
+    lines = source.split("\n")
+
+    def visit(path, node):
+        if sensitive_setting(path):
+            return
+        if isinstance(node, ast.Dict):
+            if not all(isinstance(key, ast.Constant) and isinstance(key.value, str)
+                       and re.fullmatch(r"[a-zA-Z0-9_@-]+", key.value) for key in node.keys):
+                return
+            keys = [key.value for key in node.keys]
+            if len(keys) != len(set(keys)):
+                return
+            for key, child in zip(keys, node.values):
+                visit(f"{path}.{key}", child)
+            return
+        try:
+            value = ast.literal_eval(node)
+        except (ValueError, TypeError):
+            return
+        kind = literal_kind(value)
+        if kind is None:
+            return
+        if isinstance(node, ast.List) and "#" in ast.get_source_segment(source, node):
+            return
+        # AST columns count UTF-8 bytes, not Unicode characters. Python's
+        # line numbers count physical newlines, not Unicode line separators.
+        description = lines[node.end_lineno - 1].encode("utf-8")[node.end_col_offset:].decode("utf-8").strip()
+        if not description.startswith("#"):
+            description = ""
+        result[path] = {
+            "id": f"{scope}:{path}", "scope": scope, "path": path,
+            "label": path.replace("_", " "), "group": scope + " / " + path.split(".")[0],
+            "kind": kind, "default": value, "choices": [],
+            "description": description.lstrip("# ").strip(),
+        }
+        if kind == "integer":
+            result[path]["signed"] = True
+
+    for name, statements in assignment_index(tree).items():
+        try:
+            node = single_assignment_value(statements)
+        except ValueError:
+            continue
+        visit(name, node)
+    return result
+
+
+def settings_source(path, scope):
+    """Read one file without evaluation, returning a safe diagnostic on failure."""
+    try:
+        if path.is_symlink():
+            return None, {}, "Refusing a symlinked configuration file"
+        if not path.is_file():
+            if path.exists():
+                return None, {}, "Configuration is not a regular file"
+            return None, {}, ""
+        source = path.read_text(encoding="utf-8")
+        tree = ast.parse(source, filename=scope)
+        return tree, discover_literal_settings(source, scope, tree), ""
+    except SyntaxError as error:
+        return None, {}, f"Invalid Python syntax at line {error.lineno}; use the external editor"
+    except UnicodeError:
+        return None, {}, "Configuration is not valid UTF-8; use the external editor"
+    except (OSError, ValueError, RecursionError):
+        return None, {}, "Unable to read or analyze configuration; use the external editor"
+
+
+def setting_warning(scope, role, message):
+    """Expose a file-level error without revealing source text or creating an edit."""
+    path = f"[{role} unavailable]"
+    return {
+        "id": f"{scope}:{path}", "scope": scope, "path": path,
+        "label": f"{role.title()} unavailable", "group": scope,
+        "kind": "readonly", "default": None, "choices": [], "value": None,
+        "present": True, "editable": False, "description": message,
+    }
+
+
+
 def readonly_settings(tree, scope, editable_paths):
     """Expose unsupported setting names and reasons, but never their values."""
     rows = []
