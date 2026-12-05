@@ -22,7 +22,7 @@ from zoneinfo import available_timezones
 from manager_support import (
     assignment_index, exact_host_limits, failure_advice, initialize_data_file, literal_dependencies, literal_kind, local_description,
     model_status, project_advice, project_dependencies, readonly_settings, safe_data_directory,
-    sensitive_setting, single_assignment_value, supported_locales,
+    secret_references, sensitive_setting, single_assignment_value, supported_locales,
 )
 
 ROOT = Path(os.environ["PYINFRA_MANAGER_PROJECT"]).resolve() if "PYINFRA_MANAGER_PROJECT" in os.environ else Path(__file__).resolve().parents[3]
@@ -954,7 +954,8 @@ def main() -> int:
             result = vault_status()
         elif args.action == "vault-capabilities":
             helper = ROOT / "files/scripts/gpg-vault"
-            result = dict(vault_status(), supported=helper.is_file() and helper.resolve().is_relative_to(ROOT))
+            result = dict(vault_status(), supported=helper.is_file() and helper.resolve().is_relative_to(ROOT),
+                          discovery=secret_references(ROOT))
         elif args.action in ("vault-edit", "vault-create"):
             result = edit_vault(create=args.action == "vault-create")
         elif args.action == "targets":
