@@ -151,6 +151,36 @@ def model_directory():
     return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "pyinfra-manager" / "models"
 
 
+def installed_models(configured=""):
+    """Discover readable local GGUF candidates without loading or hashing tensors."""
+    directory = model_directory()
+    candidates = []
+    try:
+        candidates = sorted(directory.iterdir(), key=lambda path: (path.name != MODEL_FILENAME, path.name))
+    except FileNotFoundError:
+        pass
+    if isinstance(configured, str) and configured:
+        candidates.insert(0, Path(configured).expanduser())
+    models = {}
+    for candidate in candidates:
+        try:
+            if not candidate.is_absolute() or candidate.suffix.lower() != ".gguf" or not candidate.is_file():
+                continue
+            path = candidate.resolve(strict=True)
+            size = path.stat().st_size
+            with path.open("rb") as stream:
+                header = stream.read(24)
+            if (size <= 24 or len(header) != 24 or header[:4] != b"GGUF"
+                    or int.from_bytes(header[4:8], "little") not in (2, 3)
+                    or not int.from_bytes(header[8:16], "little")):
+                continue
+            models[str(path)] = {"path": str(path), "name": candidate.name, "size": size,
+                                 "recommended": candidate.name == MODEL_FILENAME}
+        except (OSError, RuntimeError):
+            continue
+    return list(models.values())
+
+
 def available_memory(meminfo=Path("/proc/meminfo")):
     """Return Linux reclaimable-memory estimate in bytes, falling back to free pages."""
     try:
@@ -181,9 +211,10 @@ def model_download_status():
 
 def download_model():
     """Download only the curated public GGUF and verify its publisher metadata."""
-    if not model_download_status()["download_ready"]:
-        raise ValueError("Not enough available RAM or disk space for the recommended model")
     directory = model_directory()
+    target = directory / MODEL_FILENAME
+    if not target.exists() and not model_download_status()["download_ready"]:
+        raise ValueError("Not enough available RAM or disk space for the recommended model")
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     if directory.is_symlink() or directory.stat().st_uid != os.getuid() or directory.stat().st_mode & 0o077:
         raise ValueError("Unsafe model directory")
@@ -204,7 +235,7 @@ def download_model():
     if target.exists():
         with target.open("rb") as stream:
             if target.stat().st_size == size and hashlib.file_digest(stream, "sha256").hexdigest() == expected:
-                return {"model": str(target), "status": "existing"}
+                return {"model": str(target), "status": "existing", "models": installed_models(str(target))}
         raise ValueError("Existing model differs from publisher metadata; choose it manually or move it")
     lock = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
@@ -237,15 +268,20 @@ def download_model_file(directory, target, size, expected):
         os.link(partial, target)
     finally:
         partial.unlink(missing_ok=True)
-    return {"model": str(target), "status": "downloaded"}
+    return {"model": str(target), "status": "downloaded", "models": installed_models(str(target))}
 
 
 def ai_setup_status():
     """Inspect prerequisites without downloading or executing anything."""
+    configured = configured_model()
+    models = installed_models(configured)
+    resources = model_download_status()
     return {
-        **model_download_status(),
+        **resources,
+        "download_ready": resources["download_ready"] and not any(item["recommended"] for item in models),
         "engine": bool(llama_command()),
-        "model": configured_model(),
+        "model": configured or (models[0]["path"] if models else ""),
+        "models": models,
         "override": "PYINFRA_MANAGER_MODEL" in os.environ,
         "status": model_status()["status"],
     }

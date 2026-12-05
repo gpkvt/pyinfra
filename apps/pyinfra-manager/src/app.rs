@@ -324,6 +324,7 @@ pub struct AppModel {
     model_status: String,
     ai_setup_step: Option<u8>,
     ai_setup_model: String,
+    ai_setup_models: Vec<Value>,
     ai_setup_engine: bool,
     ai_setup_override: bool,
     ai_setup_tested: bool,
@@ -1307,6 +1308,7 @@ impl cosmic::Application for AppModel {
             model_status: String::new(),
             ai_setup_step: None,
             ai_setup_model: String::new(),
+            ai_setup_models: Vec::new(),
             ai_setup_engine: false,
             ai_setup_override: false,
             ai_setup_tested: false,
@@ -1425,6 +1427,13 @@ impl cosmic::Application for AppModel {
                             wizard = wizard.push(widget::text("Choose a local instruction-tuned GGUF model. Start with a small 1–3B Q4 model; obtain it from a trusted publisher."));
                             wizard = wizard.push(widget::text(&self.ai_setup_resources));
                             wizard = wizard.push(widget::button::standard("Download Qwen2.5 1.5B Instruct Q4_K_M (~1 GB) from Hugging Face").on_press_maybe((!busy && self.ai_setup_download_ready).then_some(Message::AiSetupDownload)));
+                            for model in &self.ai_setup_models {
+                                if let Some(path) = model["path"].as_str() {
+                                    let size = model["size"].as_u64().unwrap_or(0) as f64 / 1024.0 / 1024.0;
+                                    wizard = wizard.push(widget::text(format!("{} ({size:.0} MiB)", model["name"].as_str().unwrap_or(path))));
+                                    wizard = wizard.push(widget::button::standard(path).on_press_maybe((!busy).then_some(Message::AiSetupModel(path.into()))));
+                                }
+                            }
                             wizard = wizard.push(widget::text_input("Or enter an existing GGUF path", &self.ai_setup_model).on_input(Message::AiSetupModel));
                         }
                         _ => {
@@ -2014,10 +2023,13 @@ impl cosmic::Application for AppModel {
                         self.ai_setup_resources = format!("Available RAM: {} GiB; free disk: {} GiB. Download requires at least 3 GiB RAM and 2 GiB disk.", value["download_ram_gib"].as_u64().unwrap_or(0), value["download_disk_gib"].as_u64().unwrap_or(0));
                         self.ai_setup_override = value["override"].as_bool() == Some(true);
                         self.ai_setup_model = value["model"].as_str().unwrap_or("").into();
+                        self.ai_setup_models = value["models"].as_array().cloned().unwrap_or_default();
                         self.ai_setup_feedback.clear();
                     }
                     Ok(value) if kind == 3 => {
                         self.ai_setup_model = value["model"].as_str().unwrap_or("").into();
+                        self.ai_setup_models = value["models"].as_array().cloned().unwrap_or_default();
+                        self.ai_setup_download_ready = false;
                         self.ai_setup_feedback = "Model verified. Continue to test inference.".into();
                     }
                     Ok(value) if kind == 1 => {

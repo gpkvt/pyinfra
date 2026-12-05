@@ -6,6 +6,8 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ## [05.12.2026]
 
+- Discover installed local GGUF models in the Manager AI wizard without downloading them again.
+
 - Move static and AI project analysis into a dedicated Diagnostics sidebar page.
 - Offer a resource-checked, checksum-verified local model download in the AI setup wizard.
 
