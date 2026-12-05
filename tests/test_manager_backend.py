@@ -407,7 +407,7 @@ def test_local_description_caches_without_resending_literals(monkeypatch, tmp_pa
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     executable = tmp_path / "llama-cli"
     executable.touch()
-    monkeypatch.setattr(manager.shutil, "which", lambda _: str(executable))
+    monkeypatch.setattr(manager.shutil, "which", lambda name: str(executable) if name == "llama-cli" else None)
     calls = []
 
     def fake_run(command, **kwargs):
@@ -626,7 +626,7 @@ def test_failure_advice_only_sends_allowlisted_classifications(monkeypatch, tmp_
     executable.touch()
     monkeypatch.setenv("PYINFRA_MANAGER_MODEL", str(model))
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
-    monkeypatch.setattr(manager.shutil, "which", lambda _: str(executable))
+    monkeypatch.setattr(manager.shutil, "which", lambda name: str(executable) if name == "llama-cli" else None)
     calls = []
 
     def fake_run(command, **kwargs):
@@ -657,7 +657,7 @@ def test_cache_only_is_read_only_and_executable_change_invalidates(monkeypatch, 
     cache = tmp_path / "cache"
     monkeypatch.setenv("PYINFRA_MANAGER_MODEL", str(model))
     monkeypatch.setenv("XDG_CACHE_HOME", str(cache))
-    monkeypatch.setattr(manager.shutil, "which", lambda _: str(executable))
+    monkeypatch.setattr(manager.shutil, "which", lambda name: str(executable) if name == "llama-cli" else None)
 
     def fake_run(_command, **_kwargs):
         return type("Result", (), {"returncode": 0, "stdout": "Configure a service."})()
@@ -888,7 +888,7 @@ def test_ai_setup_preferences_are_explicit_and_idempotent(monkeypatch, tmp_path)
     model.write_bytes(b"synthetic")
     engine = tmp_path / "llama-cli"
     engine.touch(mode=0o700)
-    monkeypatch.setattr(manager_support.shutil, "which", lambda _name: str(engine))
+    monkeypatch.setattr(manager_support.shutil, "which", lambda name: str(engine) if name == "llama-cli" else None)
     assert manager_support.model_status()["status"] == "disabled"
     assert manager_support.save_ai_preferences(str(model))["changed"]
     assert not manager_support.save_ai_preferences(str(model))["changed"]
@@ -901,3 +901,21 @@ def test_ai_setup_preferences_are_explicit_and_idempotent(monkeypatch, tmp_path)
     monkeypatch.delenv("PYINFRA_MANAGER_MODEL")
     assert manager_support.save_ai_preferences("")["changed"]
     assert manager_support.model_status()["status"] == "disabled"
+
+
+def test_unified_llama_command_and_legacy_fallback(monkeypatch, tmp_path):
+    """Select the proper command prefix for each installed executable."""
+    import manager_support  # pylint: disable=import-outside-toplevel
+    unified = tmp_path / "llama"
+    legacy = tmp_path / "llama-cli"
+    unified.touch(mode=0o700)
+    legacy.touch(mode=0o700)
+    paths = {"llama": str(unified), "llama-cli": str(legacy)}
+    monkeypatch.setattr(manager_support.shutil, "which", paths.get)
+    assert manager_support.llama_command() == (str(unified), "cli")
+    assert manager_support.ai_setup_status()["engine"]
+    del paths["llama"]
+    assert manager_support.llama_command() == (str(legacy),)
+    paths.clear()
+    assert not manager_support.llama_command()
+    assert not manager_support.ai_setup_status()["engine"]

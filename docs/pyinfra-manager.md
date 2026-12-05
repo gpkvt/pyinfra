@@ -190,24 +190,26 @@ targets. No account, API key, server or automatic model download is required.
 
 ### Setup wizard
 
-Open **Overview → AI setup wizard**. Check for llama-cli, enter the path of a local GGUF model, run a synthetic inference test, then enable AI. The wizard provides installation guidance but does not install software or download models. It stores only the model path in the private XDG configuration file `pyinfra-manager/ai.json`. Disable AI from the wizard at any time. An explicit `PYINFRA_MANAGER_MODEL` environment variable overrides preferences, including an empty value to disable AI for a launch.
+Open **Overview → AI setup wizard**. Check for llama or llama-cli, enter the path of a local GGUF model, run a synthetic inference test, then enable AI. The wizard provides installation guidance but does not install software or download models. It stores only the model path in the private XDG configuration file `pyinfra-manager/ai.json`. Disable AI from the wizard at any time. An explicit `PYINFRA_MANAGER_MODEL` environment variable overrides preferences, including an empty value to disable AI for a launch.
 
 ### Install llama.cpp and choose a model
 
 Install a trusted Linux build of [llama.cpp](https://github.com/ggml-org/llama.cpp)
-that includes the actual `llama-cli` executable. Use a distribution package,
+that includes the unified `llama` executable or the older `llama-cli` executable. Use a distribution package,
 an [official release](https://github.com/ggml-org/llama.cpp/releases), or follow
 the [upstream build guide](https://github.com/ggml-org/llama.cpp/blob/master/docs/build.md).
 Choose the appropriate CPU or GPU backend and retain its required libraries.
 Add its binary directory to PATH if necessary. Do not run Manager as root.
 
 ```bash
-command -v llama-cli
-llama-cli --version
+command -v llama || command -v llama-cli
+# For the unified executable:
+llama cli --help
+# For the older standalone executable:
 llama-cli --help
 ```
 
-Manager needs a real executable on PATH, not a shell alias, Ollama server or
+Manager accepts `llama cli` or `llama-cli` as a real executable on PATH, not a shell alias, Ollama server or
 OpenAI-compatible endpoint. The build must support `--no-display-prompt`,
 `--simple-io`, `--no-conversation` and an 8192-token context.
 

@@ -6,6 +6,8 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ## [05.12.2026]
 
+- Support the unified llama.cpp CLI (`llama cli`) alongside the standalone `llama-cli` executable in Manager.
+
 - Add a guided local AI setup wizard with prerequisite checks, GGUF selection, synthetic inference testing and persistent opt-in preferences.
 - Group Manager settings into independently collapsible dotted-path subsections within each configuration file.
 
