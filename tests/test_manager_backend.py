@@ -999,7 +999,7 @@ def test_ai_setup_single_turn_and_failure_diagnostics(monkeypatch, tmp_path):
         return type("Result", (), {"returncode": 1, "stdout": "", "stderr": "error: unable to load model"})()
     monkeypatch.setattr(support.subprocess, "run", fail)
     result = support.ai_setup_test(str(model))
-    assert result["status"] == "invalid-output"
+    assert result["status"] == "engine-error"
     assert "code 1" in result["detail"]
     assert "unable to load model" in result["detail"]
     assert "detail" not in support.local_advice("synthetic", model_name=str(model))
