@@ -418,6 +418,7 @@ def project_advice_context(root, analysis):
         })
     return {
         "files_analyzed": len(graph),
+        "declared_task_count": sum(len(paths) for paths in analysis.get("declared_tasks", {}).values()),
         "sampled_nodes": nodes,
         "observed_reference_count": len(analysis["references"]),
         "inferred_reference_count": len(analysis["inferred_references"]),
