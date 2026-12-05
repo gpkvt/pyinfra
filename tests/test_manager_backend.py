@@ -951,3 +951,33 @@ def test_model_download_verifies_checksum_and_reuses_file(monkeypatch, tmp_path)
     with pytest.raises(ValueError, match="Existing model differs"):
         support.download_model()
     assert target.read_bytes() == b"unexpected"
+
+
+@pytest.mark.parametrize("contents,expected", [
+    ("MemFree: 2097152 kB\nMemAvailable: 17825792 kB\n", 17 * 1024**3),
+    ("MemAvailable: 0 kB\n", 0),
+    ("MemFree: 2097152 kB\n", 2 * 1024**3),
+    ("MemAvailable: invalid kB\n", 2 * 1024**3),
+])
+def test_available_memory_uses_reclaimable_pages(monkeypatch, tmp_path, contents, expected):
+    """Use MemAvailable rather than MemFree, including a real zero estimate."""
+    import manager_support as support  # pylint: disable=import-outside-toplevel
+    meminfo = tmp_path / "meminfo"
+    meminfo.write_text(contents, encoding="ascii")
+    values = {"SC_AVPHYS_PAGES": 524288, "SC_PAGE_SIZE": 4096}
+    monkeypatch.setattr(support.os, "sysconf", values.__getitem__)
+    assert support.available_memory(meminfo) == expected
+
+
+def test_model_download_uses_available_memory(monkeypatch, tmp_path):
+    """Permit a download when reclaimable memory satisfies the threshold."""
+    import manager_support as support  # pylint: disable=import-outside-toplevel
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    monkeypatch.setattr(support, "available_memory", lambda: 17 * 1024**3)
+    usage = support.shutil._ntuple_diskusage(40 * 1024**3, 10 * 1024**3, 30 * 1024**3)  # pylint: disable=protected-access
+    monkeypatch.setattr(support.shutil, "disk_usage", lambda _path: usage)
+    status = support.model_download_status()
+    assert status["download_ready"]
+    assert status["download_ram_gib"] == 17
+    monkeypatch.setattr(support, "available_memory", lambda: 2 * 1024**3)
+    assert not support.model_download_status()["download_ready"]

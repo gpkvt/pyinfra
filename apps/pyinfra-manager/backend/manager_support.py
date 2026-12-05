@@ -151,15 +151,29 @@ def model_directory():
     return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "pyinfra-manager" / "models"
 
 
+def available_memory(meminfo=Path("/proc/meminfo")):
+    """Return Linux reclaimable-memory estimate in bytes, falling back to free pages."""
+    try:
+        for line in meminfo.read_text(encoding="ascii").splitlines():
+            match = re.fullmatch(r"MemAvailable:\s+(\d+)\s+kB\s*", line)
+            if match:
+                return int(match.group(1)) * 1024
+    except (OSError, UnicodeError):
+        pass
+    try:
+        pages = os.sysconf("SC_AVPHYS_PAGES")
+        page_size = os.sysconf("SC_PAGE_SIZE")
+        return max(0, pages) * max(0, page_size)
+    except (OSError, ValueError):
+        return 0
+
+
 def model_download_status():
     """Check resources without creating files or accessing the network."""
     directory = model_directory()
     ancestor = next(path for path in (directory, *directory.parents) if path.is_dir())
     free = shutil.disk_usage(ancestor).free
-    try:
-        memory = os.sysconf("SC_AVPHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
-    except (OSError, ValueError):
-        memory = 0
+    memory = available_memory()
     return {"download_ready": free >= MODEL_LIMIT and memory >= 3 * 1024**3,
             "download_disk_gib": free // 1024**3,
             "download_ram_gib": memory // 1024**3}
