@@ -22,7 +22,9 @@ fn repository_root(path: &std::path::Path, entries: &[String; 2]) -> Result<Path
             let path = root.join(&entries[index]);
             if path.extension().and_then(|value| value.to_str()) != Some("py")
                 || !path.is_file()
-                || !path.canonicalize().is_ok_and(|path| path.starts_with(&root))
+                || !path
+                    .canonicalize()
+                    .is_ok_and(|path| path.starts_with(&root))
             {
                 return Err("Invalid Pyinfra project entrypoint".into());
             }
@@ -59,7 +61,8 @@ fn saved_projects(file: &std::path::Path) -> serde_json::Value {
 }
 
 fn remembered_entries(file: &std::path::Path, root: &std::path::Path) -> [String; 2] {
-    serde_json::from_value(saved_projects(file)["projects"][root.to_string_lossy().as_ref()].clone())
+    let data = saved_projects(file);
+    serde_json::from_value(data["projects"][root.to_string_lossy().as_ref()].clone())
         .unwrap_or_default()
 }
 
@@ -114,7 +117,10 @@ fn discover_project() -> Option<(PathBuf, [String; 2])> {
     for candidate in candidates {
         for ancestor in candidate.ancestors() {
             if let Ok(canonical) = ancestor.canonicalize() {
-                let entries = file.as_ref().map(|file| remembered_entries(file, &canonical)).unwrap_or_default();
+                let entries = file
+                    .as_ref()
+                    .map(|file| remembered_entries(file, &canonical))
+                    .unwrap_or_default();
                 if let Ok(root) = repository_root(&canonical, &entries) {
                     return Some((root, entries));
                 }
@@ -414,7 +420,12 @@ fn task_options<'a>(catalog: &'a [Value], search: &str) -> Vec<&'a Value> {
         .collect()
 }
 
-async fn open_settings(project: String, entries: [String; 2], key: String, relative: String) -> Result<String, String> {
+async fn open_settings(
+    project: String,
+    entries: [String; 2],
+    key: String,
+    relative: String,
+) -> Result<String, String> {
     let root = repository_root(&PathBuf::from(&project), &entries)?;
     backend(project.clone(), entries.clone(), vec!["init-config".into()]).await?;
     backend(project, entries, vec!["backup-config".into(), key]).await?;
@@ -431,9 +442,10 @@ impl AppModel {
         let generation = self.generation;
         let page = self.page;
         self.loading = true;
-        Task::perform(load_page(self.checkout.clone(), self.active_entries.clone(), page), move |result| {
-            Message::Loaded(generation, page, result)
-        })
+        Task::perform(
+            load_page(self.checkout.clone(), self.active_entries.clone(), page),
+            move |result| Message::Loaded(generation, page, result),
+        )
         .map(cosmic::Action::App)
     }
 
@@ -853,10 +865,12 @@ impl cosmic::Application for AppModel {
     }
 
     fn init(core: cosmic::Core, _flags: ()) -> (Self, Task<cosmic::Action<Message>>) {
-        let (root, entries) = discover_project().unwrap_or_else(|| (
-            std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
-            Default::default(),
-        ));
+        let (root, entries) = discover_project().unwrap_or_else(|| {
+            (
+                std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
+                Default::default(),
+            )
+        });
         let checkout = root.display().to_string();
         let mut nav = nav_bar::Model::builder().build();
         for (page, label) in [
@@ -1154,51 +1168,58 @@ impl cosmic::Application for AppModel {
         match message {
             Message::ProjectPathChanged(path) => {
                 self.entry_paths = project_config_file()
-                    .and_then(|file| PathBuf::from(&path).canonicalize().ok().map(|root| remembered_entries(&file, &root)))
+                    .and_then(|file| {
+                        PathBuf::from(&path)
+                            .canonicalize()
+                            .ok()
+                            .map(|root| remembered_entries(&file, &root))
+                    })
                     .unwrap_or_default();
                 self.project_path = path;
             }
             Message::InventoryPathChanged(path) => self.entry_paths[0] = path,
             Message::DeploymentPathChanged(path) => self.entry_paths[1] = path,
-            Message::OpenCheckout => match repository_root(&PathBuf::from(&self.project_path), &self.entry_paths) {
-                Ok(root) => {
-                    let persistence = remember_project(&root, &self.entry_paths);
-                    self.checkout = root.display().to_string();
-                    self.active_entries = self.entry_paths.clone();
-                    self.feedback = PageFeedback::default();
-                    self.picker_open = false;
-                    self.search.clear();
-                    self.catalog.clear();
-                    self.hosts.clear();
-                    self.hosts_initialized = false;
-                    self.selected_hosts.clear();
-                    self.selected.clear();
-                    self.all_tasks = true;
-                    self.host_groups.clear();
-                    self.host_warnings.clear();
-                    self.host_search.clear();
-                    self.selected_hosts_only = false;
-                    self.host_page = 0;
-                    self.settings.clear();
-                    self.config_files = Value::Null;
-                    self.setting_edits.clear();
-                    self.list_inputs.clear();
-                    self.list_editing.clear();
-                    self.settings_search.clear();
-                    self.overview = Value::Null;
-                    self.vault = Value::Null;
-                    self.confirm_apply = false;
-                    let task = self.reload();
-                    if let Err(error) = persistence {
-                        self.feedback.set(
-                            Page::Overview,
-                            format!("Project opened but could not save selection: {error}"),
-                        );
+            Message::OpenCheckout => {
+                match repository_root(&PathBuf::from(&self.project_path), &self.entry_paths) {
+                    Ok(root) => {
+                        let persistence = remember_project(&root, &self.entry_paths);
+                        self.checkout = root.display().to_string();
+                        self.active_entries = self.entry_paths.clone();
+                        self.feedback = PageFeedback::default();
+                        self.picker_open = false;
+                        self.search.clear();
+                        self.catalog.clear();
+                        self.hosts.clear();
+                        self.hosts_initialized = false;
+                        self.selected_hosts.clear();
+                        self.selected.clear();
+                        self.all_tasks = true;
+                        self.host_groups.clear();
+                        self.host_warnings.clear();
+                        self.host_search.clear();
+                        self.selected_hosts_only = false;
+                        self.host_page = 0;
+                        self.settings.clear();
+                        self.config_files = Value::Null;
+                        self.setting_edits.clear();
+                        self.list_inputs.clear();
+                        self.list_editing.clear();
+                        self.settings_search.clear();
+                        self.overview = Value::Null;
+                        self.vault = Value::Null;
+                        self.confirm_apply = false;
+                        let task = self.reload();
+                        if let Err(error) = persistence {
+                            self.feedback.set(
+                                Page::Overview,
+                                format!("Project opened but could not save selection: {error}"),
+                            );
+                        }
+                        return task;
                     }
-                    return task;
+                    Err(error) => self.feedback.set(Page::Overview, error),
                 }
-                Err(error) => self.feedback.set(Page::Overview, error),
-            },
+            }
             Message::HostSelected(host, checked) => {
                 if !self.loading && self.hosts.contains(&host) {
                     self.selected_hosts.retain(|item| item != &host);
@@ -1431,7 +1452,12 @@ impl cosmic::Application for AppModel {
             Message::OpenConfig(key, relative) => {
                 self.running = true;
                 return Task::perform(
-                    open_settings(self.checkout.clone(), self.active_entries.clone(), key, relative),
+                    open_settings(
+                        self.checkout.clone(),
+                        self.active_entries.clone(),
+                        key,
+                        relative,
+                    ),
                     |result| Message::Finished(Page::Settings, result),
                 )
                 .map(cosmic::Action::App);
@@ -1654,8 +1680,12 @@ mod tests {
 
     #[test]
     fn repository_root_accepts_explicit_entrypoints() {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock after epoch")
+            .as_nanos();
         let path = std::env::temp_dir().join(format!(
-            "pyinfra-manager-custom-{}",
+            "pyinfra-manager-custom-{}-{nonce}",
             std::process::id()
         ));
         std::fs::create_dir_all(path.join("nested")).expect("create project");
