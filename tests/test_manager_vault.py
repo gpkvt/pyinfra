@@ -126,6 +126,7 @@ def test_create_refuses_concurrent_writer_and_existing_data(tmp_path):
             vault.create_vault(tmp_path, "synthetic", "{}")
         assert not (tmp_path / "secrets.json.gpg").exists()
     finally:
+        fcntl.flock(fd, fcntl.LOCK_UN)
         os.close(fd)
     target = tmp_path / "secrets.json.gpg"
     target.write_bytes(b"existing")
@@ -151,9 +152,9 @@ def test_external_editor_uses_private_runtime_and_preserves_noop(monkeypatch, tm
     original_run = subprocess.run
     actions = ["create", "unchanged", "fail"]
 
-    def run(command, **kwargs):
+    def run(command, *, check, **kwargs):
         if command[0] != "synthetic-editor":
-            return original_run(command, **kwargs)
+            return original_run(command, check=check, **kwargs)
         path = Path(command[1])
         assert path.is_relative_to(runtime)
         assert path.parent.stat().st_mode & 0o777 == 0o700
