@@ -351,10 +351,7 @@ fn refresh_setting_descriptions(settings: &mut [Value], catalog: &Value) {
         .filter_map(|row| Some((row["id"].as_str()?, row["description"].as_str()?)))
         .collect();
     for setting in settings {
-        if let Some(description) = setting["id"]
-            .as_str()
-            .and_then(|id| descriptions.get(id))
-        {
+        if let Some(description) = setting["id"].as_str().and_then(|id| descriptions.get(id)) {
             setting["description"] = Value::String((*description).to_owned());
         }
     }

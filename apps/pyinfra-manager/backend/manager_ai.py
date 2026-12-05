@@ -1,6 +1,6 @@
 """Private, reusable llama.cpp server sessions and bounded JSON inference."""
 import atexit
-from contextlib import closing
+from contextlib import ExitStack, closing
 import ctypes
 import http.client
 import json
@@ -64,11 +64,12 @@ class LocalServer:
         self.directory = None
         self.identity = None
         self.key = None
+        self.resources = ExitStack()
 
     def close(self):
         """Terminate and reap our process before removing its private socket."""
         process, self.process = self.process, None
-        directory, self.directory = self.directory, None
+        self.directory = None
         self.identity = self.key = None
         try:
             if process is not None and process.poll() is None:
@@ -79,15 +80,15 @@ class LocalServer:
                     process.kill()
                     process.wait()
         finally:
-            if directory is not None:
-                directory.cleanup()
+            self.resources.close()
 
     def start(self, executable, model, identity):
         """Start the installed server with no inherited proxy or server options."""
         self.close()
         # A short private path avoids the Linux Unix-domain socket length limit.
-        self.directory = tempfile.TemporaryDirectory(prefix="pyinfra-ai-", dir="/tmp")
-        folder = Path(self.directory.name)
+        folder = Path(self.resources.enter_context(
+            tempfile.TemporaryDirectory(prefix="pyinfra-ai-", dir="/tmp")))
+        self.directory = folder
         self.key = secrets.token_urlsafe(32)
         key_file = folder / "key"
         with os.fdopen(os.open(key_file, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as stream:
@@ -100,10 +101,10 @@ class LocalServer:
         ]
         try:
             # The worker owns this process across requests; close() terminates and reaps it.
-            self.process = subprocess.Popen(  # pylint: disable=consider-using-with
+            self.process = self.resources.enter_context(subprocess.Popen(
                 command, cwd=folder, env={"PATH": os.defpath, "HOME": str(folder)},
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            )
+            ))
         except OSError:
             self.close()
             raise ServerError("unavailable", "Unable to start the installed llama.cpp server.") from None
@@ -118,7 +119,7 @@ class LocalServer:
 
     def request(self, method, route, payload, timeout):
         """Read a bounded JSON response with no ambient HTTP configuration."""
-        with closing(UnixConnection(Path(self.directory.name) / "inference.sock", timeout)) as connection:
+        with closing(UnixConnection(self.directory / "inference.sock", timeout)) as connection:
             connection.request(method, route, body=None if payload is None else json.dumps(payload),
                                headers={"Authorization": "Bearer " + self.key,
                                         "Content-Type": "application/json"})

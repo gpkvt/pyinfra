@@ -80,6 +80,7 @@ def local_engine_fixture(monkeypatch, tmp_path):
         from pathlib import Path
         import socketserver
         import sys
+        import time
 
         def option(name):
             return sys.argv[sys.argv.index(name) + 1]
@@ -123,6 +124,8 @@ def local_engine_fixture(monkeypatch, tmp_path):
                 assert request["stream"] is False
                 prompt = request["messages"][0]["content"]
                 event({"request": prompt, "tokens": request["max_tokens"]})
+                if '"slow_feature"' in prompt:
+                    time.sleep(30)
                 if prompt == "http-error":
                     self.reply(500, {"error": "synthetic-private-server-error"})
                     return
@@ -178,7 +181,7 @@ def test_real_unix_server_reused_and_only_answer_cached(local_engine):
     assert len(list(cache.glob("*.json"))) == 2
     assert all(json.loads(path.read_text(encoding="utf-8")) == "Configure the feature."
                for path in cache.glob("*.json"))
-    socket_path = Path(session.directory.name)
+    socket_path = session.directory
     process = session.process
     session.close()
     assert process.poll() is not None
@@ -268,6 +271,48 @@ def test_worker_reuses_model_then_unloads_after_idle_and_eof(monkeypatch, local_
             worker.stdin.close()
             assert worker.wait(timeout=6) == 0
             assert not Path(starts[1]["socket"]).exists()
+        finally:
+            if worker.poll() is None:
+                worker.terminate()
+                worker.wait(timeout=6)
+
+
+def test_cancel_worker_during_batch_keeps_completed_cache_and_reaps_server(local_engine):
+    """Cancel a real in-flight HTTP request, preserving earlier descriptions."""
+    model, events, _session = local_engine
+    root = model.parent
+    data = root / "group_data"
+    data.mkdir()
+    target = data / "node.py"
+    source = "fast_feature = True\nslow_feature = True\n"
+    target.write_text(source, encoding="utf-8")
+    backend = Path(support.__file__).with_name("manager.py")
+    with subprocess.Popen(
+        [sys.executable, str(backend), "--ai-worker", str(os.getpid())],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+    ) as worker:
+        try:
+            request = {"root": str(root), "entries": ["", ""], "args": ["generate-description", "settings"]}
+            worker.stdin.write(json.dumps(request) + "\n")
+            worker.stdin.flush()
+            deadline = time.monotonic() + 10
+            recorded = []
+            while time.monotonic() < deadline:
+                if events.exists():
+                    recorded = read_events(events)
+                    if any("slow_feature" in item.get("request", "") for item in recorded):
+                        break
+                time.sleep(0.05)
+            assert any("slow_feature" in item.get("request", "") for item in recorded)
+            socket_path = Path(next(item["socket"] for item in recorded if "start" in item))
+            worker.terminate()
+            assert worker.wait(timeout=6) == 0
+            assert not socket_path.exists()
+            assert support.local_description("fast_feature", subject="configuration setting",
+                                             cache_only=True)["status"] == "cached"
+            assert support.local_description("slow_feature", subject="configuration setting",
+                                             cache_only=True)["status"] == "not-cached"
+            assert target.read_text(encoding="utf-8") == source
         finally:
             if worker.poll() is None:
                 worker.terminate()
