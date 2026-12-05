@@ -23,7 +23,7 @@ dev = [
 
 [tool.pylint.main]
 # pre-commit can lint subdirectory files in separate batches.
-init-hook = "import os, sys; sys.path[:0] = [os.getcwd(), os.path.join(os.getcwd(), 'scripts')]"
+init-hook = "import os, sys; sys.path[:0] = [os.getcwd(), os.path.join(os.getcwd(), 'scripts'), os.path.join(os.getcwd(), 'apps/pyinfra-manager/backend')]"
 
 [tool.pylint.messages_control]
 # Complexity is checked separately by make lint-advisory, not a merge gate.
@@ -35,7 +35,7 @@ disable = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 python_files = ["test_*.py"]
-pythonpath = [".", "tests", "scripts"]
+pythonpath = [".", "tests", "scripts", "apps/pyinfra-manager/backend"]
 addopts = "-ra"
 
 [tool.coverage.run]
