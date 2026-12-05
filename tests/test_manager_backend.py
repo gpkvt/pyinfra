@@ -347,7 +347,10 @@ def test_generic_settings_and_inventory(monkeypatch, tmp_path):
     target.write_text(source, encoding="utf-8")
     (tmp_path / "inventory.py").write_text("servers = ['node', 'other']\nweb = ['node']\n", encoding="utf-8")
     rows = {row["id"]: row for row in manager.setting_catalog()}
-    assert set(rows) == {"host_data/node.py:feature", "host_data/node.py:custom.ratio", "host_data/node.py:custom.items"}
+    assert set(rows) == {"host_data/node.py:feature", "host_data/node.py:custom.ratio",
+                         "host_data/node.py:custom.items", "host_data/node.py:computed"}
+    assert rows["host_data/node.py:computed"]["editable"] is False
+    assert rows["host_data/node.py:computed"]["value"] is None
     assert "synthetic-private-61823" not in repr(rows)
     assert rows["host_data/node.py:custom.ratio"]["kind"] == "number"
     assert manager.inventory_targets()["groups"]["web"] == ["node"]
@@ -667,3 +670,68 @@ def test_cache_only_is_read_only_and_executable_change_invalidates(monkeypatch, 
     assert manager.local_description("x = 1")["status"] == "cached"
     executable.write_text("changed", encoding="utf-8")
     assert manager.local_description("x = 1", cache_only=True)["status"] == "not-cached"
+
+
+def test_nested_inventory_data_and_readonly_settings(monkeypatch, tmp_path):
+    monkeypatch.setattr(manager, "ROOT", tmp_path)
+    monkeypatch.setenv("PYINFRA_MANAGER_INVENTORY", "inventories/prod.py")
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    inventory = tmp_path / "inventories"
+    data = inventory / "group_data"
+    data.mkdir(parents=True)
+    (inventory / "prod.py").write_text("web = ['node']\n", encoding="utf-8")
+    target = data / "web.py"
+    source = (
+        "feature: bool = True\n"
+        "timezone = 'application-specific'\n"
+        "computed = load('synthetic-computed-23571')\n"
+        "ambiguous = 1\nambiguous = 2\n"
+        "mapping = {'x': 1}\nmapping['x'] = 3\n"
+        "password = 'synthetic-private-42951'\n"
+    )
+    target.write_text(source, encoding="utf-8")
+    scope = "inventories/group_data/web.py"
+    rows = {row["path"]: row for row in manager.setting_catalog()}
+    assert set(rows) == {"feature", "timezone", "computed", "ambiguous", "mapping"}
+    assert rows["feature"]["editable"] is True
+    assert rows["timezone"]["kind"] == "text"
+    for name in ("computed", "ambiguous", "mapping"):
+        assert rows[name]["editable"] is False
+        assert rows[name]["value"] is None
+        with pytest.raises(manager.ManagerError, match="Unknown"):
+            manager.save_settings([{"id": f"{scope}:{name}", "value": None,
+                                    "expected": None, "present": True}])
+    assert "synthetic-" not in repr(rows)
+    assert target.read_text(encoding="utf-8") == source
+    edit = {"id": f"{scope}:feature", "value": False, "expected": True, "present": True}
+    assert manager.save_settings([edit])
+    assert target.read_text(encoding="utf-8") == source.replace("True", "False")
+    assert not manager.save_settings([dict(edit, expected=False)])
+
+
+def test_opening_one_configuration_does_not_initialize_other_files(monkeypatch, tmp_path):
+    monkeypatch.setattr(manager, "ROOT", tmp_path)
+    monkeypatch.delenv("PYINFRA_MANAGER_INVENTORY", raising=False)
+    data = tmp_path / "group_data"
+    data.mkdir()
+    for name in ("one", "two"):
+        (data / f"{name}.py.example").write_text("feature = True\n", encoding="utf-8")
+    assert set(manager.ensure_config_files("group_data/one.py")) == {"group_data/one.py"}
+    assert (data / "one.py").is_file()
+    assert not (data / "two.py").exists()
+    assert (data / "one.py").stat().st_mode & 0o777 == 0o600
+
+
+def test_generic_catalog_follows_relative_and_nested_includes_without_selectability(monkeypatch, tmp_path):
+    monkeypatch.setattr(manager, "ROOT", tmp_path)
+    monkeypatch.setenv("PYINFRA_MANAGER_DEPLOYMENT", "operations/main.py")
+    folder = tmp_path / "operations"
+    folder.mkdir()
+    (folder / "main.py").write_text("local.include('./child.py')\n", encoding="utf-8")
+    (folder / "child.py").write_text("local.include('./leaf.py')\n", encoding="utf-8")
+    (folder / "leaf.py").write_text("host.data.enabled\n", encoding="utf-8")
+    tasks = {row["path"]: row for row in manager.discover_tasks()}
+    assert set(tasks) == {"operations/child.py", "operations/leaf.py"}
+    assert tasks["operations/child.py"]["included_by_default"] is True
+    assert tasks["operations/leaf.py"]["included_by_default"] is False
+    assert not any(row["selectable"] for row in tasks.values())

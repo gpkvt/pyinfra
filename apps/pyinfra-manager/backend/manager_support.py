@@ -404,3 +404,98 @@ def project_dependencies(root, seeds, toolkit=False):
         "warnings": warnings,
         "limitations": "Static syntax only; aliases are inferred, and runtime dependencies may be missed.",
     }
+
+
+def assignment_index(tree):
+    """Index top-level assignments, including ambiguous and mutating targets."""
+    result = {}
+    for statement in tree.body:
+        if isinstance(statement, ast.Assign):
+            targets = statement.targets
+        elif isinstance(statement, (ast.AnnAssign, ast.AugAssign)):
+            targets = [statement.target]
+        else:
+            continue
+        names = set()
+        for target in targets:
+            while isinstance(target, (ast.Attribute, ast.Subscript)):
+                target = target.value
+            if isinstance(target, ast.Name):
+                names.add(target.id)
+            else:
+                names.update(node.id for node in ast.walk(target)
+                             if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store))
+        for name in sorted(names):
+            result.setdefault(name, []).append(statement)
+    return result
+
+
+def single_assignment_value(statements):
+    """Require one ordinary or annotated assignment to a single name."""
+    if len(statements) != 1:
+        raise ValueError("Ambiguous setting assignment")
+    statement = statements[0]
+    if (isinstance(statement, ast.Assign) and len(statement.targets) == 1
+            and isinstance(statement.targets[0], ast.Name)):
+        return statement.value
+    if isinstance(statement, ast.AnnAssign) and isinstance(statement.target, ast.Name) and statement.value is not None:
+        return statement.value
+    raise ValueError("Unsupported setting assignment")
+
+
+def readonly_settings(tree, scope, editable_paths):
+    """Expose unsupported setting names and reasons, but never their values."""
+    rows = []
+
+    def add(path, reason):
+        rows.append({
+            "id": f"{scope}:{path}", "scope": scope, "path": path,
+            "label": path.replace("_", " "), "group": scope + " / " + path.split(".")[0],
+            "kind": "readonly", "default": None, "choices": [], "value": None,
+            "present": True, "editable": False, "description": reason,
+        })
+
+    def visit(path, node):
+        if sensitive_setting(path) or path in editable_paths:
+            return
+        if isinstance(node, ast.Dict):
+            if all(isinstance(key, ast.Constant) and isinstance(key.value, str)
+                   and re.fullmatch(r"[a-zA-Z0-9_@-]+", key.value) for key in node.keys):
+                keys = [key.value for key in node.keys]
+                if keys and len(keys) == len(set(keys)):
+                    for key, child in zip(keys, node.values):
+                        visit(f"{path}.{key}", child)
+                    return
+            add(path, "Empty, ambiguous or computed mapping; use external editor")
+            return
+        try:
+            ast.literal_eval(node)
+        except (ValueError, TypeError):
+            add(path, "Computed value; use external editor")
+        else:
+            add(path, "Unsupported literal or commented value; use external editor")
+
+    for name, statements in assignment_index(tree).items():
+        if sensitive_setting(name):
+            continue
+        try:
+            node = single_assignment_value(statements)
+        except ValueError:
+            add(name, "Ambiguous or unsupported assignment; use external editor")
+        else:
+            visit(name, node)
+    return rows
+
+
+def safe_data_directory(root, directory):
+    """Reject symlinked path components and paths outside the project."""
+    try:
+        parts = directory.relative_to(root).parts
+        current = root
+        for part in parts:
+            current /= part
+            if current.is_symlink():
+                return False
+        return directory.resolve().is_relative_to(root)
+    except (OSError, ValueError, RuntimeError):
+        return False

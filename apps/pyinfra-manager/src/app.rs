@@ -580,7 +580,12 @@ async fn open_settings(
     relative: String,
 ) -> Result<String, String> {
     let root = repository_root(&PathBuf::from(&project), &entries)?;
-    backend(project.clone(), entries.clone(), vec!["init-config".into()]).await?;
+    backend(
+        project.clone(),
+        entries.clone(),
+        vec!["init-config".into(), "--key".into(), key.clone()],
+    )
+    .await?;
     backend(project, entries, vec!["backup-config".into(), key]).await?;
     Command::new("xdg-open")
         .arg(root.join(relative))
@@ -878,7 +883,7 @@ impl AppModel {
             return self.list_control(setting);
         }
         let input: Element<'_, Message> = if setting["editable"].as_bool() != Some(true) {
-            widget::text("Use external editor").into()
+            widget::text("Read-only · use external editor").into()
         } else if kind == "boolean" {
             let name = id.to_owned();
             let choices = vec!["Unset", "Disabled", "Enabled"];
