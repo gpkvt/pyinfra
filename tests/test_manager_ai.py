@@ -37,7 +37,12 @@ def test_ai_setup_discovers_models_without_enabling_ai(monkeypatch, tmp_path):
     assert preferred.read_bytes() == payload
 
 
-def test_inference_retries_only_rejected_mode_options(monkeypatch, tmp_path):
+@pytest.mark.parametrize("accepted,expected", [
+    ("-st", ["--single-turn", "-st"]),
+    ("--no-conversation", ["--single-turn", "-st", "--no-conversation"]),
+    ("-no-cnv", ["--single-turn", "-st", "--no-conversation", "-no-cnv"]),
+])
+def test_inference_retries_only_rejected_mode_options(monkeypatch, tmp_path, accepted, expected):
     """Support newer single-turn CLI options without leaking engine diagnostics."""
     import subprocess  # pylint: disable=import-outside-toplevel
     import manager_support as support  # pylint: disable=import-outside-toplevel
@@ -53,14 +58,13 @@ def test_inference_retries_only_rejected_mode_options(monkeypatch, tmp_path):
         calls.append(command[-1])
         assert kwargs["stdin"] == subprocess.DEVNULL
         assert kwargs["timeout"] <= 90
-        if command[-1] in ("--single-turn", "-st"):
-            return subprocess.CompletedProcess(command, 1, "", f"error: invalid argument: {command[-1]}")
-        assert command[-1] == "--no-conversation"
-        return subprocess.CompletedProcess(command, 0, "Inference works.", "")
+        if command[-1] == accepted:
+            return subprocess.CompletedProcess(command, 0, "Inference works.", "")
+        return subprocess.CompletedProcess(command, 1, "", f"error: invalid argument: {command[-1]}")
 
     monkeypatch.setattr(support.subprocess, "run", run)
     assert support.ai_setup_test(str(model))["status"] == "generated"
-    assert calls == ["--single-turn", "-st", "--no-conversation"]
+    assert calls == expected
 
     def fail(command, **_kwargs):
         assert command[-1] == "--single-turn"
@@ -96,7 +100,7 @@ def test_setup_accepts_long_generated_output_but_not_startup_only(monkeypatch, t
     assert support.ai_setup_test(str(model)) == {"status": "generated", "description": ""}
     assert not list(cache.rglob("*.json"))
     assert support.local_advice("Describe a task.", model_name=str(model))["status"] == "invalid-output"
-    for output in (banner, "Reply with two words: inference followed by works.", "", "invalid\x00text"):
+    for output in (banner, "Reply with two words: inference followed by works.", "", "   ", "invalid\x00text"):
         assert support.ai_setup_test(str(model))["status"] == "invalid-output"
 
 
