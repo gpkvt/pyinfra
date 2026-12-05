@@ -20,7 +20,6 @@ import time
 from zoneinfo import available_timezones
 
 from manager_support import (
-    inference_context as inference_context,
     literal_kind, local_description, sensitive_setting, supported_locales,
 )
 
