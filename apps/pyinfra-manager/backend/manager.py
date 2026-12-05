@@ -792,6 +792,51 @@ def describe_task(relative):
     return local_description(path.read_text(encoding="utf-8"))
 
 
+def configuration_reference(node):
+    """Recognize direct host.data access and literal nested key lookups."""
+    if isinstance(node, ast.Attribute):
+        if isinstance(node.value, ast.Name) and node.value.id == "host" and node.attr == "data":
+            return ()
+        if isinstance(node.value, ast.Attribute):
+            parent = configuration_reference(node.value)
+            if parent == ():
+                return (node.attr,)
+    if isinstance(node, ast.Subscript):
+        parent = configuration_reference(node.value)
+        key = node.slice
+    elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "get" and node.args:
+        parent = configuration_reference(node.func.value)
+        key = node.args[0]
+    else:
+        return None
+    if parent is not None and isinstance(key, ast.Constant) and isinstance(key.value, str):
+        if re.fullmatch(r"[a-zA-Z0-9_@-]+", key.value) and not sensitive_setting(key.value):
+            return (*parent, key.value)
+    return None
+
+
+def project_analysis():
+    """Report statically observed references and includes, not inferred dependencies."""
+    references = {}
+    includes = {}
+    for task in discover_tasks():
+        relative = task["path"]
+        tree = ast.parse((ROOT / relative).read_text(encoding="utf-8"))
+        includes[relative] = sorted(
+            name for name in _literal_includes(tree)
+            if not Path(name).is_absolute() and ".." not in Path(name).parts
+            and (ROOT / name).is_file() and (ROOT / name).resolve().is_relative_to(ROOT)
+        )
+        for node in ast.walk(tree):
+            path = configuration_reference(node)
+            if path:
+                key = ".".join(path)
+                references.setdefault(key, set()).add(relative)
+    return {"references": {key: sorted(paths) for key, paths in sorted(references.items())},
+            "includes": includes,
+            "limitations": "Direct literal accesses only; aliases, computed keys and runtime dependencies may be missed."}
+
+
 def description_catalog(kind, cache_only=True):
     """Enrich presentation fields only; never use inference for validation."""
     if kind == "tasks":
@@ -832,6 +877,7 @@ def main() -> int:
     describe = sub.add_parser("describe-task")
     describe.add_argument("path")
     sub.add_parser("overview")
+    sub.add_parser("project-analysis")
     sub.add_parser("hosts")
     sub.add_parser("targets")
     sub.add_parser("vault-status")
@@ -868,6 +914,8 @@ def main() -> int:
             result = description_catalog(args.kind, cache_only=not args.generate)
         elif args.action == "describe-task":
             result = describe_task(args.path)
+        elif args.action == "project-analysis":
+            result = project_analysis()
         elif args.action == "overview":
             result = overview()
         elif args.action == "config-files":

@@ -212,3 +212,8 @@ has not yet been benchmarked.
 Alternative conventional entrypoints are supported: `hosts.py` for inventory,
 `deployment.py` or `site.py` for deployment. Standard filenames take precedence;
 ambiguous alternatives are rejected. Discovery never imports project Python.
+
+The read-only `project-analysis` backend command reports direct literal
+`host.data` references and literal includes. Missing references do not prove
+that a setting is unused; dynamic accesses and runtime dependencies are not
+resolved. Results do not authorize independent deployment.

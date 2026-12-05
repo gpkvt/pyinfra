@@ -466,3 +466,19 @@ def test_alternative_project_entrypoints(monkeypatch, tmp_path):
     (tmp_path / "deployment.py").write_text("pass\n", encoding="utf-8")
     with pytest.raises(manager.ManagerError, match="ambiguous"):
         manager.project_entrypoints()
+
+
+def test_project_analysis_reports_only_observed_references(monkeypatch, tmp_path):
+    monkeypatch.setattr(manager, "ROOT", tmp_path)
+    (tmp_path / "main.py").write_text(
+        "host.data.get('service', {}).get('enabled')\n"
+        "host.data['password']\n"
+        "host.data.get(dynamic_key)\n"
+        "local.include('child.py')\n", encoding="utf-8")
+    (tmp_path / "child.py").write_text("pass\n", encoding="utf-8")
+    monkeypatch.setattr(manager, "discover_tasks", lambda: [{"path": "main.py"}])
+    result = manager.project_analysis()
+    assert result["references"]["service.enabled"] == ["main.py"]
+    assert "password" not in result["references"]
+    assert "dynamic_key" not in result["references"]
+    assert result["includes"] == {"main.py": ["child.py"]}
