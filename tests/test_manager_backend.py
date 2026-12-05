@@ -120,6 +120,7 @@ def test_partial_deployment_passes_selection_without_shell(monkeypatch):
 
 
 def test_scalar_edit_preserves_comments_and_unrelated_source(monkeypatch, tmp_path):
+    monkeypatch.setattr(manager, "available_timezones", lambda: {"UTC", "Europe/Amsterdam"})
     monkeypatch.setattr(manager, "ROOT", tmp_path)
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     data = tmp_path / "group_data"
@@ -236,6 +237,7 @@ def test_multi_host_deployment_validates_every_target(monkeypatch):
 
 
 def test_settings_batch_preserves_comments_and_rejects_stale_edits(monkeypatch, tmp_path):
+    monkeypatch.setattr(manager, "available_timezones", lambda: {"UTC", "Europe/Amsterdam"})
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     monkeypatch.setattr(manager, "ROOT", tmp_path)
     (tmp_path / "group_data").mkdir()
@@ -259,6 +261,7 @@ def test_settings_batch_preserves_comments_and_rejects_stale_edits(monkeypatch, 
 
 
 def test_settings_batch_validates_all_edits_before_writing(monkeypatch, tmp_path):
+    monkeypatch.setattr(manager, "available_timezones", lambda: {"UTC", "Europe/Amsterdam"})
     monkeypatch.setattr(manager, "ROOT", tmp_path)
     (tmp_path / "group_data").mkdir()
     local = tmp_path / "group_data/local.py"
@@ -280,6 +283,8 @@ def test_setting_value_rejects_invalid_numeric_types(kind, value):
 
 
 def test_system_choices_and_lists_preserve_configuration(monkeypatch, tmp_path):
+    monkeypatch.setattr(manager, "available_timezones", lambda: {"UTC", "Europe/Amsterdam"})
+    monkeypatch.setattr(manager, "supported_locales", lambda: ["C.UTF-8", "nl_NL.UTF-8"])
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     monkeypatch.setattr(manager, "ROOT", tmp_path)
     (tmp_path / "group_data").mkdir()
@@ -287,13 +292,19 @@ def test_system_choices_and_lists_preserve_configuration(monkeypatch, tmp_path):
     source = "timezone = 'UTC'\nlocale = 'en_US.UTF-8'\napt_packages = ['git']\nzplug_plugins = ['a, as:\"command\"']\n"
     local.write_text(source, encoding="utf-8")
     rows = {row["id"]: row for row in manager.setting_catalog()}
-    assert rows["group_data/local.py:timezone"]["kind"] == "text"
+    assert rows["group_data/local.py:timezone"]["kind"] == "choice"
+    assert rows["group_data/local.py:timezone"]["choices"] == ["Europe/Amsterdam", "UTC"]
+    assert rows["group_data/local.py:locale"]["choices"] == ["C.UTF-8", "nl_NL.UTF-8", "en_US.UTF-8"]
     assert rows["group_data/local.py:locale"]["value"] == "en_US.UTF-8"
+    assert not manager.save_settings([{"id": "group_data/local.py:locale", "expected": "en_US.UTF-8",
+                                       "value": "en_US.UTF-8", "present": True}])
     assert rows["group_data/local.py:apt_packages"]["value"] == ["git"]
     assert rows["group_data/local.py:zplug_plugins"]["value"] == ['a, as:"command"']
     edit = {"id": "group_data/local.py:timezone", "expected": "UTC", "present": True}
     with pytest.raises(manager.ManagerError, match="Invalid value"):
         manager.save_settings([dict(edit, value=42)])
+    with pytest.raises(manager.ManagerError, match="supported"):
+        manager.save_settings([dict(edit, value="Invalid/Timezone")])
     assert local.read_text(encoding="utf-8") == source
     assert manager.save_settings([dict(edit, value="Europe/Amsterdam")])
     assert local.read_text(encoding="utf-8") == source.replace("'UTC'", "'Europe/Amsterdam'")
