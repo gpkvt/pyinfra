@@ -6,7 +6,7 @@ Changes are tracked in date-based entries in this changelog and published as Git
 
 ## [05.12.2026]
 
-- Restore deterministic timezone and locale selectors across standalone Manager data files.
+- Restore deterministic timezone and locale selectors across standalone Manager data files while retaining application-specific text settings.
 - Create configuration backups with private permissions before copying data and refuse unsafe backup directories.
 
 - Restore static discovery of dictionary-based inventory groups in standalone Manager without executing project Python.
