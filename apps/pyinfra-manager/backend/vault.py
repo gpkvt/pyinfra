@@ -92,10 +92,14 @@ def save(root, password, expected, document):
     """Serialize cooperating writers using the project directory inode."""
     fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        return save_locked(root, password, expected, document)
-    except BlockingIOError:
-        raise VaultError("Another vault writer is active; retry after it closes") from None
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise VaultError("Another vault writer is active; retry after it closes") from None
+        try:
+            return save_locked(root, password, expected, document)
+        finally:
+            fcntl.flock(fd, fcntl.LOCK_UN)
     finally:
         os.close(fd)
 
