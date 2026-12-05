@@ -100,13 +100,8 @@ pub struct VaultSession {
     pub password: SecretText,
     pub document: Option<Value>,
     pub revision: String,
-    pub search: String,
-    pub selected: Option<String>,
-    pub expanded: std::collections::BTreeSet<String>,
     pub input: SecretText,
-    pub revealed: bool,
     pub dirty: bool,
-    pub new_key: String,
     pub epoch: u64,
     pub timeout_index: usize,
     activity: Option<Instant>,
@@ -153,14 +148,27 @@ impl VaultSession {
 
     pub fn has_unsaved(&self) -> bool {
         self.dirty
-            || (self.revealed
-                && self
-                    .selected
-                    .as_ref()
-                    .and_then(|path| self.document.as_ref()?.pointer(path))
-                    .is_some_and(|value| {
-                        serde_json::to_string(value).ok().as_deref() != Some(self.input.0.as_str())
-                    }))
+    }
+
+    pub fn update_json(&mut self, input: SecretText) {
+        self.dirty = self.document.as_ref().is_some_and(|document| {
+            serde_json::from_str::<Value>(&input.0).map_or(true, |value| value != *document)
+                || serde_json::to_string_pretty(document)
+                    .is_ok_and(|text| text.trim() != input.0.trim())
+        });
+        self.input = input;
+        self.touch();
+    }
+
+    pub fn mark_saved(&mut self) {
+        if let Ok(value) = serde_json::from_str::<Value>(&self.input.0) {
+            if let Some(document) = &mut self.document {
+                wipe_value(document);
+            }
+            self.document = Some(value);
+        }
+        self.dirty = false;
+        self.touch();
     }
 
     pub fn set_mode(&mut self, mode: CacheMode) {
@@ -184,132 +192,18 @@ impl VaultSession {
         }
         self.document = Some(result["document"].take());
         self.dirty = false;
-        self.selected = None;
-        self.expanded = [String::new()].into_iter().collect();
-        self.revealed = false;
-        self.input.clear();
+        self.input = SecretText(
+            serde_json::to_string_pretty(self.document.as_ref().ok_or("Missing document")?)
+                .map_err(|_| "Invalid vault JSON")?,
+        );
         self.touch();
-        Ok(())
-    }
-
-    pub fn select(&mut self, path: String) {
-        self.input.clear();
-        self.revealed = false;
-        self.new_key.clear();
-        self.selected = self
-            .document
-            .as_ref()
-            .and_then(|doc| doc.pointer(&path))
-            .map(|_| path);
-        self.touch();
-    }
-
-    pub fn toggle(&mut self, path: String) {
-        if !self.expanded.remove(&path) {
-            self.expanded.insert(path);
-        }
-        self.touch();
-    }
-
-    pub fn reveal(&mut self) {
-        if let Some(value) = self
-            .selected
-            .as_ref()
-            .and_then(|path| self.document.as_ref()?.pointer(path))
-        {
-            self.input = SecretText(serde_json::to_string(value).unwrap_or_default());
-            self.revealed = true;
-        }
-        self.touch();
-    }
-
-    pub fn hide(&mut self) {
-        self.input.clear();
-        self.revealed = false;
-        self.touch();
-    }
-
-    pub fn stage(&mut self) -> Result<(), String> {
-        let path = self.selected.as_deref().ok_or("Select a value")?;
-        if !self.revealed {
-            return Err("Reveal the selected value first".into());
-        }
-        let value: Value = serde_json::from_str(&self.input.0).map_err(|_| "Invalid JSON value")?;
-        if value.is_object() || value.is_array() {
-            return Err("Edit containers using their individual entries".into());
-        }
-        let target = self
-            .document
-            .as_mut()
-            .and_then(|doc| doc.pointer_mut(path))
-            .ok_or("Invalid selection")?;
-        if target.is_object() || target.is_array() {
-            return Err("Edit containers using their individual entries".into());
-        }
-        self.dirty |= *target != value;
-        wipe_value(target);
-        *target = value;
-        self.hide();
-        Ok(())
-    }
-
-    pub fn add(&mut self, value: Value) -> Result<(), String> {
-        let path = self.selected.as_deref().unwrap_or("");
-        let target = self
-            .document
-            .as_mut()
-            .and_then(|doc| doc.pointer_mut(path))
-            .ok_or("Select a container")?;
-        if let Some(object) = target.as_object_mut() {
-            let key = self.new_key.trim();
-            if key.is_empty() || key.chars().any(char::is_control) || object.contains_key(key) {
-                return Err("Enter a unique nonempty key".into());
-            }
-            object.insert(key.into(), value);
-        } else if let Some(array) = target.as_array_mut() {
-            array.push(value);
-        } else {
-            return Err("Select an object or list".into());
-        }
-        self.expanded.insert(path.to_owned());
-        self.new_key.clear();
-        self.dirty = true;
-        self.touch();
-        Ok(())
-    }
-
-    pub fn remove(&mut self) -> Result<(), String> {
-        let path = self.selected.as_deref().ok_or("Select an entry")?;
-        let (parent, key) = path
-            .rsplit_once('/')
-            .ok_or("Cannot remove the vault root")?;
-        let key = key.replace("~1", "/").replace("~0", "~");
-        let target = self
-            .document
-            .as_mut()
-            .and_then(|doc| doc.pointer_mut(parent))
-            .ok_or("Invalid selection")?;
-        if let Some(object) = target.as_object_mut() {
-            let mut removed = object.remove(&key).ok_or("Invalid selection")?;
-            wipe_value(&mut removed);
-        } else if let Some(array) = target.as_array_mut() {
-            let index = key.parse::<usize>().map_err(|_| "Invalid selection")?;
-            if index >= array.len() {
-                return Err("Invalid selection".into());
-            }
-            wipe_value(&mut array.remove(index));
-        } else {
-            return Err("Invalid selection".into());
-        }
-        self.dirty = true;
-        self.select(parent.to_owned());
         Ok(())
     }
 
     pub fn request(&mut self, save: bool) -> Private<Value> {
         let request = if save {
             json!({"action":"save", "password":self.password.0, "revision":self.revision,
-                   "document":self.document.as_ref()})
+                   "document":self.input.0})
         } else {
             json!({"action":"unlock", "password":self.password.0})
         };
@@ -319,80 +213,6 @@ impl VaultSession {
         self.touch();
         Private(request)
     }
-}
-
-/// Compare an example path with the staged vault without exposing values.
-pub fn reference_status(document: &Value, path: &str) -> &'static str {
-    let parts: Vec<_> = path.split('.').collect();
-    let lookup = |root: &Value, keys: &[&str]| {
-        keys.iter()
-            .try_fold(root, |value, key| value.get(*key))
-            .is_some_and(|value| !value.is_null())
-    };
-    if lookup(document, &parts) {
-        return "present";
-    }
-    if parts.len() > 2 && parts[0] == "hosts" && lookup(&document["shared"], &parts[2..]) {
-        return "shared fallback";
-    }
-    "not present (may be optional)"
-}
-
-pub fn entries(
-    document: &Value,
-    query: &str,
-    expanded: &std::collections::BTreeSet<String>,
-) -> Vec<(String, String, bool)> {
-    fn walk(
-        value: &Value,
-        path: &str,
-        label: &str,
-        query: &str,
-        expanded: &std::collections::BTreeSet<String>,
-        rows: &mut Vec<(String, String, bool)>,
-    ) {
-        let container = value.is_object() || value.is_array();
-        if path.to_lowercase().contains(query) {
-            rows.push((path.to_owned(), label.to_owned(), container));
-        }
-        if query.is_empty() && !expanded.contains(path) {
-            return;
-        }
-        if let Some(object) = value.as_object() {
-            for (key, child) in object {
-                let key_path = key.replace('~', "~0").replace('/', "~1");
-                walk(
-                    child,
-                    &format!("{path}/{key_path}"),
-                    key,
-                    query,
-                    expanded,
-                    rows,
-                );
-            }
-        } else if let Some(array) = value.as_array() {
-            for (index, child) in array.iter().enumerate() {
-                walk(
-                    child,
-                    &format!("{path}/{index}"),
-                    &index.to_string(),
-                    query,
-                    expanded,
-                    rows,
-                );
-            }
-        }
-    }
-    let mut rows = Vec::new();
-    walk(
-        document,
-        "",
-        "Vault root",
-        &query.trim().to_lowercase(),
-        expanded,
-        &mut rows,
-    );
-    rows
 }
 
 pub async fn exchange(root: String, mut request: Private<Value>) -> Result<Private<Value>, String> {
@@ -438,67 +258,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn masked_state_edits_nested_entries_and_locks() {
+    fn native_json_edits_and_lock() {
         let mut session = VaultSession::default();
         session
-            .accept_unlock(json!({"document":{"shared":{"a/b":["synthetic"]}},"revision":"r"}))
+            .accept_unlock(json!({"document":{"shared":{"token":"synthetic"}},"revision":"r"}))
             .unwrap();
-        session.select("/shared/a~1b/0".into());
-        assert!(session.input.0.is_empty());
-        session.reveal();
-        session.input.0 = "\"new\"".into();
-        session.stage().unwrap();
+        assert!(!session.has_unsaved());
+        session.update_json(SecretText("{invalid".into()));
+        assert!(session.has_unsaved());
+        assert_eq!(session.request(true).0["document"], "{invalid");
+        session.update_json(SecretText(r#"{"shared":{"token":"changed"}}"#.into()));
+        assert!(session.has_unsaved());
+        session.mark_saved();
+        assert!(!session.has_unsaved());
         assert_eq!(
-            session.document.as_ref().unwrap()["shared"]["a/b"][0],
-            "new"
+            session.document.as_ref().unwrap()["shared"]["token"],
+            "changed"
         );
-        assert!(session.dirty);
-        session.select("/shared/a~1b".into());
-        session.add(Value::Null).unwrap();
-        session.select("/shared/a~1b/0".into());
-        session.remove().unwrap();
-        assert_eq!(
-            session.document.as_ref().unwrap()["shared"]["a/b"],
-            json!([null])
-        );
-        session.password.0 = "synthetic-password".into();
-        session.set_mode(CacheMode::Never);
-        assert!(session.password.0.is_empty());
         session.lock();
         assert!(session.document.is_none());
-        assert!(session.selected.is_none());
-        assert!(!session.dirty);
-    }
-
-    #[test]
-    fn collapsing_containers_does_not_change_document() {
-        let data = json!({"hosts":{"node":{"key":"synthetic"}}});
-        let mut session = VaultSession::default();
-        session
-            .accept_unlock(json!({"document":data,"revision":"r"}))
-            .unwrap();
-        assert_eq!(entries(&data, "", &session.expanded).len(), 2);
-        session.toggle("/hosts".into());
-        assert_eq!(entries(&data, "", &session.expanded).len(), 3);
-        assert_eq!(entries(&data, "key", &session.expanded).len(), 1);
-        session.toggle("/hosts".into());
-        assert_eq!(entries(&data, "", &session.expanded).len(), 2);
-        assert_eq!(session.document.as_ref(), Some(&data));
-        assert!(!session.dirty);
-    }
-
-    #[test]
-    fn reference_status_distinguishes_shared_and_missing() {
-        let doc = json!({"shared":{"token":"synthetic"},"hosts":{"node":{"key":true}}});
-        assert_eq!(reference_status(&doc, "hosts.node.key"), "present");
-        assert_eq!(
-            reference_status(&doc, "hosts.node.token"),
-            "shared fallback"
-        );
-        assert_eq!(
-            reference_status(&doc, "hosts.node.other"),
-            "not present (may be optional)"
-        );
+        assert!(session.input.0.is_empty());
     }
 
     #[test]
@@ -519,10 +298,11 @@ mod tests {
     }
 
     #[test]
-    fn search_and_debug_do_not_expose_values() {
+    fn debug_does_not_expose_values() {
         let data = json!({"shared":{"key":"synthetic-private"}});
-        assert!(entries(&data, "synthetic-private", &Default::default()).is_empty());
-        assert_eq!(entries(&data, "key", &Default::default()).len(), 1);
         assert!(!format!("{:?}", Private(data)).contains("synthetic-private"));
+        assert!(
+            !format!("{:?}", SecretText("synthetic-private".into())).contains("synthetic-private")
+        );
     }
 }
