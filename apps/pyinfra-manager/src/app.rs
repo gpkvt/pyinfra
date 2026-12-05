@@ -1559,13 +1559,23 @@ impl cosmic::Application for AppModel {
                     let query = self.vault_session.search.to_lowercase();
                     if let Some(paths) = self.vault["discovery"]["example"].as_array() {
                         for path in paths.iter().filter_map(Value::as_str).filter(|path| path.to_lowercase().contains(&query)) {
-                            body = body.push(widget::text::caption(format!("Example: {path}")));
+                            let status = self.vault_session.document.as_ref().map(|doc| vault::reference_status(doc, path)).unwrap_or("locked");
+                            body = body.push(widget::text::caption(format!("Example: {path} — {status}")));
                         }
                     }
                     if let Some(paths) = self.vault["discovery"]["tasks"].as_object() {
                         for (path, sources) in paths.iter().filter(|(path, _)| path.to_lowercase().contains(&query)) {
                             let sources = sources.as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join(", ");
-                            body = body.push(widget::text::caption(format!("{path}: {sources}")));
+                            body = body.push(widget::text::caption(format!("Secret: {path}: {sources}")));
+                        }
+                    }
+                }
+                if self.vault_discovery {
+                    let query = self.vault_session.search.to_lowercase();
+                    if let Some(paths) = self.vault["discovery"]["settings"].as_object() {
+                        for (path, sources) in paths.iter().filter(|(path, _)| path.to_lowercase().contains(&query)) {
+                            let sources = sources.as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join(", ");
+                            body = body.push(widget::text::caption(format!("Host setting: {path}: {sources}")));
                         }
                     }
                 }

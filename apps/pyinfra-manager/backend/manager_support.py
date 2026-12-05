@@ -265,7 +265,7 @@ def secret_reference(node, aliases):
 
 def secret_references(root):
     """Report example paths and literal task references, never values."""
-    result = {"example": [], "tasks": {}, "warnings": []}
+    result = {"example": [], "tasks": {}, "settings": {}, "warnings": []}
 
     def paths(value, prefix=()):
         if isinstance(value, dict):
@@ -289,11 +289,32 @@ def secret_references(root):
         except (ValueError, OSError, SyntaxError):
             result["warnings"].append("Unable to parse a task")
             continue
+        direct, inferred, _unresolved = observed_configuration(tree)
+        for ref in sorted(direct | inferred):
+            result["settings"].setdefault(ref, []).append(path.relative_to(root).as_posix())
         observed = set()
         for node in ast.walk(tree):
             ref = secret_reference(node, {})
             if ref:
                 observed.add(".".join(ref))
+        for scope in ast.walk(tree):
+            if not isinstance(scope, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            aliases = {}
+            for statement in scope.body:
+                if isinstance(statement, (ast.Assign, ast.AnnAssign, ast.Expr, ast.Return)):
+                    for node in ast.walk(statement):
+                        ref = secret_reference(node, aliases)
+                        if ref:
+                            observed.add(".".join(ref))
+                if isinstance(statement, ast.Assign) and len(statement.targets) == 1 and isinstance(statement.targets[0], ast.Name):
+                    target = statement.targets[0].id
+                    ref = secret_reference(statement.value, aliases)
+                    aliases.pop(target, None)
+                    if ref is not None:
+                        aliases[target] = ref
+                else:
+                    aliases.clear()
         for ref in sorted(observed):
             result["tasks"].setdefault(ref, []).append(path.relative_to(root).as_posix())
     return result

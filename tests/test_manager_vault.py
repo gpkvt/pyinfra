@@ -32,11 +32,16 @@ def test_discovery_does_not_read_values_or_execute_tasks(tmp_path):
     tasks.mkdir()
     (tasks / "example.py").write_text(
         "value = secrets.get('docker', {}).get('example', {}).get('password')\n"
+        "alias = secrets.get('docker', {}).get('example', {})\n"
+        "other = alias.get('token')\n"
+        "ordinary = host.data.get('timezone')\n"
         "raise RuntimeError('must not execute')\n", encoding="utf-8"
     )
     result = secret_references(tmp_path)
     assert result["example"] == ["shared.api_token"]
     assert result["tasks"]["docker.example.password"] == ["tasks/example.py"]
+    assert result["tasks"]["docker.example.token"] == ["tasks/example.py"]
+    assert result["settings"]["timezone"] == ["tasks/example.py"]
     assert "synthetic-private-821" not in repr(result)
 
 

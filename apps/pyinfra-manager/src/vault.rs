@@ -205,6 +205,23 @@ impl VaultSession {
     }
 }
 
+/// Compare an example path with the staged vault without exposing values.
+pub fn reference_status(document: &Value, path: &str) -> &'static str {
+    let parts: Vec<_> = path.split('.').collect();
+    let lookup = |root: &Value, keys: &[&str]| {
+        keys.iter()
+            .try_fold(root, |value, key| value.get(*key))
+            .is_some_and(|value| !value.is_null())
+    };
+    if lookup(document, &parts) {
+        return "present";
+    }
+    if parts.len() > 2 && parts[0] == "hosts" && lookup(&document["shared"], &parts[2..]) {
+        return "shared fallback";
+    }
+    "not present (may be optional)"
+}
+
 pub fn entries(document: &Value, query: &str, expanded: &std::collections::BTreeSet<String>) -> Vec<(String, String, bool)> {
     fn walk(value: &Value, path: &str, label: &str, query: &str, expanded: &std::collections::BTreeSet<String>, rows: &mut Vec<(String, String, bool)>) {
         let container = value.is_object() || value.is_array();
@@ -299,6 +316,14 @@ mod tests {
         assert_eq!(entries(&data, "", &session.expanded).len(), 2);
         assert_eq!(session.document, Some(data));
         assert!(!session.dirty);
+    }
+
+    #[test]
+    fn reference_status_distinguishes_shared_and_missing() {
+        let doc = json!({"shared":{"token":"synthetic"},"hosts":{"node":{"key":true}}});
+        assert_eq!(reference_status(&doc, "hosts.node.key"), "present");
+        assert_eq!(reference_status(&doc, "hosts.node.token"), "shared fallback");
+        assert_eq!(reference_status(&doc, "hosts.node.other"), "not present (may be optional)");
     }
 
     #[test]
