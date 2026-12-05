@@ -298,7 +298,7 @@ PYINFRA_MANAGER_MODEL= pyinfra-manager
 | During inference | Cancel local operation | Stop the local inference process group and wait for exit. |
 
 Existing documentation takes precedence over generated descriptions. Cached
-suggestions are searchable. One generation action attempts all missing eligible descriptions, including dictionary keys containing Python keywords or hyphens. Invalid individual answers do not block later items; an engine failure stops new inference. Completed results remain cached on cancellation, so repeat the action to resume. The completion report distinguishes generated, cached, missing and skipped entries. AI is advisory: verify suggestions against static
+suggestions are searchable. One generation action attempts all missing eligible descriptions, including dictionary keys containing Python keywords or hyphens. Invalid individual answers do not block later items; an engine failure stops new inference. Completed results remain cached on cancellation, so repeat the action to resume. The completion report distinguishes generated, cached, missing and skipped entries. Refreshed descriptions are displayed even if settings edits are staged; the edited values and original validation snapshot remain unchanged. Files that disappear or become unparseable during a batch are skipped. AI is advisory: verify suggestions against static
 analysis, actual configuration, source and deployment output. It does not
 select targets, authorize tasks, edit settings, access a vault or execute
 recommendations. It cannot inspect live target state.

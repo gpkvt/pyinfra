@@ -196,11 +196,36 @@ def test_batch_continues_after_bad_answer_but_stops_after_engine_failure(monkeyp
         if path == "two":
             return {"status": "generated", "description": "Good answer"}
         if path == "three":
-            return {"status": "engine-error", "description": ""}
+            return {"status": "engine-error", "description": "", "detail": "Server stopped"}
         raise AssertionError("unexpected generation after engine failure")
 
     monkeypatch.setattr(manager, "local_description", describe)
     result = manager.description_catalog("settings", cache_only=False, report_status=True)
     assert result["status"] == "partial"
     assert result["generated"] == 1 and result["failed"] == 3
+    assert result["detail"] == "Server stopped"
     assert attempted == ["one", "two", "three"]
+
+
+def test_description_batch_tolerates_disappearing_task(monkeypatch, data_directory):
+    """A changed checkout must not abort inference for remaining readable tasks."""
+    root = data_directory.parent
+    (root / "valid.py").write_text("feature = True\n", encoding="utf-8")
+    (root / "invalid.py").write_text("broken = (\n", encoding="utf-8")
+    monkeypatch.setattr(manager, "discover_tasks", lambda: [
+        {"path": "missing.py", "description": ""},
+        {"path": "invalid.py", "description": ""},
+        {"path": "valid.py", "description": ""},
+    ])
+    monkeypatch.setattr(manager_support, "model_status", lambda: {"status": "ready"})
+
+    def advice(prompt, cache_only=False):
+        assert "feature" in prompt
+        return ({"status": "not-cached", "description": ""} if cache_only else
+                {"status": "generated", "description": "Configure a feature."})
+
+    monkeypatch.setattr(manager_support, "local_advice", advice)
+    result = manager.description_catalog("tasks", cache_only=False, report_status=True)
+    assert result["generated"] == 1
+    assert result["skipped"] == 2
+    assert result["failed"] == 0

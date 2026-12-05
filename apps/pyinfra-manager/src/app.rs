@@ -341,6 +341,25 @@ pub struct AppModel {
     vault_discard: Option<u8>,
 }
 
+fn refresh_setting_descriptions(settings: &mut [Value], catalog: &Value) {
+    // Update presentation fields without replacing the snapshot used to validate
+    // pending edits or changing the user's staged values.
+    let descriptions: std::collections::BTreeMap<&str, &str> = catalog
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|row| Some((row["id"].as_str()?, row["description"].as_str()?)))
+        .collect();
+    for setting in settings {
+        if let Some(description) = setting["id"]
+            .as_str()
+            .and_then(|id| descriptions.get(id))
+        {
+            setting["description"] = Value::String((*description).to_owned());
+        }
+    }
+}
+
 fn matching_settings<'a>(
     settings: &'a [Value],
     query: &str,
@@ -2564,6 +2583,8 @@ impl cosmic::Application for AppModel {
                                     })
                                     .collect();
                                 self.list_editing.clear();
+                            } else {
+                                refresh_setting_descriptions(&mut self.settings, &values[0]);
                             }
                         }
                         Page::Secrets => self.vault = values[0].clone(),
@@ -2703,6 +2724,23 @@ mod tests {
         );
         assert!(!marker.exists());
         std::fs::remove_dir_all(directory).expect("remove test directory");
+    }
+
+    #[test]
+    fn refreshing_descriptions_preserves_staged_edit_snapshot() {
+        let mut settings = vec![
+            serde_json::json!({"id": "node:one", "value": false, "description": ""}),
+            serde_json::json!({"id": "node:two", "value": 2, "description": "Original"}),
+        ];
+        let catalog = serde_json::json!([
+            {"id": "node:one", "value": true, "description": "AI suggestion: Enable feature."},
+            {"id": "node:three", "value": 3, "description": "Another setting"}
+        ]);
+        refresh_setting_descriptions(&mut settings, &catalog);
+        assert_eq!(settings[0]["value"], false);
+        assert_eq!(settings[0]["description"], "AI suggestion: Enable feature.");
+        assert_eq!(settings[1]["description"], "Original");
+        assert_eq!(settings.len(), 2);
     }
 
     #[test]

@@ -799,7 +799,11 @@ def description_catalog(kind, cache_only=True, report_status=False):
         if row["description"]:
             continue
         if kind == "tasks":
-            source = (ROOT / row["path"]).read_text(encoding="utf-8")
+            try:
+                source = (ROOT / row["path"]).read_text(encoding="utf-8")
+            except (OSError, UnicodeError):
+                counts["skipped"] += 1
+                continue
             subject = "task"
         else:
             source = row["path"]
@@ -808,20 +812,25 @@ def description_catalog(kind, cache_only=True, report_status=False):
                 counts["skipped"] += 1
                 continue
             subject = "configuration setting"
-        result = local_description(source, subject=subject, cache_only=True)
-        if result["status"] == "not-cached" and not cache_only and not stopped:
-            result = local_description(source, subject=subject)
+        try:
+            result = local_description(source, subject=subject, cache_only=True)
+            if result["status"] == "not-cached" and not cache_only and not stopped:
+                result = local_description(source, subject=subject)
+        except (SyntaxError, RecursionError):
+            counts["skipped"] += 1
+            continue
         if result["description"]:
             row["description"] = "AI suggestion: " + result["description"]
             counts["generated" if result["status"] == "generated" else "cached"] += 1
         elif not cache_only:
             counts["failed"] += 1
-            if not first_error:
-                first_error = {key: result[key] for key in ("status", "detail") if key in result}
             # A single bad answer must not block other settings. Stop only for
-            # controller/model failures; continue checking existing cache entries.
-            if result["status"] not in ("invalid-output", "not-cached"):
-                stopped = True
+            # controller/model failures; report the stopping reason in preference
+            # to an earlier invalid answer, and still check existing cache entries.
+            fatal = result["status"] not in ("invalid-output", "not-cached")
+            if not first_error or (fatal and not stopped):
+                first_error = {key: result[key] for key in ("status", "detail") if key in result}
+            stopped = stopped or fatal
     if not report_status:
         return rows
     status = ("partial" if counts["generated"] and counts["failed"] else
